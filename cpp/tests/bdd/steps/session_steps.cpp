@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "core/os.h"
+#include "driver.h"
 #include "session_state.h"
 #include "steps.h"
 #include "world.h"
@@ -270,7 +271,13 @@ const fileem::bdd::Step unblock_and_save("the blocking file is removed and I sav
 // "Then the session has ..." is the common step of the spec; the app's own session joins it with
 // the UI milestones.
 const fileem::bdd::Step session_has("the session has {string} = {string}", [](World& w, const StepArgs& a) {
-    const auto value = sw(w).get_session(w).get(a.str(0));
+    // once the app runs, the session is the app's own (UI scenarios); otherwise the scenario's
+    std::optional<std::string> value;
+    if (w.app_running()) {
+        value = w.app().session().get(a.str(0));
+    } else {
+        value = sw(w).get_session(w).get(a.str(0));
+    }
     expect(value == a.str(1), "\"" + a.str(0) + "\" is " + (value ? "\"" + *value + "\"" : "missing"));
 });
 

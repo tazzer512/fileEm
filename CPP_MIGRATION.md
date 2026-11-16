@@ -12,8 +12,8 @@ for **Windows 11 (x64)** and **Linux (X11 and Wayland)**. macOS is not a target.
 see `spec/README.md`). It was written before any C++ code. A milestone is done when its
 scenarios pass on Linux and Windows in CI, plus its unit tests.
 
-**Status (2026-11-16)**: M0–M5 done (Linux GCC + ASan verified locally; Windows/MSVC and Clang
-only through CI, not yet run). Next: M6. M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
+**Status (2026-11-16)**: M0–M6 done (Linux GCC + ASan verified locally; Windows/MSVC and Clang
+only through CI, not yet run). Next: M7. M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
 `CPP.md`) is the last finished milestone: raise it when a milestone lands.
 
 | Milestone | Scope | Scenarios (highest `@M` tag) | Status |
@@ -24,7 +24,7 @@ only through CI, not yet run). Next: M6. M4's manual clipboard check against Nau
 | M3 | File operation engine (copy/move/delete/trash/archives) | 51 | done |
 | M4 | Platform services: shell, volumes, eject, watcher, clipboard | 29 | done (manual clipboard check open) |
 | M5 | Image readers, preview text, file search | 44 | done |
-| M6 | Main window: tree, Details list, navigation, address, filter | 40 | open |
+| M6 | Main window: tree, Details list, navigation, address, filter | 40 | done |
 | M7 | Dialogs, clipboard, progress window, properties | 26 | open |
 | M8 | Tabs, second side, F-key bar, session restore | 17 | open |
 | M9 | Context menus and their commands | 13 | open |
@@ -576,6 +576,23 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   warning free (286/286). All sources were formatted once with `.clang-format`; run
   `git ls-files 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h' | xargs clang-format -i` in `cpp/`
   before committing a milestone.
+- M6: drive key scenarios with `QTest::keyClick(QWindow*, …)`: it passes the application event
+  filter like a user's key; `keyClick(QWidget*, …)` calls `notify` directly and skips it.
+- M6: `QTableView` Home/End move by column and a Shift range to a row outside the viewport selects
+  nothing (`indexAt` on row centres): keys are handled by rows with our own anchor. `QTreeView`
+  needs `setAutoScroll(false)` so a click doesn't scroll; click at `visualRect.left()+12` (a
+  `ResizeToContents` column can be wider than the view).
+- M6: Qt re-reports the tree selection when a sibling row disappears; only a change to a different
+  item counts as the user's pick (else ~8% flake: the tab re-navigated).
+- M6: jobs whose callbacks capture `this` keep a `JobHandle` cancelled in the destructor; widgets
+  using `Services` are deleted before it (`~MainWindow` deletes the central widget first).
+- M6: the BDD world keeps its config folder next to `<tmp>` (`<tmp>-config`; inside `<tmp>` it
+  showed up as a hidden file in every listing) and sets `HOME`/`USERPROFILE` per scenario. Linux
+  Quick access order is Desktop, Documents, Downloads, Pictures, Music, Videos.
+- M6: `fileem --snapshot <out>` writes `<out>-light.png`/`-dark.png` with a temporary config folder.
+  It first used the real one and created `~/.config/fileem` during the agent's run (caught in
+  review; no earlier session existed). Any new mode that runs the window must not save the user's
+  session.
 
 ### Scenario wording to review (not changed: the features are frozen during the port)
 
@@ -603,6 +620,12 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   named exactly `.jp2` has no extension; the step also checks `named.jp2`. "4×2 raw RGB" is 4×3 in
   Java. `core/preview_content.feature` "hello\nwörld": the shared Given writes a literal `\n`; the
   step turns it into newlines.
+- `ui/browsing.feature` Quick access lists Music before Pictures; Java has Pictures first (the step
+  compares as a set, Home first). `ui/columns_and_keyboard.feature` sorting: folders are ordered by
+  the column too, as in Java. `ui/folder_tree_and_watching.feature` "the partly shown last row
+  a59": the tree can't scroll past its last row; the step scrolls as far as it can.
+- `ui/columns_and_keyboard.feature` Space marking (@M11): "select a.txt, press Space → a.txt is
+  selected" conflicts with a plain toggle; settle it in M11.
 
 ## Risks
 

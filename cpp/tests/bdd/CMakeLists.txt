@@ -6,7 +6,7 @@ fileem_warnings(fileem_gherkin)
 # The test driver: starts the real app (main window) for @ui scenarios; owns the fakes.
 add_library(fileem_driver STATIC driver/driver.cpp)
 target_include_directories(fileem_driver PUBLIC driver)
-target_link_libraries(fileem_driver PUBLIC fileem_ui)
+target_link_libraries(fileem_driver PUBLIC fileem_ui Qt6::Test)
 fileem_warnings(fileem_driver)
 
 # Step definitions are compiled straight into the executable so their registrars are never dropped.
@@ -16,7 +16,8 @@ add_executable(fileem_bdd main.cpp world.cpp runner/steps.cpp runner/runner.cpp
     steps/natural_order_formats_steps.cpp steps/progress_steps.cpp steps/version_steps.cpp
     steps/archives_steps.cpp steps/file_asserts_steps.cpp steps/ops_common.cpp steps/ops_steps.cpp
     steps/pause_steps.cpp steps/platform_clipboard_steps.cpp steps/platform_shell_volumes_steps.cpp
-    steps/platform_watch_steps.cpp steps/images_steps.cpp steps/preview_search_steps.cpp)
+    steps/platform_watch_steps.cpp steps/images_steps.cpp steps/preview_search_steps.cpp
+    steps/ui_browsing_steps.cpp steps/ui_columns_steps.cpp steps/ui_tree_steps.cpp)
 target_include_directories(fileem_bdd PRIVATE .)
 target_link_libraries(fileem_bdd PRIVATE fileem_gherkin fileem_driver fileem_img_qt fileem_fixtures_qt fileem_img fileem_platform fileem_ops fileem_core)
 target_compile_definitions(fileem_bdd PRIVATE FILEEM_REPO_ROOT="${FILEEM_REPO_ROOT}"

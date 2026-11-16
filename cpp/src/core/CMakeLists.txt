@@ -2,9 +2,11 @@ string(TIMESTAMP FILEEM_BUILD_DATE "%Y-%m-%d" UTC)
 configure_file(version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/fileem/version.h" @ONLY)
 
 add_library(fileem_core STATIC
+    address.cpp
     app_info.cpp
     autosave.cpp
     bookmarks.cpp
+    columns.cpp
     dispatcher.cpp
     eta.cpp
     file_entry.cpp
@@ -13,9 +15,12 @@ add_library(fileem_core STATIC
     formats.cpp
     fs_util.cpp
     jobs.cpp
+    list_status.cpp
     listing.cpp
+    nav_history.cpp
     natural_order.cpp
     os.cpp
+    places.cpp
     preview_text.cpp
     progress_line.cpp
     properties.cpp

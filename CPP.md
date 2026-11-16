@@ -8,8 +8,10 @@ the acceptance tests are the Gherkin features in `spec/features` (see `spec/READ
 What exists: milestones M0 (build, test and CI scaffolding), M1 (core utilities and file entries),
 M2 (background jobs, session file, bookmarks, search history; no UI), M3 (the file operation engine:
 copy, move, delete, Trash, ZIP; no UI) and M4 (platform services: shell, drives and eject, folder
-watcher, file clipboard; no UI) and M5 (image readers, preview text, file search; no UI). `fileem`
-opens an empty window; everything else (M6 to M16) is still to do.
+watcher, file clipboard; no UI), M5 (image readers, preview text, file search; no UI) and M6 (the main window:
+folder tree, Details list, navigation; the first milestone with a usable window). `fileem` starts and browses folders;
+everything else (M7 to M16) is still to do: no file operations from the UI, tabs, second side, menus, drag & drop, view
+modes other than Details, preview, search window, bookmarks UI, themes and icons yet (see "Main window (M6)" below).
 
 ## Prerequisites
 
@@ -36,7 +38,7 @@ All commands from `cpp/`; build trees go to `cpp/build/<preset>` (git-ignored).
 cmake --preset linux-gcc-debug
 cmake --build --preset linux-gcc-debug
 ctest --preset linux-gcc-debug
-build/linux-gcc-debug/src/app/fileem
+build/linux-gcc-debug/src/app/fileem          # the app, with your own settings in ~/.config/fileem
 ```
 
 - Presets: `linux-gcc-debug|release`, `linux-clang-debug|release`, `linux-asan` (GCC debug with
@@ -72,11 +74,13 @@ cpp/
   cmake/       Version.cmake (pom -> version), Warnings.cmake, FindFileemQt.cmake
   src/
     core/      fileem_core: no Qt (text, natural_order, formats, os, fs_util, file_entry, listing, eta,
-               jobs + dispatcher, properties + session + autosave, bookmarks, search_history ...)
+               jobs + dispatcher, properties + session + autosave, bookmarks, search_history,
+               address, places, columns, nav_history, list_status ...)
     ops/       fileem_ops: no Qt (file operations, Trash, ZIP, rename/new item; M3)
     img/       fileem_img: no Qt (image decoding; M5); fileem_img_qt: the QImageReader adapter
     platform/  fileem_platform: QtCore (shell, trash, volumes, watcher; M4)
-    ui/        fileem_ui: QtWidgets (main_window; everything visible)
+    ui/        fileem_ui: QtWidgets (main_window, explorer_side, folder_tree + tree_model, file_tab, file_table +
+               file_list_model, address_bar, snapshot; everything visible)
     app/       main.cpp -> the `fileem` executable
   tests/
     fixtures/  image file builders (RawFixtures port, PSD/Netpbm/lying headers); fuzz/ libFuzzer targets
@@ -102,7 +106,7 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
 - **Skips**: `@manual` always; `@linux` on Windows; `@windows` on Linux. A step can skip its
   scenario (`throw SkipScenario{"reason"}`), e.g. when the OS refuses symlinks.
 - **Milestone gating**: a scenario's milestone is its highest `@M<n>` tag. The CMake cache
-  variable `FILEEM_BDD_MILESTONE` (default 5 since M5; set it to the last finished milestone, e.g.
+  variable `FILEEM_BDD_MILESTONE` (default 6 since M6; set it to the last finished milestone, e.g.
   `cmake --preset linux-gcc-debug -DFILEEM_BDD_MILESTONE=1`) splits the scenarios in two ctest tests:
   - `bdd`: scenarios with milestone <= `FILEEM_BDD_MILESTONE`. **Blocking**: an undefined step
     fails the scenario, like a failing step.
@@ -115,8 +119,9 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
   regex starting with `^`. The function gets the `World` and the captured arguments
   (`StepArgs::str(i)`, `table`, `doc_string`) and fails by throwing. A step that matches two
   definitions fails as ambiguous.
-- **World**: per scenario a new `<tmp>` folder (removed afterwards), `<tmp>/.session` as
-  `FILEEM_CONFIG_DIR`, `FILEEM_NO_LAUNCH=1`; `world.app()` starts the main window through the driver.
+- **World**: per scenario a new `<tmp>` folder (removed afterwards), `<tmp>-config` next to it as
+  `FILEEM_CONFIG_DIR` (with `home/`, the scenario's `HOME` and `USERPROFILE`), `FILEEM_NO_LAUNCH=1`; `world.app()` starts
+  the main window through the driver.
 - **Driver** (`tests/bdd/driver`): the C++ counterpart of the Java package-private hooks. Steps
   talk to the app only through it; it will own the fakes (launch recorder, test trash, fake
   ejector and drives, fake clock, in-memory clipboard, listing gates). M0: start the main window,
@@ -253,6 +258,53 @@ mkdir -p build/fuzz-work/psd && build/linux-fuzz/tests/fuzz/fuzz_psd build/fuzz-
 
 (`fuzz_raw`, `fuzz_netpbm`, `fuzz_jpeg2000` the same; the first folder is the working corpus libFuzzer grows.)
 M5 run (2026-11-16, clang 18, 300 s per target, libFuzzer, ASan + UBSan, seed corpus from `fuzz_seeds`): psd 702,721 runs, raw 3,158,599, netpbm 1,579,227, jpeg2000 5,253 (OpenJPEG decodes at ~17 runs/s); no crash, leak, timeout or out-of-memory. `-fsanitize=function` is off in the preset: it flags OpenJPEG's own function-pointer casts, which are benign. Crash inputs land in the current folder as `crash-*`; replay one with `fuzz_psd <file>`.
+
+## Main window (M6)
+
+`fileem` shows one side: the folder tree, and next to it the tab (address bar, filter box, the Details list, status
+line); the toolbar has Back, Forward, Up, Refresh and the hidden-files toggle. Two sides, preview, theme and About are
+disabled placeholders in the toolbar. **What the C++ app still lacks** (open milestones): every file operation and
+dialog from the UI (M7), tabs and the second side, F-key bar and the session's tabs (M8; M6 keeps only the selected
+tab's folder and leaves the other tabs' session keys alone), context menus beyond the tree's two placeholder entries
+(M9), drag & drop and the rubber band (M10), view modes other than Details and thumbnails (M11), the preview (M12),
+search window (M13), bookmarks and the eject flow (M14), themes, icons (the Qt style's stock icons stand in) and About
+(M15), packaging (M16).
+
+- **Run it**: `build/linux-gcc-debug/src/app/fileem` starts the window on the session's folder (the home folder the
+  first time); the session (`session.properties`, the Java app's keys) lives in the real config folder
+  (`$XDG_CONFIG_HOME/fileem`, `%APPDATA%\fileEm`). `FILEEM_CONFIG_DIR=<folder>` and `HOME=<folder>` point it somewhere
+  harmless for experiments. `fileem --snapshot <out.png>` renders the window offscreen to `<out>-light.png` and
+  `<out>-dark.png` (run it with `QT_QPA_PLATFORM=offscreen`); look at them after every UI change.
+- **Layers**: toolkit-free in `core` with unit tests: `address` (crumbs, typed text), `places` (Quick access, the
+  localized XDG folders), `columns` (ids, widths, order, sort, session keys), `nav_history`, `list_status` (status
+  text, type-ahead). Widgets in `ui`: `FileListModel` (master entries, hidden/filter predicate, sort: one reset),
+  `FileTable` (header sort, column menu, Home/End by rows, type-ahead, selection restore in one change), `FileTab`
+  (navigation, history, watching, refresh), `TreeModel` + `FolderTree` (lazy folders, marks, reveal, scroll),
+  `AddressBar`, `ExplorerSide`, `MainWindow` (toolbar, the one key filter, session, autosave every 2 s). `Services`
+  bundles what a window shares: `QtDispatcher`, `Jobs`, `DirWatcher`, the session, the shell.
+- **Threading**: every file system call of navigation runs in a `Jobs::io` job: the listing, "is it a file?",
+  "nearest existing folder", the watch registration (before the listing), the free space, a tree folder's subfolders,
+  Quick access. Results of a stale navigation are dropped by a `Generation`; a navigation cancels a running refresh and
+  resets `refreshing_` itself; a refresh asked for while navigating is ignored; the watcher's refreshes are coalesced and
+  throttled to 2x the last listing time (at least 250 ms). A vanished folder opens its nearest existing parent.
+  Destroying a tab or tree node cancels its jobs and waits up to 2 s for them (the jobs use the watcher, which dies
+  before the job registry).
+- **The tree**: nodes are a plain tree (`TreeNode`) behind a `QAbstractItemModel`; a folder holds a "Loading..." row until
+  its subfolders are read, children are synced by path with minimal inserts/removals (so expansion, the selection and
+  watches survive), loaded and expanded folders are watched. A selection change counts as the user's pick only when it
+  names a different item than before (Qt also reports a selection when rows next to it come and go) and the program
+  never navigates through its own changes (`programmatic_`). The tab's folder is marked `CurrentRole` (boxed) and its
+  ancestors `OnPathRole` (bold); branches `reveal()` expanded are folded again when the path leaves them, branches the
+  user opened stay. Scrolling happens only while shown, `setAutoScroll(false)` keeps a click from moving the tree.
+- **Tests**: `ctest -L unit` (`address_test`, `places_test`, `columns_test`, `nav_history_test`, `list_status_test`,
+  `ui_models_test`) and the 45 scenarios of `ui/browsing`, `ui/columns_and_keyboard`, `ui/folder_tree_and_watching`
+  (`tests/bdd/steps/ui_*_steps.cpp`). The **driver** starts the real `MainWindow` on the scenario's temp config folder
+  (`FILEEM_CONFIG_DIR`) with `HOME` pointing at `<config>/home`, sends keys through `QTest::keyClick(QWindow*)` (so the
+  application's key filter sees them like a user's), clicks with `QTest::mouseClick` on the real widgets, and holds
+  listings with `Driver::hold_listing` (a gate in `FileTab::set_after_listing`, which runs in the listing job). The
+  World keeps its config folder next to `<tmp>` (`<tmp>-config`), not inside it.
+- Not compiled yet (Windows CI is the first check): the whole UI is portable Qt, but `ui_browsing_steps.cpp`'s hidden
+  attribute (`SetFileAttributesW`) and every MSVC `/W4 /WX` diagnostic are unchecked.
 
 ## CI
 

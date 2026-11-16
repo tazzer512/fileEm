@@ -24,6 +24,18 @@ void set_env(const char* name, const std::string& value) {
 #endif
 }
 
+void restore_env(const char* name, const std::optional<std::string>& value) {
+#ifdef _WIN32
+    _putenv_s(name, value ? value->c_str() : "");
+#else
+    if (value) {
+        ::setenv(name, value->c_str(), 1);
+    } else {
+        ::unsetenv(name);
+    }
+#endif
+}
+
 long process_id() {
 #ifdef _WIN32
     return static_cast<long>(_getpid());
@@ -41,17 +53,31 @@ World::World() {
     fs::remove_all(tmp_);
     fs::create_directories(tmp_);
     tmp_ = fs::canonical(tmp_);  // macOS-style /var links and Windows 8.3 names don't leak into comparisons
-    config_ = tmp_ / ".session";
+    // next to <tmp>, not in it: the folder under test must hold only what the scenario puts there
+    config_ = tmp_.parent_path() / (tmp_.filename().string() + "-config");
+    fs::remove_all(config_);
     fs::create_directories(config_);
+    home_ = config_ / "home";
+    fs::create_directories(home_);
+    for (const char* name : {"HOME", "USERPROFILE"}) {
+        const char* old = std::getenv(name);
+        (std::string(name) == "HOME" ? saved_home_ : saved_profile_) =
+            old ? std::optional<std::string>(old) : std::nullopt;
+    }
+    set_env("HOME", home_.string());
+    set_env("USERPROFILE", home_.string());
     set_env("FILEEM_CONFIG_DIR", config_.string());
     set_env("FILEEM_NO_LAUNCH", "1");
 }
 
 World::~World() {
     driver_.reset();
+    restore_env("HOME", saved_home_);
+    restore_env("USERPROFILE", saved_profile_);
     state_.clear();  // step state may still write (a queued save) or hold threads: before the folder goes
     std::error_code ec;
     std::filesystem::remove_all(tmp_, ec);
+    std::filesystem::remove_all(config_, ec);
 }
 
 std::filesystem::path World::path(const std::string& relative) const {

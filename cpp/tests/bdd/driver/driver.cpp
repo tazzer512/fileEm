@@ -1,25 +1,100 @@
 #include "driver.h"
 
+#include <QApplication>
+#include <QContextMenuEvent>
 #include <QCoreApplication>
+#include <QHeaderView>
+#include <QMenu>
+#include <QPoint>
 #include <QThread>
+#include <QWindow>
+#include <QtTest/QTest>
+#include <algorithm>
+#include <map>
 #include <stdexcept>
 
+#include "core/os.h"
+#include "core/text.h"
+#include "platform/shell.h"
+#include "ui/file_tab.h"
+#include "ui/folder_tree.h"
 #include "ui/main_window.h"
+#include "ui/qt_text.h"
 
 namespace fileem::bdd {
 
+namespace fs = std::filesystem;
+using fileem::ui::FileTab;
+using fileem::ui::FileTable;
+using fileem::ui::FolderTree;
+using fileem::ui::MainWindow;
+using fileem::ui::TreeNode;
+
+void ListingGate::release() {
+    {
+        const std::lock_guard lock(mutex);
+        released = true;
+    }
+    cv.notify_all();
+}
+
+bool ListingGate::is_reached() {
+    const std::lock_guard lock(mutex);
+    return reached;
+}
+
+bool ListingGate::was_cancelled() {
+    const std::lock_guard lock(mutex);
+    return cancelled;
+}
+
 Driver::Driver() = default;
-Driver::~Driver() = default;
+
+Driver::~Driver() {
+    for (auto& g : gates_) {
+        g->release();  // never leave a listing job blocked
+    }
+    FileTab::set_after_listing(nullptr);
+    window_.reset();
+}
+
+// ---- lifecycle ----
+
+void Driver::edit_session(const fs::path& config_dir, const std::function<void(Session&)>& edit) {
+    const auto session = Session::load(config_dir / "session.properties");
+    edit(*session);
+    session->save();
+}
 
 void Driver::start_main_window() {
     if (QCoreApplication::instance() == nullptr) {
         throw std::runtime_error("the driver needs a QApplication");
     }
-    window_ = std::make_unique<fileem::ui::MainWindow>();
+    platform::Shell::clear_launched();
+    window_ = std::make_unique<MainWindow>();
+    shown_.clear();
+    connect_window();
     window_->show();
+    window_->activateWindow();
+    window_->raise();
+    wait_until([this] { return window_->isActiveWindow(); }, std::chrono::seconds(2));
+    window_->tab()->focus_table();
 }
 
-fileem::ui::MainWindow& Driver::main_window() {
+void Driver::connect_window() {
+    QObject::connect(window_->tab(), &FileTab::navigated, window_.get(),
+                     [this](FileTab* t) { shown_.push_back(t->current_dir()); });
+}
+
+void Driver::restart() {
+    window_.reset();  // saves the session
+    for (auto& g : gates_) {
+        g->release();
+    }
+    start_main_window();
+}
+
+MainWindow& Driver::main_window() {
     if (!window_) {
         throw std::runtime_error("the main window is not started");
     }
@@ -29,6 +104,24 @@ fileem::ui::MainWindow& Driver::main_window() {
 bool Driver::main_window_visible() const {
     return window_ && window_->isVisible();
 }
+
+FileTab& Driver::tab() {
+    return *main_window().tab();
+}
+
+FileTable& Driver::table() {
+    return *tab().table();
+}
+
+FolderTree& Driver::tree() {
+    return main_window().left().tree();
+}
+
+Session& Driver::session() {
+    return *main_window().services().session;
+}
+
+// ---- waiting ----
 
 bool Driver::wait_until(const std::function<bool()>& condition, std::chrono::milliseconds timeout) {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
@@ -42,6 +135,249 @@ bool Driver::wait_until(const std::function<bool()>& condition, std::chrono::mil
         }
         QThread::msleep(1);  // yield between polls; the waiting itself is bounded by the condition
     }
+}
+
+void Driver::wait_idle() {
+    if (!window_) {
+        return;
+    }
+    wait_until([this] { return !window_->busy(); });
+    for (int i = 0; i < 3; ++i) {  // results posted by the last jobs, timers of zero length
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+}
+
+// ---- input ----
+
+namespace {
+
+Qt::Key key_named(const std::string& name) {
+    static const std::map<std::string, Qt::Key> names = {
+        {"Enter", Qt::Key_Return},
+        {"Return", Qt::Key_Return},
+        {"Escape", Qt::Key_Escape},
+        {"Backspace", Qt::Key_Backspace},
+        {"Space", Qt::Key_Space},
+        {"Delete", Qt::Key_Delete},
+        {"Tab", Qt::Key_Tab},
+        {"Up", Qt::Key_Up},
+        {"Down", Qt::Key_Down},
+        {"Left", Qt::Key_Left},
+        {"Right", Qt::Key_Right},
+        {"Home", Qt::Key_Home},
+        {"End", Qt::Key_End},
+        {"Page Up", Qt::Key_PageUp},
+        {"Page Down", Qt::Key_PageDown},
+        {"Insert", Qt::Key_Insert},
+        {"Period", Qt::Key_Period},
+    };
+    if (const auto it = names.find(name); it != names.end()) {
+        return it->second;
+    }
+    if (name.size() >= 2 && name[0] == 'F' && std::all_of(name.begin() + 1, name.end(), ::isdigit)) {
+        return static_cast<Qt::Key>(Qt::Key_F1 + std::stoi(name.substr(1)) - 1);
+    }
+    if (name.size() == 1) {
+        const char c = name[0];
+        if (c >= 'a' && c <= 'z') {
+            return static_cast<Qt::Key>(Qt::Key_A + (c - 'a'));
+        }
+        return static_cast<Qt::Key>(std::toupper(static_cast<unsigned char>(c)));
+    }
+    throw std::runtime_error("unknown key \"" + name + "\"");
+}
+
+}  // namespace
+
+void Driver::press(const std::string& keys) {
+    Qt::KeyboardModifiers mods;
+    std::string key = keys;
+    for (;;) {
+        const auto plus = key.find('+');
+        if (plus == std::string::npos || plus == 0 || plus + 1 >= key.size()) {
+            break;
+        }
+        const std::string part = key.substr(0, plus);
+        if (part == "Ctrl") {
+            mods |= Qt::ControlModifier;
+        } else if (part == "Shift") {
+            mods |= Qt::ShiftModifier;
+        } else if (part == "Alt") {
+            mods |= Qt::AltModifier;
+        } else if (part == "Meta") {
+            mods |= Qt::MetaModifier;
+        } else {
+            break;
+        }
+        key = key.substr(plus + 1);
+    }
+    QWindow* w = main_window().windowHandle();
+    QTest::keyClick(w, key_named(key), mods);
+    QCoreApplication::processEvents();
+}
+
+void Driver::type(const std::string& text) {
+    QWindow* w = main_window().windowHandle();
+    for (const char c : text) {
+        QTest::keyClick(w, c);
+    }
+    QCoreApplication::processEvents();
+}
+
+void Driver::click_at(QWidget* widget, const QPoint& pos, Qt::MouseButton button) {
+    QTest::mouseClick(widget, button, Qt::NoModifier, pos);
+    QCoreApplication::processEvents();
+}
+
+void Driver::click_header(fileem::columns::Column column) {
+    click_at(table().horizontalHeader()->viewport(), table().header_point(column));
+}
+
+void Driver::click_crumb(const std::string& label) {
+    for (QToolButton* b : tab().address()->crumb_buttons()) {
+        if (b->text() == ui::plain_text(label)) {
+            QTest::mouseClick(b, Qt::LeftButton);
+            QCoreApplication::processEvents();
+            return;
+        }
+    }
+    throw std::runtime_error("no crumb \"" + label + "\"");
+}
+
+// ---- the tree ----
+
+TreeNode* Driver::tree_node(const fs::path& p) {
+    return tree().tree_model().find(p);
+}
+
+void Driver::expand_in_tree(const fs::path& dir) {
+    // from the drive down: every folder on the way loads and opens, as a user clicking the arrows
+    TreeNode* volume = nullptr;
+    std::ptrdiff_t depth = -1;
+    for (const auto& v : tree().tree_model().volumes_header()->children) {
+        const std::ptrdiff_t d = std::distance(v->path.begin(), v->path.end());
+        if (fs_util::is_same_or_inside(dir, v->path) && d > depth) {
+            volume = v.get();
+            depth = d;
+        }
+    }
+    if (volume == nullptr) {
+        wait_until([&] {
+            for (const auto& v : tree().tree_model().volumes_header()->children) {
+                if (fs_util::is_same_or_inside(dir, v->path)) {
+                    volume = v.get();
+                }
+            }
+            return volume != nullptr;
+        });
+    }
+    if (volume == nullptr) {
+        throw std::runtime_error("no drive in the tree holds " + dir.string());
+    }
+    TreeNode* node = volume;
+    std::vector<fs::path> names;
+    for (const fs::path& part : dir.lexically_relative(volume->path)) {
+        if (!part.empty() && part != ".") {
+            names.push_back(part);
+        }
+    }
+    for (std::size_t i = 0; i <= names.size(); ++i) {
+        tree().set_node_expanded(node, true);
+        if (i == names.size()) {
+            break;
+        }
+        const fs::path next = node->path / names[i];
+        TreeNode* found = nullptr;
+        const bool ok = wait_until([&] {
+            for (const auto& c : node->children) {
+                if (c->kind == TreeNode::Kind::Folder && c->path == next) {
+                    found = c.get();
+                }
+            }
+            return found != nullptr;
+        });
+        if (!ok) {
+            throw std::runtime_error(next.string() + " didn't show up in the tree");
+        }
+        node = found;
+    }
+}
+
+void Driver::right_click_in_tree(TreeNode* node) {
+    FolderTree& t = tree();
+    const QRect r = t.visualRect(t.tree_model().index_of(node));
+    const QPoint pos(r.left() + 12, r.center().y());  // the row can be wider than the view
+    QTest::mousePress(t.viewport(), Qt::RightButton, Qt::NoModifier, pos);
+    QContextMenuEvent ev(QContextMenuEvent::Mouse, pos, t.viewport()->mapToGlobal(pos));
+    QCoreApplication::sendEvent(t.viewport(), &ev);
+    QTest::mouseRelease(t.viewport(), Qt::RightButton, Qt::NoModifier, pos);
+    QCoreApplication::processEvents();
+}
+
+// ---- the list ----
+
+std::vector<std::string> Driver::list_names() {
+    return tab().shown_names();
+}
+
+std::vector<std::string> Driver::selected_names() {
+    std::vector<std::string> out;
+    for (const FileEntry& e : tab().selected_entries()) {
+        out.push_back(e.name());
+    }
+    return out;
+}
+
+void Driver::select_names(const std::vector<std::string>& names) {
+    std::vector<fs::path> paths;
+    for (const std::string& n : names) {
+        const int row = [&] {
+            for (int r = 0; r < tab().list_model().rowCount(); ++r) {
+                if (tab().list_model().entry(r).name() == n) {
+                    return r;
+                }
+            }
+            return -1;
+        }();
+        if (row < 0) {
+            throw std::runtime_error("\"" + n + "\" is not in the list");
+        }
+        paths.push_back(tab().list_model().entry(row).path());
+    }
+    table().restore_selection(paths, true);
+    table().setFocus();
+}
+
+// ---- fakes ----
+
+std::shared_ptr<ListingGate> Driver::hold_listing(const fs::path& dir) {
+    auto gate = std::make_shared<ListingGate>();
+    gate->dir = dir;
+    gates_.push_back(gate);
+    // every gate sees every listing; the hook is replaced with one that asks all of them
+    std::vector<std::shared_ptr<ListingGate>> all = gates_;
+    FileTab::set_after_listing([all](const fs::path& listed, std::stop_token stop) {
+        for (const auto& g : all) {
+            std::unique_lock lock(g->mutex);
+            if (!g->armed || listed != g->dir) {
+                continue;
+            }
+            g->reached = true;
+            g->cv.notify_all();
+            g->cv.wait(lock, stop, [&] { return g->released; });
+            if (stop.stop_requested() && !g->released) {
+                g->cancelled = true;
+            }
+            g->armed = false;  // later listings of the folder pass
+        }
+    });
+    return gate;
+}
+
+void Driver::count_selection_changes() {
+    selection_changes_ = 0;
+    QObject::connect(table().selectionModel(), &QItemSelectionModel::selectionChanged, window_.get(),
+                     [this] { ++selection_changes_; });
 }
 
 }  // namespace fileem::bdd

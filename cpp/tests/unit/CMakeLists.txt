@@ -1,10 +1,12 @@
 include(Catch)
 
 add_executable(fileem_unit_tests
+    address_test.cpp
     app_info_test.cpp
     autosave_test.cpp
     bookmarks_test.cpp
     clipboard_test.cpp
+    columns_test.cpp
     dir_watcher_test.cpp
     eta_test.cpp
     file_entry_test.cpp
@@ -17,9 +19,12 @@ add_executable(fileem_unit_tests
     image_io_reader_test.cpp
     java_compat_test.cpp
     jobs_test.cpp
+    list_status_test.cpp
     listing_test.cpp
+    nav_history_test.cpp
     names_test.cpp
     natural_order_test.cpp
+    places_test.cpp
     preview_test.cpp
     properties_test.cpp
     psd_reader_test.cpp
@@ -27,10 +32,11 @@ add_executable(fileem_unit_tests
     search_history_test.cpp
     session_test.cpp
     shell_test.cpp
+    ui_models_test.cpp
     text_test.cpp
     trash_test.cpp
     volumes_test.cpp)
-target_link_libraries(fileem_unit_tests PRIVATE fileem_img_qt fileem_img fileem_fixtures_qt fileem_platform fileem_ops fileem_core Catch2::Catch2WithMain)
+target_link_libraries(fileem_unit_tests PRIVATE fileem_ui fileem_img_qt fileem_img fileem_fixtures_qt fileem_platform fileem_ops fileem_core Catch2::Catch2WithMain)
 target_compile_definitions(fileem_unit_tests PRIVATE FILEEM_REPO_ROOT="${FILEEM_REPO_ROOT}"
     FILEEM_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/../data")
 fileem_warnings(fileem_unit_tests)
@@ -41,7 +47,7 @@ catch_discover_tests(fileem_unit_tests PROPERTIES LABELS unit)
 # Tests of the test infrastructure: the Gherkin parser and the driver starting the main window.
 add_executable(fileem_runner_tests gherkin_test.cpp driver_test.cpp)
 target_link_libraries(fileem_runner_tests PRIVATE fileem_gherkin fileem_driver Catch2::Catch2WithMain)
-target_include_directories(fileem_runner_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../bdd")
+target_include_directories(fileem_runner_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../bdd" "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(fileem_runner_tests PRIVATE FILEEM_REPO_ROOT="${FILEEM_REPO_ROOT}")
 fileem_warnings(fileem_runner_tests)
 catch_discover_tests(fileem_runner_tests PROPERTIES LABELS unit

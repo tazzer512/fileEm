@@ -42,7 +42,7 @@ Every scenario runs in a fresh **world**:
 
 - `<tmp>` is a new empty temp folder. Relative paths in steps are relative to `<tmp>`; `/` separates
   path parts on every platform.
-- The app (when `@ui`) is started with its session file in `<tmp>/.session/session.properties`, the
+- The app (when `@ui`) is started with its session file in a temp config folder next to `<tmp>` (`<tmp>-config`), the
   config folder never touches the user's real one, and **no real program is launched**:
   `FILEEM_NO_LAUNCH=1` makes open / terminal / reveal only record `"open <path>"`, `"terminal <path>"`,
   `"reveal <path>"` (`Then the app asked to open "…"`).

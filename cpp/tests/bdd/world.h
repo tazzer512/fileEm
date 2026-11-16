@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <typeindex>
 
@@ -21,13 +22,19 @@ public:
 
     /// `<tmp>`: a new empty folder for this scenario.
     const std::filesystem::path& tmp() const { return tmp_; }
-    /// `<tmp>/.session`: FILEEM_CONFIG_DIR; the session file is `<config>/session.properties`.
+    /// FILEEM_CONFIG_DIR: a folder next to `<tmp>` (`<tmp>-config`, so `<tmp>` holds only what a scenario puts in it);
+    /// the session file is `<config>/session.properties`.
     const std::filesystem::path& config_dir() const { return config_; }
     /// Resolves a step's relative path against `<tmp>` ('/' separates parts on every platform).
     std::filesystem::path path(const std::string& relative) const;
 
+    /// `<config>/home`: HOME (USERPROFILE) of every scenario, so nothing ever reads or lists the user's own home.
+    const std::filesystem::path& home() const { return home_; }
+
     /// The app driver; the first call starts the main window (offscreen when no platform is set).
     Driver& app();
+    /// Whether the app was started by a step already.
+    bool app_running() const { return driver_ != nullptr; }
 
     /// Per-scenario state of a step file: one default-constructed `T` per scenario (not copied, so `T` may own threads
     /// and files), created on first use (e.g. the entry just read, the names just sorted). Gone with the world.
@@ -43,6 +50,9 @@ public:
 private:
     std::filesystem::path tmp_;
     std::filesystem::path config_;
+    std::filesystem::path home_;
+    std::optional<std::string> saved_home_;
+    std::optional<std::string> saved_profile_;
     std::unique_ptr<Driver> driver_;
     std::map<std::type_index, std::shared_ptr<void>> state_;
 };
