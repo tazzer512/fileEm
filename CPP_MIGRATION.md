@@ -12,8 +12,8 @@ for **Windows 11 (x64)** and **Linux (X11 and Wayland)**. macOS is not a target.
 see `spec/README.md`). It was written before any C++ code. A milestone is done when its
 scenarios pass on Linux and Windows in CI, plus its unit tests.
 
-**Status (2026-11-16)**: M0–M2 done (Linux GCC + ASan verified locally; Windows/MSVC and Clang
-only through CI, not yet run). Next: M3. `FILEEM_BDD_MILESTONE` (CMake cache, see
+**Status (2026-11-16)**: M0–M3 done (Linux GCC + ASan verified locally; Windows/MSVC and Clang
+only through CI, not yet run). Next: M4. `FILEEM_BDD_MILESTONE` (CMake cache, see
 `CPP.md`) is the last finished milestone: raise it when a milestone lands.
 
 | Milestone | Scope | Scenarios (highest `@M` tag) | Status |
@@ -21,7 +21,7 @@ only through CI, not yet run). Next: M3. `FILEEM_BDD_MILESTONE` (CMake cache, se
 | M0 | Build, CI, test runners, test driver skeleton | 1 | done |
 | M1 | Core utilities, file entries, ETA | 41 | done |
 | M2 | Background jobs, session, bookmarks, search history | 23 | done |
-| M3 | File operation engine (copy/move/delete/trash/archives) | 51 | open |
+| M3 | File operation engine (copy/move/delete/trash/archives) | 51 | done |
 | M4 | Platform services: shell, volumes, eject, watcher, clipboard | 29 | open |
 | M5 | Image readers, preview text, file search | 44 | open |
 | M6 | Main window: tree, Details list, navigation, address, filter | 40 | open |
@@ -523,6 +523,24 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   `os::config_dir` save/restore `FILEEM_CONFIG_DIR`, `XDG_CONFIG_HOME` and `HOME`.
 - M2: `Then the session has …` reads the scenario's own `Session`; M8 must route it to the app's.
 - M2: TSan (no preset yet) is clean on the jobs/session tests; on this kernel it needs `setarch -R`.
+- M3: `FileOperationTest` has 44 tests (not 42); all ported under the same names, plus 26 extra
+  `[ops]` cases (size verification on a source that shrinks mid-copy had no test in Java or Rust).
+- M3: no zlib on the dev machine: minizip-ng 4.0.10 by FetchContent (`cmake/Minizip.cmake`,
+  `MZ_FETCH_LIBS` pulls zlib-ng, `SKIP_INSTALL_ALL=ON`, target `MINIZIP::minizip-ng`; with
+  `MZ_COMPAT=OFF` include `mz_strm.h` before `mz_zip_rw.h`). Read entry names with
+  `filename_size` (a NUL stays visible); without iconv minizip-ng doesn't convert CP437, so the
+  engine decodes names per entry (UTF-8 flag or valid UTF-8, else CP437).
+- M3: `copy_file_range` needs a read/write fallback (EXDEV). Chunks are 16 MB, so a test that
+  cancels mid-copy needs a file above 16 MB.
+- M3: tests never run the engine on the real root: the `set_root_check` seam makes a temp folder
+  count as a root, and `is_root("/")` is checked on its own. Other seams: `set_flusher`,
+  `set_free_space`, `set_trash_backend`, the syncer and force-copy moves.
+- M3: deviations from Java: roots are refused for Copy too; an unreadable archive is measured as 0
+  and reported by extract instead of aborting all; after a conflict answer the engine checks
+  cancel before copying; the conflict handler gets a `stop_token`.
+- M3: `files_steps`' `Given a link` keeps a target starting with `./` or `../` relative to the
+  link's folder; `the files:` accepts "N KB/MB of random bytes" (deterministic). Operation steps
+  create a missing target folder, as the Java tests' setup did.
 
 ### Scenario wording to review (not changed: the features are frozen during the port)
 
@@ -537,6 +555,10 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
 - `core/session.feature` "The config folder per platform": the Windows `Then` is a no-op on Linux
   (and vice versa); "A failed save is retried … without an error dialog" can only check that
   `save()` returned and wrote nothing.
+- `operations/*.feature`: many scenarios omit the target folder, the sources of "also exist in
+  "dst"", or the `src` of "less free space than "src" needs"; the steps create them. "cancel it
+  after 20 files" means after 20 files exist at the destination. "Moving / deleting the root is
+  refused" runs on a temp folder marked as root (see Lessons).
 
 ## Risks
 

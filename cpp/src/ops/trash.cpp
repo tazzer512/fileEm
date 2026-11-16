@@ -1,0 +1,305 @@
+#include "ops/trash.h"
+
+#include <atomic>
+#include <chrono>
+#include <ctime>
+#include <fstream>
+#include <optional>
+
+#include "core/fs_util.h"
+#include "core/os.h"
+#include "ops/fs_ops.h"
+#include "ops/io_error.h"
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shobjidl.h>
+#include <shlobj.h>
+#else
+#include <fcntl.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <cerrno>
+extern char** environ;
+#endif
+
+namespace fileem::ops::trash {
+
+namespace fs = std::filesystem;
+
+std::string encode_trash_path(const fs::path& absolute) {
+    const std::u8string generic = absolute.generic_u8string();
+    const std::string raw(generic.begin(), generic.end());
+    std::string out;
+    static const char* hex = "0123456789ABCDEF";
+    for (const unsigned char c : raw) {
+        const bool plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '/' ||
+                           c == '-' || c == '_' || c == '.' || c == '~';
+        if (plain) {
+            out += static_cast<char>(c);
+        } else {
+            out += '%';
+            out += hex[c >> 4];
+            out += hex[c & 15];
+        }
+    }
+    if (out.size() > 1 && out.back() == '/') {
+        out.pop_back();
+    }
+    return out;
+}
+
+void freedesktop_trash(const fs::path& p, const fs::path& data_home) {
+    const fs::path trash = data_home / "Trash";
+    const fs::path files = trash / "files";
+    const fs::path info = trash / "info";
+    std::error_code ec;
+    fs::create_directories(files, ec);
+    if (ec) {
+        throw IoError(ec);
+    }
+    fs::create_directories(info, ec);
+    if (ec) {
+        throw IoError(ec);
+    }
+    // the volume of the item itself, not of a link's target: links are trashed as links
+    const fs::path absolute = fs::absolute(p);
+    const fs::path parent = absolute.parent_path();
+    const auto here = sys::device_id(parent);
+    const auto there = sys::device_id(files);
+    if (absolute == parent || !here || !there || *here != *there) {
+        throw IoError("Trash is not available on this volume. Use Shift+Delete to delete permanently.");
+    }
+    const std::string name = fs_util::display_name(p);
+    std::string trash_name = name;
+    fs::path info_file;
+    for (int i = 2;; ++i) {
+        info_file = info / fs_util::from_utf8(trash_name + ".trashinfo");
+        try {
+            sys::create_file_exclusive(info_file);
+            break;
+        } catch (const IoError& e) {
+            if (!e.is(std::errc::file_exists)) {
+                throw;
+            }
+            trash_name = name + "." + std::to_string(i);
+        }
+    }
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &now);
+#else
+    localtime_r(&now, &local);
+#endif
+    char date[32];
+    std::strftime(date, sizeof date, "%Y-%m-%dT%H:%M:%S", &local);
+    {
+        std::ofstream out(info_file, std::ios::binary | std::ios::trunc);
+        out << "[Trash Info]\nPath=" << encode_trash_path(absolute) << "\nDeletionDate=" << date << "\n";
+        if (!out) {
+            sys::remove_one(info_file);
+            throw IoError("Cannot write the Trash information");
+        }
+    }
+    try {
+        sys::rename_noreplace(p, files / fs_util::from_utf8(trash_name));
+    } catch (...) {
+        std::error_code ignored;
+        fs::remove(info_file, ignored);
+        throw;
+    }
+}
+
+#ifdef _WIN32
+
+namespace {
+
+class WindowsTrash final : public Backend {
+public:
+    bool supported() const override { return true; }
+
+    bool move_all(const std::vector<fs::path>& paths) override {
+        try {
+            run(paths);
+            return true;
+        } catch (const IoError&) {
+            return false;
+        }
+    }
+
+    void move_one(const fs::path& p) override { run({p}); }
+
+private:
+    static void check(HRESULT hr, const char* what) {
+        if (FAILED(hr)) {
+            throw IoError(std::string(what) + " failed (0x" + std::to_string(static_cast<unsigned long>(hr)) + ")");
+        }
+    }
+
+    static void run(const std::vector<fs::path>& paths) {
+        const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        const bool uninit = SUCCEEDED(init);
+        IFileOperation* op = nullptr;
+        try {
+            check(CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&op)), "Recycle Bin");
+            check(op->SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI |
+                                        FOFX_RECYCLEONDELETE),
+                  "Recycle Bin");
+            for (const auto& p : paths) {
+                IShellItem* item = nullptr;
+                check(SHCreateItemFromParsingName(p.c_str(), nullptr, IID_PPV_ARGS(&item)), "Finding the item");
+                const HRESULT hr = op->DeleteItem(item, nullptr);
+                item->Release();
+                check(hr, "Moving to the Recycle Bin");
+            }
+            check(op->PerformOperations(), "Moving to the Recycle Bin");
+            BOOL aborted = FALSE;
+            op->GetAnyOperationsAborted(&aborted);
+            if (aborted) {
+                throw IoError("Could not move to the Recycle Bin.");
+            }
+        } catch (...) {
+            if (op != nullptr) {
+                op->Release();
+            }
+            if (uninit) {
+                CoUninitialize();
+            }
+            throw;
+        }
+        op->Release();
+        if (uninit) {
+            CoUninitialize();
+        }
+    }
+};
+
+}  // namespace
+
+std::shared_ptr<Backend> system_backend() {
+    static const std::shared_ptr<Backend> backend = std::make_shared<WindowsTrash>();
+    return backend;
+}
+
+#else
+
+namespace {
+
+/// Result of running a program: its exit code (nullopt when it could not be started) and its output.
+struct Ran {
+    std::optional<int> exit;
+    std::string output;
+};
+
+/// Starts `args[0]` (looked up on PATH) with an argument list, waits for it and collects the first
+/// bytes of its output. Never goes through a shell.
+Ran run_program(const std::vector<std::string>& args, bool want_output) {
+    Ran ran;
+    int pipe_fds[2] = {-1, -1};
+    if (::pipe2(pipe_fds, O_CLOEXEC) != 0) {
+        return ran;
+    }
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_adddup2(&actions, pipe_fds[1], 1);
+    posix_spawn_file_actions_adddup2(&actions, pipe_fds[1], 2);
+    std::vector<char*> argv;
+    for (const auto& a : args) {
+        argv.push_back(const_cast<char*>(a.c_str()));
+    }
+    argv.push_back(nullptr);
+    pid_t pid = 0;
+    const int rc = ::posix_spawnp(&pid, argv[0], &actions, nullptr, argv.data(), environ);
+    posix_spawn_file_actions_destroy(&actions);
+    ::close(pipe_fds[1]);
+    if (rc != 0) {
+        ::close(pipe_fds[0]);
+        return ran;
+    }
+    char buf[1024];
+    for (;;) {
+        const ssize_t n = ::read(pipe_fds[0], buf, sizeof buf);
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n <= 0) {
+            break;
+        }
+        if (want_output && ran.output.size() < 4096) {
+            ran.output.append(buf, static_cast<std::size_t>(n));
+        }
+    }
+    ::close(pipe_fds[0]);
+    int status = 0;
+    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    ran.exit = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    return ran;
+}
+
+class LinuxTrash final : public Backend {
+public:
+    bool supported() const override { return true; }
+
+    bool move_all(const std::vector<fs::path>& paths) override {
+        if (gio_ == Gio::Missing || paths.empty()) {
+            return false;
+        }
+        std::vector<std::string> args{"gio", "trash", "--"};
+        for (const auto& p : paths) {
+            args.push_back(fs_util::to_utf8(p));
+        }
+        const Ran ran = run_program(args, false);
+        gio_ = ran.exit ? Gio::Present : Gio::Missing;
+        return ran.exit && *ran.exit == 0;
+    }
+
+    void move_one(const fs::path& p) override {
+        if (!gio_trash(p)) {
+            const std::string data_home = os::env("XDG_DATA_HOME");
+            freedesktop_trash(p, data_home.empty() ? os::home() / ".local" / "share" : fs::path(data_home));
+        }
+    }
+
+private:
+    enum class Gio { Unknown, Present, Missing };
+
+    /// Uses GIO, which knows about per-volume trash folders. False when gio is not installed.
+    bool gio_trash(const fs::path& p) {
+        if (gio_ == Gio::Missing) {
+            return false;
+        }
+        const Ran ran = run_program({"gio", "trash", "--", fs_util::to_utf8(p)}, true);
+        if (!ran.exit) {
+            gio_ = Gio::Missing;
+            return false;
+        }
+        gio_ = Gio::Present;
+        if (*ran.exit != 0) {
+            std::string out = ran.output;
+            while (!out.empty() && (out.back() == '\n' || out.back() == ' ')) {
+                out.pop_back();
+            }
+            throw IoError(out.empty() ? "gio trash failed" : out);
+        }
+        return true;
+    }
+
+    std::atomic<Gio> gio_{Gio::Unknown};
+};
+
+}  // namespace
+
+std::shared_ptr<Backend> system_backend() {
+    static const std::shared_ptr<Backend> backend = std::make_shared<LinuxTrash>();
+    return backend;
+}
+
+#endif
+
+}  // namespace fileem::ops::trash

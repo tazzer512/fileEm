@@ -13,9 +13,11 @@ fileem_warnings(fileem_driver)
 add_executable(fileem_bdd main.cpp world.cpp runner/steps.cpp runner/runner.cpp
     steps/background_jobs_steps.cpp steps/bookmarks_history_steps.cpp steps/session_steps.cpp
     steps/file_entries_steps.cpp steps/file_names_steps.cpp steps/files_steps.cpp
-    steps/natural_order_formats_steps.cpp steps/progress_steps.cpp steps/version_steps.cpp)
+    steps/natural_order_formats_steps.cpp steps/progress_steps.cpp steps/version_steps.cpp
+    steps/archives_steps.cpp steps/file_asserts_steps.cpp steps/ops_common.cpp steps/ops_steps.cpp
+    steps/pause_steps.cpp)
 target_include_directories(fileem_bdd PRIVATE .)
-target_link_libraries(fileem_bdd PRIVATE fileem_gherkin fileem_driver fileem_core)
+target_link_libraries(fileem_bdd PRIVATE fileem_gherkin fileem_driver fileem_ops fileem_core)
 target_compile_definitions(fileem_bdd PRIVATE FILEEM_REPO_ROOT="${FILEEM_REPO_ROOT}")
 fileem_warnings(fileem_bdd)
 

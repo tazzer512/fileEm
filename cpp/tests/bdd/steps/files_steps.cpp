@@ -3,6 +3,8 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <random>
+#include <regex>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -27,6 +29,23 @@ using fileem::bdd::World;
 void make_parent(const fs::path& p) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
+}
+
+// "1 MB of random bytes" / "64 KB of random bytes" as table content: that many pseudo-random bytes
+// (the same ones for the same size, so a failing run can be repeated).
+std::string expand_content(const std::string& content) {
+    static const std::regex pattern(R"(^([0-9]+) (KB|MB) of random bytes$)");
+    std::smatch m;
+    if (!std::regex_match(content, m, pattern)) {
+        return content;
+    }
+    const std::size_t size = static_cast<std::size_t>(std::stoul(m[1].str())) * (m[2].str() == "MB" ? (1u << 20) : 1024u);
+    std::mt19937_64 rng(size);
+    std::string out(size, '\0');
+    for (std::size_t i = 0; i < size; ++i) {
+        out[i] = static_cast<char>(rng() & 0xFF);
+    }
+    return out;
 }
 
 void write_text(const fs::path& p, const std::string& content) {
@@ -90,17 +109,21 @@ const fileem::bdd::Step files_step("the files:", [](World& w, const StepArgs& a)
         if (!path.empty() && path.back() == '/') {
             make_folder(w.path(path));
         } else {
-            write_text(w.path(path), content);
+            write_text(w.path(path), expand_content(content));
         }
     }
 });
 
 const fileem::bdd::Step link_step("a link {string} to {string}", [](World& w, const StepArgs& a) {
     const fs::path link = w.path(a.str(0));
-    const fs::path target = w.path(a.str(1));
+    // "../x" and "./x" are kept as written, a relative link read from the link's own folder; any
+    // other target names a path below <tmp> and the link points at its absolute form
+    const std::string& text = a.str(1);
+    const bool relative = text.rfind("../", 0) == 0 || text.rfind("./", 0) == 0;
+    const fs::path target = relative ? fs::path(text) : w.path(text);
     make_parent(link);
     std::error_code ec;
-    if (fs::is_directory(target, ec)) {
+    if (fs::is_directory(relative ? link.parent_path() / target : target, ec)) {
         fs::create_directory_symlink(target, link, ec);
     } else {
         fs::create_symlink(target, link, ec);

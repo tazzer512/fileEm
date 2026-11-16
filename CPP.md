@@ -5,15 +5,16 @@ stays the reference (and the Rust app in `crates/` the second port). This file i
 build/test/layout reference; the plan, the milestones and their status are in `CPP_MIGRATION.md`,
 the acceptance tests are the Gherkin features in `spec/features` (see `spec/README.md`).
 
-What exists: milestones M0 (build, test and CI scaffolding), M1 (core utilities and file entries) and
-M2 (background jobs, session file, bookmarks, search history; no UI). `fileem` opens an empty window;
-everything else (M3 to M16) is still to do.
+What exists: milestones M0 (build, test and CI scaffolding), M1 (core utilities and file entries),
+M2 (background jobs, session file, bookmarks, search history; no UI) and M3 (the file operation engine:
+copy, move, delete, Trash, ZIP; no UI). `fileem` opens an empty window; everything else (M4 to M16) is
+still to do.
 
 ## Prerequisites
 
 - CMake 3.28+, Ninja, a C++20 compiler: GCC 13+, Clang 17+ (Linux) or MSVC 17.10+ (Windows).
-- Qt 6.8 or newer (Core, Widgets). Catch2 v3 is fetched by CMake at a pinned tag (needs network
-  on the first configure).
+- Qt 6.8 or newer (Core, Widgets). Catch2 v3, minizip-ng and zlib-ng are fetched by CMake at pinned
+  tags (needs network and git on the first configure; no system zlib or minizip headers are used).
 - **Qt without sudo** (Linux and Windows): `pip install aqtinstall`, then
   `aqt install-qt linux desktop 6.8.3 linux_gcc_64 -O ~/Qt` (Windows:
   `aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -O %USERPROFILE%\Qt`). CMake finds
@@ -71,7 +72,7 @@ cpp/
   src/
     core/      fileem_core: no Qt (text, natural_order, formats, os, fs_util, file_entry, listing, eta,
                jobs + dispatcher, properties + session + autosave, bookmarks, search_history ...)
-    ops/       fileem_ops: no Qt (file operations; M3)
+    ops/       fileem_ops: no Qt (file operations, Trash, ZIP, rename/new item; M3)
     img/       fileem_img: no Qt (image decoding; M5)
     platform/  fileem_platform: QtCore (shell, trash, volumes, watcher; M4)
     ui/        fileem_ui: QtWidgets (main_window; everything visible)
@@ -99,7 +100,7 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
 - **Skips**: `@manual` always; `@linux` on Windows; `@windows` on Linux. A step can skip its
   scenario (`throw SkipScenario{"reason"}`), e.g. when the OS refuses symlinks.
 - **Milestone gating**: a scenario's milestone is its highest `@M<n>` tag. The CMake cache
-  variable `FILEEM_BDD_MILESTONE` (default 2 since M2; set it to the last finished milestone, e.g.
+  variable `FILEEM_BDD_MILESTONE` (default 3 since M3; set it to the last finished milestone, e.g.
   `cmake --preset linux-gcc-debug -DFILEEM_BDD_MILESTONE=1`) splits the scenarios in two ctest tests:
   - `bdd`: scenarios with milestone <= `FILEEM_BDD_MILESTONE`. **Blocking**: an undefined step
     fails the scenario, like a failing step.
@@ -139,8 +140,37 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
   from `target/classes` (JDK 28, a small throw-away Java main that calls `Session.put` and `save`),
   not written by hand. A file written by C++ was loaded back with the same Java class once.
 - Race tests: `Session::set_before_background_write` holds a background write on its thread.
-  TSan has no preset yet; it was run by hand over the M2 unit tests (`setarch -R` is needed on
-  this kernel).
+  TSan has no preset yet; it was run by hand over the M2 and M3 unit tests (`setarch -R` is needed on
+  this kernel; configure a build with `-DCMAKE_CXX_FLAGS="-fsanitize=thread -g"` and the matching C flags
+  and linker flags, build `fileem_unit_tests`, run `setarch -R .../fileem_unit_tests "[ops]"`).
+
+## File operations (M3)
+
+`src/ops` is `fileem_ops` (no Qt; minizip-ng is private to it, see `cmake/Minizip.cmake`).
+
+- `file_operation.h`: `FileOperation(kind, sources, target_dir, conflict handler)` with kinds Copy, Move,
+  Delete, Trash, Compress, Extract, ExtractToFolder. `run()` works on the calling thread (tests);
+  `start(Jobs&)` runs it on a `Jobs::operation` thread (cancelling or destroying the `Jobs` cancels it, also
+  while it is paused or asking). `handle()` is a copyable `Handle`: `progress()` (fraction, bytes and items
+  done / total), `message()`, `errors()`, `result()`, `state()` (Ready, Running, Succeeded, Cancelled,
+  Failed + `failure()`), `pause/resume/cancel`, `await_stopped(timeout)`. Everything is thread-safe.
+  A `ConflictHandler` is asked on the worker thread (Replace / Skip / Keep both, "for all", Cancel); it gets
+  a `std::stop_token` that fires when the operation is cancelled while the question is open.
+- Test seams (`FileOperation::set_*`, call before the start): `force_copy_moves`, `set_syncer` (the batch
+  flush; empty = no batching), `set_flusher` (the per-file flush; sees the copy and its source),
+  `set_trash_backend`, `set_free_space`, `set_root_check` (tests name a harmless folder as the "root"),
+  `set_progress_listener` (called on the worker after every change).
+- `fs_ops.h` (`ops::sys`): throwing wrappers over the file system calls (lstat with nanosecond times,
+  `renameat2(RENAME_NOREPLACE)`, `copy_file_range` with a read/write fallback, device id, free space) and
+  their Windows counterparts; `durable.h`: `fsync` / `syncfs` / `FlushFileBuffers`; `io_error.h`: `IoError`
+  with the reason texts the errors list shows ("Access denied", "Not found" ...). `trash.h`: `Backend`
+  (Linux: `gio trash` with an argument list, batched per 100, freedesktop fallback; Windows:
+  `IFileOperation`); `names.h`: rename (never replaces, case-only renames), new folder / file.
+- Tests: `tests/unit/file_operation_test.cpp` (all 44 `FileOperationTest` cases under their Java names, plus
+  the C++ additions), `names_test.cpp`, `trash_test.cpp`; `ops_support.h` and `zip_fixtures.h` (hand-built
+  ZIPs: odd names, a deflate stream of zeros for the zip bomb). The BDD steps are `tests/bdd/steps/ops_*.cpp`,
+  `archives_steps.cpp`, `pause_steps.cpp`, `file_asserts_steps.cpp`. The Trash is never the real one: only
+  missing paths, the `FakeTrash` of the tests or `TestTrash` (`ops_state.h`) are ever used.
 
 ## CI
 
