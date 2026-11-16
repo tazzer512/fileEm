@@ -1,0 +1,71 @@
+#pragma once
+// Watches folders for changes (port of fs/DirWatcher). Listeners run on the UI thread through the
+// dispatcher, debounced per folder: a burst of changes is one call. Folders are keyed by real path
+// (a folder opened through a link and directly shares one OS watch). Reads (opening a folder or a
+// file in it) are never changes, or every listing and thumbnail read would refresh the folder
+// again, endlessly. When the OS says it dropped events, every watched folder counts as changed.
+
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <functional>
+#include <memory>
+
+#include "core/dispatcher.h"
+#include "core/jobs.h"
+
+namespace fileem::platform {
+
+class DirWatcher;
+
+/// Stops its listener when closed or destroyed. After close() returns the listener is never called
+/// again, not even for a change already queued.
+class WatchHandle {
+public:
+    WatchHandle() = default;
+    WatchHandle(WatchHandle&& other) noexcept;
+    WatchHandle& operator=(WatchHandle&& other) noexcept;
+    WatchHandle(const WatchHandle&) = delete;
+    WatchHandle& operator=(const WatchHandle&) = delete;
+    ~WatchHandle() { close(); }
+
+    void close();
+    /// False for a handle that watches nothing (the folder could not be watched).
+    bool active() const { return static_cast<bool>(state_); }
+
+private:
+    friend class DirWatcher;
+    struct State;
+    explicit WatchHandle(std::shared_ptr<State> state) : state_(std::move(state)) {}
+    std::shared_ptr<State> state_;
+};
+
+class DirWatcher {
+public:
+    static constexpr std::chrono::milliseconds kDebounce{400};
+
+    /// Destroy it on the UI thread before `jobs` and `dispatcher`; handles may outlive it.
+    DirWatcher(Jobs& jobs, Dispatcher& dispatcher, std::chrono::milliseconds debounce = kDebounce);
+    ~DirWatcher();
+    DirWatcher(const DirWatcher&) = delete;
+    DirWatcher& operator=(const DirWatcher&) = delete;
+
+    /// Calls `on_change` (on the UI thread) whenever the content of `dir` changes. Registering
+    /// touches the file system (it can block on a hung mount): call it off the UI thread. A folder
+    /// that cannot be watched gives an inactive handle.
+    WatchHandle watch(const std::filesystem::path& dir, std::function<void()> on_change);
+
+    /// What the OS does when its event queue overflows (inotify's IN_Q_OVERFLOW): every watched folder
+    /// is reported as changed. Public so tests can trigger it.
+    void report_dropped_events();
+
+    /// Folders with an OS watch right now (tests).
+    std::size_t watched_folders() const;
+
+    struct Impl;  // opaque
+
+private:
+    std::shared_ptr<Impl> impl_;
+};
+
+}  // namespace fileem::platform

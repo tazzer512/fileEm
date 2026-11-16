@@ -12,8 +12,8 @@ for **Windows 11 (x64)** and **Linux (X11 and Wayland)**. macOS is not a target.
 see `spec/README.md`). It was written before any C++ code. A milestone is done when its
 scenarios pass on Linux and Windows in CI, plus its unit tests.
 
-**Status (2026-11-16)**: M0–M3 done (Linux GCC + ASan verified locally; Windows/MSVC and Clang
-only through CI, not yet run). Next: M4. `FILEEM_BDD_MILESTONE` (CMake cache, see
+**Status (2026-11-16)**: M0–M4 done (Linux GCC + ASan verified locally; Windows/MSVC and Clang
+only through CI, not yet run). Next: M5. M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
 `CPP.md`) is the last finished milestone: raise it when a milestone lands.
 
 | Milestone | Scope | Scenarios (highest `@M` tag) | Status |
@@ -22,7 +22,7 @@ only through CI, not yet run). Next: M4. `FILEEM_BDD_MILESTONE` (CMake cache, se
 | M1 | Core utilities, file entries, ETA | 41 | done |
 | M2 | Background jobs, session, bookmarks, search history | 23 | done |
 | M3 | File operation engine (copy/move/delete/trash/archives) | 51 | done |
-| M4 | Platform services: shell, volumes, eject, watcher, clipboard | 29 | open |
+| M4 | Platform services: shell, volumes, eject, watcher, clipboard | 29 | done (manual clipboard check open) |
 | M5 | Image readers, preview text, file search | 44 | open |
 | M6 | Main window: tree, Details list, navigation, address, filter | 40 | open |
 | M7 | Dialogs, clipboard, progress window, properties | 26 | open |
@@ -541,6 +541,19 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
 - M3: `files_steps`' `Given a link` keeps a target starting with `./` or `../` relative to the
   link's folder; `the files:` accepts "N KB/MB of random bytes" (deterministic). Operation steps
   create a missing target folder, as the Java tests' setup did.
+- M4: the watcher checks a watched folder's device + inode on every `watch()` (a deleted and
+  recreated folder gets a new watch; waiting for IN_IGNORED is racy and was why the Java test
+  slept). A closed handle's listener is flagged, so a callback already posted never fires.
+- M4: a hung space lookup is a detached thread owning its state by `shared_ptr`, one slot per
+  root, reused by later polls. Fork/exec reports exec failure through a close-on-exec pipe and
+  double-forks detached programs (no zombies).
+- M4: test fakes that jobs write to need a mutex (TSan found a race in one). Qt tests that start a
+  `QGuiApplication` use `QT_QPA_PLATFORM=offscreen` and the `[qt]` tag: TSan reports races inside
+  Qt's uninstrumented DBus, so TSan runs exclude `[qt]`.
+- M4: uncompiled until Windows CI: `process_win`, `volumes_win` (PowerShell eject verb),
+  `dir_watcher_win` (`ReadDirectoryChangesW`, `FILE_SHARE_DELETE`: does renaming the watched folder
+  work?), and the Qt mime names for CF_HDROP / Preferred DropEffect.
+- M4: the clipboard check by hand against Nautilus/Dolphin and Explorer is NOT done yet.
 
 ### Scenario wording to review (not changed: the features are frozen during the port)
 
@@ -559,6 +572,10 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   "dst"", or the `src` of "less free space than "src" needs"; the steps create them. "cancel it
   after 20 files" means after 20 files exist at the destination. "Moving / deleting the root is
   refused" runs on a temp folder marked as root (see Lessons).
+- `platform/shell_and_volumes.feature`: "ejecting runs …" omits `--no-user-interaction` (the step
+  ignores it); "a drive without a device gives no commands" — Java gives the gio command then, the
+  step checks there is no udisksctl command; "an internal disk under /mnt is not" removable means
+  not ejectable (Java's kind is Removable). The hung-drive scenario runs on scaled time.
 
 ## Risks
 

@@ -16,7 +16,7 @@ include(cmake/Warnings.cmake)
 include(cmake/FindFileemQt.cmake)
 
 option(FILEEM_BUILD_TESTS "Build the unit tests and the BDD runner" ON)
-set(FILEEM_BDD_MILESTONE 3 CACHE STRING
+set(FILEEM_BDD_MILESTONE 4 CACHE STRING
     "Scenarios whose highest @M tag is <= this run in the blocking 'bdd' test; the rest in 'bdd-pending'")
 
 # Git-independent repository root (the spec/ folder, pom.xml and Cargo.toml live there).

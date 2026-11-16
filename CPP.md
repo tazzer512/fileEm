@@ -6,8 +6,9 @@ build/test/layout reference; the plan, the milestones and their status are in `C
 the acceptance tests are the Gherkin features in `spec/features` (see `spec/README.md`).
 
 What exists: milestones M0 (build, test and CI scaffolding), M1 (core utilities and file entries),
-M2 (background jobs, session file, bookmarks, search history; no UI) and M3 (the file operation engine:
-copy, move, delete, Trash, ZIP; no UI). `fileem` opens an empty window; everything else (M4 to M16) is
+M2 (background jobs, session file, bookmarks, search history; no UI), M3 (the file operation engine:
+copy, move, delete, Trash, ZIP; no UI) and M4 (platform services: shell, drives and eject, folder
+watcher, file clipboard; no UI). `fileem` opens an empty window; everything else (M5 to M16) is
 still to do.
 
 ## Prerequisites
@@ -100,7 +101,7 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
 - **Skips**: `@manual` always; `@linux` on Windows; `@windows` on Linux. A step can skip its
   scenario (`throw SkipScenario{"reason"}`), e.g. when the OS refuses symlinks.
 - **Milestone gating**: a scenario's milestone is its highest `@M<n>` tag. The CMake cache
-  variable `FILEEM_BDD_MILESTONE` (default 3 since M3; set it to the last finished milestone, e.g.
+  variable `FILEEM_BDD_MILESTONE` (default 4 since M4; set it to the last finished milestone, e.g.
   `cmake --preset linux-gcc-debug -DFILEEM_BDD_MILESTONE=1`) splits the scenarios in two ctest tests:
   - `bdd`: scenarios with milestone <= `FILEEM_BDD_MILESTONE`. **Blocking**: an undefined step
     fails the scenario, like a failing step.
@@ -171,6 +172,38 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
   ZIPs: odd names, a deflate stream of zeros for the zip bomb). The BDD steps are `tests/bdd/steps/ops_*.cpp`,
   `archives_steps.cpp`, `pause_steps.cpp`, `file_asserts_steps.cpp`. The Trash is never the real one: only
   missing paths, the `FakeTrash` of the tests or `TestTrash` (`ops_state.h`) are ever used.
+
+## Platform services (M4)
+
+`src/platform` is `fileem_platform` (no widgets; Qt only for the clipboard glue, `Qt6::Gui`). Interfaces and
+pure functions are shared; the OS parts are separate files chosen by CMake (`*_posix.cpp` / `*_linux.cpp`,
+`*_win.cpp`, the latter wrapped in `#ifdef _WIN32`).
+
+- `process.h`: `Launcher` (`start` detached, `run` with timeout and captured output, `open_file`). Always an
+  argument vector (fork/exec with a double fork on Linux, `CreateProcessW` with `windows_command_line`
+  quoting and `ShellExecuteW` on Windows), never a shell or `cmd`. Tests replace it with recording fakes.
+- `shell.h`: `Shell(jobs, launcher)` with `open`, `open_terminal`, `reveal`; pure `terminal_command`,
+  `windows_terminal_escape`, `show_items_argument`. `FILEEM_NO_LAUNCH=1` (or `Shell::set_no_launch`) records
+  "open|terminal|reveal <path>" in `Shell::launched()` instead of starting anything; the BDD world sets it.
+- `volumes.h`: `Volume`, `volumes::list()`, `StoreLookup` (per-volume lookup thread with a 1.5 s timeout; one stuck
+  lookup per drive is reused by later polls), `VolumeMonitor` (5 s polling job on `Jobs`, `poll_now`, changes
+  delivered through the dispatcher), mount table functions (`linux_mounts`, `device_for`, `same_drive_mounts`),
+  `linux_eject_commands`, `eject_error`, and the `Ejector` interface (`make_system_ejector`; Linux:
+  udisksctl unmount + power-off, else `gio mount --eject`, else `umount`). Tests never eject: they use fake
+  launchers or only check command lists.
+- `dir_watcher.h`: `DirWatcher(jobs, dispatcher, debounce)` returns `WatchHandle`s. Keyed by real path (one OS
+  watch for a folder and its link), debounced per folder (400 ms), `report_dropped_events()` (inotify queue overflow
+  / Windows buffer overflow) refreshes every folder. inotify mask has no open, access or close events (reads must
+  not count as changes). A folder deleted and created again is recognised by device and inode when watched again.
+  After `close()` the listener is never called, not even for a change already queued.
+- `clipboard.h`: pure `encode` / `decode` of file lists for both platforms (`x-special/gnome-copied-files`,
+  `text/uri-list`, KDE cut marker, Windows file list + `Preferred DropEffect`), `uri.h` for `file://` URIs (byte-exact,
+  so non-UTF-8 names survive); `file_clipboard.h`: `FileClipboard` over a `ClipboardBackend` (`MemoryClipboard`
+  for tests, `make_qt_clipboard()` for QClipboard). The unit test of the glue runs on Qt's offscreen platform.
+- Tests: `shell_test`, `volumes_test`, `dir_watcher_test`, `clipboard_test` (the Java names kept); BDD steps
+  `platform_shell_volumes_steps`, `platform_watch_steps`, `platform_clipboard_steps`.
+- Not yet checked by hand: the clipboard against Nautilus/Dolphin and Explorer, and everything under `_win.cpp`
+  (compiled only by the Windows CI job).
 
 ## CI
 

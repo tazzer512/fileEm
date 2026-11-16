@@ -1,0 +1,176 @@
+// Port of DirWatcherTest (real inotify / ReadDirectoryChangesW on temp folders) plus the dropped
+// events, reads-are-no-changes and close rules.
+#include <catch2/catch_test_macros.hpp>
+
+#include <atomic>
+#include <fstream>
+
+#include "core/dispatcher.h"
+#include "core/jobs.h"
+#include "core/os.h"
+#include "platform/dir_watcher.h"
+#include "temp_dir.h"
+
+using namespace fileem;
+using namespace fileem::platform;
+using namespace fileem::testing;
+namespace fs = std::filesystem;
+using namespace std::chrono_literals;
+
+namespace {
+
+// Short debounce: the tests wait for real OS events, not for the app's 400 ms.
+struct Fixture {
+    QueueDispatcher ui;
+    Jobs jobs{ui};
+    DirWatcher watcher{jobs, ui, 40ms};
+    // quiet for `ms`: the callbacks of this time are run
+    void pump(std::chrono::milliseconds ms) {
+        ui.run_until([] { return false; }, ms);
+    }
+};
+
+}  // namespace
+
+TEST_CASE("notifiesOnChangesAndStopsAfterClose", "[platform][watcher]") {
+    TempDir dir;
+    Fixture f;
+    std::atomic<int> calls{0};
+    auto handle = f.watcher.watch(dir.path(), [&] { ++calls; });
+    REQUIRE(handle.active());
+    write_file(dir / "new.txt", "x");
+    REQUIRE(f.ui.run_until([&] { return calls > 0; }, 15s));
+
+    handle.close();
+    f.pump(300ms);
+    const int before = calls;
+    write_file(dir / "after-close.txt", "x");
+    f.pump(500ms);
+    CHECK(calls == before);
+}
+
+TEST_CASE("aFolderDeletedAndCreatedAgainIsWatchedAgain", "[platform][watcher]") {
+    TempDir dir;
+    Fixture f;
+    const fs::path sub = dir / "sub";
+    fs::create_directory(sub);
+    std::atomic<int> first{0};
+    auto handle = f.watcher.watch(sub, [&] { ++first; });
+    write_file(sub / "a.txt", "x");
+    REQUIRE(f.ui.run_until([&] { return first > 0; }, 15s));
+    fs::remove(sub / "a.txt");
+    fs::remove(sub);
+    // no waiting: the new folder is recognised by its identity, not by the old watch's end
+    fs::create_directory(sub);
+
+    std::atomic<int> again{0};
+    auto second = f.watcher.watch(sub, [&] { ++again; });
+    write_file(sub / "b.txt", "x");
+    CHECK(f.ui.run_until([&] { return again > 0; }, 15s));
+}
+
+TEST_CASE("aFolderWatchedThroughALinkAndDirectlyReportsToBoth", "[platform][watcher]") {
+    if (!os::is_posix()) {
+        SKIP("symlinks");
+    }
+    TempDir dir;
+    Fixture f;
+    const fs::path real = dir / "real";
+    fs::create_directory(real);
+    fs::create_directory_symlink(real, dir / "link");
+    std::atomic<int> via_link{0};
+    std::atomic<int> direct{0};
+    auto linked = f.watcher.watch(dir / "link", [&] { ++via_link; });
+    auto plain = f.watcher.watch(real, [&] { ++direct; });
+    CHECK(f.watcher.watched_folders() == 1);  // one OS watch for both paths
+    write_file(real / "a.txt", "x");
+    // regression: the OS has one watch per folder, so only the first path heard of changes
+    REQUIRE(f.ui.run_until([&] { return via_link > 0 && direct > 0; }, 15s));
+    f.pump(200ms);
+    const int seen = direct;
+    linked.close();  // closing one path's watch leaves the other one working
+    write_file(real / "b.txt", "x");
+    CHECK(f.ui.run_until([&] { return direct > seen; }, 15s));
+}
+
+TEST_CASE("burstsOfChangesAreDebounced", "[platform][watcher]") {
+    TempDir dir;
+    QueueDispatcher ui;
+    Jobs jobs(ui);
+    DirWatcher watcher(jobs, ui);  // the real 400 ms
+    std::atomic<int> calls{0};
+    auto handle = watcher.watch(dir.path(), [&] { ++calls; });
+    for (int i = 0; i < 200; ++i) {
+        write_file(dir / ("f" + std::to_string(i)), "x");
+    }
+    REQUIRE(ui.run_until([&] { return calls > 0; }, 15s));
+    ui.run_until([] { return false; }, 1200ms);
+    CHECK(calls <= 5);
+}
+
+TEST_CASE("readingAFileIsNotAChange", "[platform][watcher]") {
+    TempDir dir;
+    Fixture f;
+    write_file(dir / "a.txt", "content");
+    std::atomic<int> calls{0};
+    auto handle = f.watcher.watch(dir.path(), [&] { ++calls; });
+    f.pump(100ms);
+    for (int i = 0; i < 5; ++i) {
+        std::ifstream in(dir / "a.txt");
+        std::string s;
+        std::getline(in, s);
+        std::error_code ec;
+        for (const auto& e : fs::directory_iterator(dir.path(), ec)) {
+            (void)e;
+        }
+    }
+    f.pump(500ms);
+    CHECK(calls == 0);
+}
+
+TEST_CASE("droppedEventsReportEveryWatchedFolder", "[platform][watcher]") {
+    TempDir dir;
+    Fixture f;
+    fs::create_directory(dir / "w1");
+    fs::create_directory(dir / "w2");
+    std::atomic<int> one{0};
+    std::atomic<int> two{0};
+    auto a = f.watcher.watch(dir / "w1", [&] { ++one; });
+    auto b = f.watcher.watch(dir / "w2", [&] { ++two; });
+    f.watcher.report_dropped_events();
+    CHECK(f.ui.run_until([&] { return one > 0 && two > 0; }, 10s));
+}
+
+TEST_CASE("aClosedWatchNeverCallsBackEvenForAQueuedChange", "[platform][watcher]") {
+    TempDir dir;
+    Fixture f;
+    std::atomic<int> calls{0};
+    auto handle = f.watcher.watch(dir.path(), [&] { ++calls; });
+    f.watcher.report_dropped_events();
+    // let the debounce fire and the callback queue up, but do not run it yet
+    std::this_thread::sleep_for(200ms);
+    handle.close();
+    f.ui.run_pending();
+    CHECK(calls == 0);
+}
+
+TEST_CASE("aFolderThatCannotBeWatchedGivesAnInactiveHandle", "[platform][watcher]") {
+    TempDir dir;
+    Fixture f;
+    CHECK(!f.watcher.watch(dir / "missing", [] {}).active());
+    write_file(dir / "file.txt");
+    CHECK(!f.watcher.watch(dir / "file.txt", [] {}).active());
+}
+
+TEST_CASE("handlesMayOutliveTheWatcher", "[platform][watcher]") {
+    TempDir dir;
+    QueueDispatcher ui;
+    Jobs jobs(ui);
+    WatchHandle handle;
+    {
+        DirWatcher watcher(jobs, ui, 40ms);
+        handle = watcher.watch(dir.path(), [] {});
+        CHECK(handle.active());
+    }
+    handle.close();  // must not touch the gone watcher
+}

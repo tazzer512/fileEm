@@ -4,6 +4,8 @@ add_executable(fileem_unit_tests
     app_info_test.cpp
     autosave_test.cpp
     bookmarks_test.cpp
+    clipboard_test.cpp
+    dir_watcher_test.cpp
     eta_test.cpp
     file_entry_test.cpp
     file_operation_test.cpp
@@ -18,9 +20,11 @@ add_executable(fileem_unit_tests
     properties_test.cpp
     search_history_test.cpp
     session_test.cpp
+    shell_test.cpp
     text_test.cpp
-    trash_test.cpp)
-target_link_libraries(fileem_unit_tests PRIVATE fileem_ops fileem_core Catch2::Catch2WithMain)
+    trash_test.cpp
+    volumes_test.cpp)
+target_link_libraries(fileem_unit_tests PRIVATE fileem_platform fileem_ops fileem_core Catch2::Catch2WithMain)
 target_compile_definitions(fileem_unit_tests PRIVATE FILEEM_REPO_ROOT="${FILEEM_REPO_ROOT}"
     FILEEM_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/../data")
 fileem_warnings(fileem_unit_tests)
