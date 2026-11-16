@@ -1,0 +1,20 @@
+# Reads <app.version> from the repository's pom.xml (the single source of the version number).
+set(_fileem_cmake_dir "${CMAKE_CURRENT_LIST_DIR}")
+function(fileem_read_pom_version out)
+    set(pom "${_fileem_cmake_dir}/../../pom.xml")
+    if(NOT EXISTS "${pom}")
+        message(FATAL_ERROR "pom.xml not found at ${pom}")
+    endif()
+    # Re-run CMake when the pom changes, so version.h follows.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pom}")
+    file(READ "${pom}" content)
+    string(REGEX MATCH "<app\\.version>([^<]+)</app\\.version>" _ "${content}")
+    if(NOT CMAKE_MATCH_1)
+        message(FATAL_ERROR "pom.xml defines no <app.version>")
+    endif()
+    string(STRIP "${CMAKE_MATCH_1}" v)
+    # project(VERSION) wants numbers; the full string (maybe with a suffix) goes to version.h.
+    set(FILEEM_VERSION_FULL "${v}" PARENT_SCOPE)
+    string(REGEX MATCH "^[0-9]+(\\.[0-9]+)*" numeric "${v}")
+    set(${out} "${numeric}" PARENT_SCOPE)
+endfunction()

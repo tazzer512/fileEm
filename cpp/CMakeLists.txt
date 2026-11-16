@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.28)
+
+# One version number for the whole project: pom.xml's app.version (see cmake/Version.cmake).
+include(cmake/Version.cmake)
+fileem_read_pom_version(FILEEM_VERSION)
+
+project(fileEm VERSION ${FILEEM_VERSION} LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_AUTOMOC ON)
+
+include(cmake/Warnings.cmake)
+include(cmake/FindFileemQt.cmake)
+
+option(FILEEM_BUILD_TESTS "Build the unit tests and the BDD runner" ON)
+set(FILEEM_BDD_MILESTONE 0 CACHE STRING
+    "Scenarios whose highest @M tag is <= this run in the blocking 'bdd' test; the rest in 'bdd-pending'")
+
+# Git-independent repository root (the spec/ folder, pom.xml and Cargo.toml live there).
+get_filename_component(FILEEM_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+
+add_subdirectory(src)
+
+if(FILEEM_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

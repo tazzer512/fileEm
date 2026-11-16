@@ -12,11 +12,13 @@ for **Windows 11 (x64)** and **Linux (X11 and Wayland)**. macOS is not a target.
 see `spec/README.md`). It was written before any C++ code. A milestone is done when its
 scenarios pass on Linux and Windows in CI, plus its unit tests.
 
-**Status (2026-11-16)**: plan and specification written; no C++ code yet. Next: M0.
+**Status (2026-11-16)**: M0 done (build, runner, driver skeleton; Linux GCC verified locally,
+Windows/MSVC and Clang only through CI). Next: M1. `FILEEM_BDD_MILESTONE` (CMake cache, see
+`CPP.md`) is the last finished milestone: raise it when a milestone lands.
 
 | Milestone | Scope | Scenarios (highest `@M` tag) | Status |
 | --- | --- | --- | --- |
-| M0 | Build, CI, test runners, test driver skeleton | 1 | open |
+| M0 | Build, CI, test runners, test driver skeleton | 1 | done |
 | M1 | Core utilities, file entries, ETA | 41 | open |
 | M2 | Background jobs, session, bookmarks, search history | 23 | open |
 | M3 | File operation engine (copy/move/delete/trash/archives) | 51 | open |
@@ -56,6 +58,15 @@ Every milestone is sized for one focused session (M3 and M6 may take two). Work 
 4. **Verify**: `cmake --build --preset <p> && ctest --preset <p>` (unit + BDD) warning free, on
    Linux locally; Windows through CI (the `cpp.yml` workflow). `mvn test` must stay green
    (nothing in `src/` changes, but run it before committing anyway, per `AGENTS.md`).
+   Use rtk where it trims output, plain commands where it isn't installed or doesn't fit
+   (check once with `command -v rtk`; never install it or make CMake, CI or scripts need it):
+   - build: `rtk err cmake --build --preset <p>` (only warnings and errors; a clean build prints
+     nothing; the exit code is kept);
+   - tests: `rtk ctest --preset <p>` (pass/fail summary plus each failure's output; exit code
+     kept). Rerun a failing test plainly (`ctest --preset <p> -R <name> --output-on-failure`)
+     to read it in full, or `rtk recall <id>` from the footer;
+   - `rtk git status|diff|log`, `rtk grep` / `rtk find` for searches with many hits;
+   - `mvn test` is not run through rtk: `mvn test 2>&1 | grep -E "Tests run:|FAIL|ERROR\]|BUILD" | tail -15`.
 5. **Visual check** for UI milestones: `fileem --snapshot <out.png>` renders the main window
    offscreen (light and dark) — look at it.
 6. **Update this file**: tick the milestone, note decisions and lessons, adjust later milestones
@@ -80,12 +91,14 @@ file is updated."*
 | UI toolkit | **Qt 6 Widgets**, the current LTS (6.8 or newer) | Native look and DPI on both targets, real tree/table/item views, native **drag & drop with other applications** (what Slint lacks), Wayland and X11 clipboard, `QImageReader`, style sheets for themes, headless `offscreen` platform for tests. LGPLv3, compatible with the project's GPLv3. Qt Quick was rejected: the app is dense desktop widgets, and Widgets is easier to drive from tests. |
 | Paths | `std::filesystem::path` everywhere in `core`/`ops`/`img`; `QString` only for display | Linux names are bytes: a `QString` round trip loses non-UTF-8 names. File operations join raw names (`path::filename()`), never display names (same rule as Java/Rust). |
 | Libraries | `fileem_core`, `fileem_ops`, `fileem_img` use the standard library plus the third-party libraries below, **no Qt**. `fileem_platform` may use QtCore. `fileem_ui` is the only one using QtWidgets. | Logic stays unit-testable and fast to build; the UI is replaceable. |
-| Build | **CMake ≥ 3.28 + `CMakePresets.json` + vcpkg manifest** (`cpp/vcpkg.json`). Linux presets may use system Qt (`-DFILEEM_SYSTEM_QT=ON`). | One build description for both OSes; vcpkg pins versions for reproducible CI. |
-| Third-party | `minizip-ng` (ZIP read/write, CP437/UTF-8 names, zip64), `OpenJPEG` 2.5 (JPEG 2000, resolution reduction), `zlib-ng`; Qt's own JPEG/PNG/GIF/BMP plugins (`libjpeg-turbo`). Tests: `Catch2` v3, `cwt-cucumber` (Gherkin runner, C++20, no Ruby/wire server). | Each one replaces a JDK or Java library the app uses. PSD, camera raw and Netpbm readers are ported from Java (they are small and tested). Check at M0 that `cwt-cucumber` handles every construct the features use (Background, Scenario Outline, tables, tags); if not, write a small in-repo Gherkin runner (`cpp/tests/bdd/runner`, ~600 lines) — the features must not change for it. |
+| Build | **CMake ≥ 3.28 + `CMakePresets.json` + vcpkg manifest** (`cpp/vcpkg.json`). Linux presets may use an installed Qt instead (`-DFILEEM_SYSTEM_QT=ON`, `CMAKE_PREFIX_PATH`; the dev machine has the official prebuilt Qt 6.8.3 in `~/Qt/6.8.3/gcc_64`, installed with aqtinstall, no sudo). Catch2 and the Gherkin runner may come from `FetchContent` (pinned tags) when vcpkg isn't used. | One build description for both OSes; vcpkg pins versions for reproducible CI. |
+| Third-party | `minizip-ng` (ZIP read/write, CP437/UTF-8 names, zip64), `OpenJPEG` 2.5 (JPEG 2000, resolution reduction), `zlib-ng`; Qt's own JPEG/PNG/GIF/BMP plugins (`libjpeg-turbo`). Tests: `Catch2` v3 (FetchContent, v3.7.1) and an **in-repo Gherkin runner** (`cpp/tests/bdd/runner`). | Each one replaces a JDK or Java library the app uses. PSD, camera raw and Netpbm readers are ported from Java (they are small and tested). M0 decided against `cwt-cucumber`: it can't report undefined steps as pending without failing, nor gate by the highest `@M` tag or skip by OS tag; the features use a small Gherkin subset the in-repo parser covers (outlines, tables, doc strings, Background, tag inheritance). |
 | Threads | `Jobs::io(work, onSuccess, onError)`: one `std::jthread` per I/O job (detached into a registry), a `std::stop_token` for cancel, results posted to the UI thread with `QMetaObject::invokeMethod(..., Qt::QueuedConnection)`; cancelled jobs never call back. Each file operation gets its own `std::jthread`. | Java's virtual threads guarantee a hung network mount never delays another job; a fixed pool can't. Threads are cheap at this rate (the Rust port does the same). Generation counters drop stale results, as in Java. |
 | Settings | Same `session.properties` file, keys and formats as Java (`$XDG_CONFIG_HOME/fileem`, `%APPDATA%\fileEm`); unknown keys are kept | Switching between the Java, Rust and C++ apps keeps settings. |
 | Icons | Material Design Icons (Pictogrammers; the set `ikonli-materialdesign2` wraps), embedded as the webfont + a generated name → code point header, so `"mdi2f-folder"` style names port 1:1 | Same icons as Java; a missing name fails at build time (generated header), not at runtime. |
 | Themes | A token table per family and mode (`theme.cpp`, like Rust's `theme.rs`), a `QPalette` from it, plus one QSS template per family filled with the tokens | Every colour is defined once per mode; a contrast test checks text colours. |
+| CI Qt | `jurplel/install-qt-action` (Qt 6.8.3) in `cpp.yml`, not vcpkg; locally `~/Qt/6.8.*` is preferred over newer installs (`QT_ROOT`, `QT_ROOT_DIR`, `CMAKE_PREFIX_PATH` override) | Building qtbase with vcpkg takes too long without a binary cache; the same Qt version locally and in CI. `vcpkg.json` stays for later; its `builtin-baseline` is still a placeholder. |
+| BDD gate | ctest `bdd` (blocking) runs scenarios whose highest `@M` ≤ `FILEEM_BDD_MILESTONE`; there an undefined step fails. `bdd-pending` runs the rest as a report and never fails on results. 376 scenario definitions are 454 runs after outline expansion. | Finished milestones can't regress; progress on open ones stays visible. |
 | Version | Read from `pom.xml`'s `app.version` by CMake into `version.h` | One version number for Java, Rust and C++ (`AppInfoTest` rule). |
 | App id | `com.fileem.FileEm` (`QGuiApplication::setDesktopFileName`, `.desktop` `StartupWMClass`, Windows AppUserModelID) | Dock/taskbar icon grouping, as in the Rust app. |
 
@@ -478,6 +491,10 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   in daily use; removing either other implementation is the user's decision, not part of this plan.
 
 ---
+
+### Lessons
+
+- M0: `CMAKE_CURRENT_LIST_DIR` inside a CMake function is the caller's folder; capture it at file scope. The runner counts each Examples row as a scenario (454 runs for 376 definitions).
 
 ## Risks
 

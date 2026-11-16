@@ -1,0 +1,6 @@
+add_subdirectory(core)
+add_subdirectory(ops)
+add_subdirectory(img)
+add_subdirectory(platform)
+add_subdirectory(ui)
+add_subdirectory(app)

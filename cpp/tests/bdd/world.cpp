@@ -1,0 +1,81 @@
+#include "world.h"
+
+#include <atomic>
+#include <cstdlib>
+#include <system_error>
+
+#include "driver.h"
+
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+
+namespace fileem::bdd {
+
+namespace {
+
+void set_env(const char* name, const std::string& value) {
+#ifdef _WIN32
+    _putenv_s(name, value.c_str());
+#else
+    ::setenv(name, value.c_str(), 1);
+#endif
+}
+
+long process_id() {
+#ifdef _WIN32
+    return static_cast<long>(_getpid());
+#else
+    return static_cast<long>(::getpid());
+#endif
+}
+
+}  // namespace
+
+World::World() {
+    static std::atomic<int> counter{0};
+    namespace fs = std::filesystem;
+    tmp_ = fs::temp_directory_path() / ("fileem-bdd-" + std::to_string(process_id()) + "-" + std::to_string(++counter));
+    fs::remove_all(tmp_);
+    fs::create_directories(tmp_);
+    tmp_ = fs::canonical(tmp_);  // macOS-style /var links and Windows 8.3 names don't leak into comparisons
+    config_ = tmp_ / ".session";
+    fs::create_directories(config_);
+    set_env("FILEEM_CONFIG_DIR", config_.string());
+    set_env("FILEEM_NO_LAUNCH", "1");
+}
+
+World::~World() {
+    driver_.reset();
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_, ec);
+}
+
+std::filesystem::path World::path(const std::string& relative) const {
+    std::filesystem::path p = tmp_;
+    std::size_t start = 0;
+    while (start <= relative.size()) {
+        const auto slash = relative.find('/', start);
+        const auto part = relative.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
+        if (!part.empty()) {
+            p /= std::filesystem::path(part);
+        }
+        if (slash == std::string::npos) {
+            break;
+        }
+        start = slash + 1;
+    }
+    return p;
+}
+
+Driver& World::app() {
+    if (!driver_) {
+        driver_ = std::make_unique<Driver>();
+        driver_->start_main_window();
+    }
+    return *driver_;
+}
+
+}  // namespace fileem::bdd

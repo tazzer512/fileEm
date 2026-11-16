@@ -1,0 +1,31 @@
+# The Gherkin runner (in-repo, see runner/README in CPP.md): parser + step registry, no Qt.
+add_library(fileem_gherkin STATIC runner/gherkin.cpp)
+target_include_directories(fileem_gherkin PUBLIC runner)
+fileem_warnings(fileem_gherkin)
+
+# The test driver: starts the real app (main window) for @ui scenarios; owns the fakes.
+add_library(fileem_driver STATIC driver/driver.cpp)
+target_include_directories(fileem_driver PUBLIC driver)
+target_link_libraries(fileem_driver PUBLIC fileem_ui)
+fileem_warnings(fileem_driver)
+
+# Step definitions are compiled straight into the executable so their registrars are never dropped.
+add_executable(fileem_bdd main.cpp world.cpp runner/steps.cpp runner/runner.cpp
+    steps/version_steps.cpp)
+target_include_directories(fileem_bdd PRIVATE .)
+target_link_libraries(fileem_bdd PRIVATE fileem_gherkin fileem_driver fileem_core)
+target_compile_definitions(fileem_bdd PRIVATE FILEEM_REPO_ROOT="${FILEEM_REPO_ROOT}")
+fileem_warnings(fileem_bdd)
+
+set(FEATURES_DIR "${FILEEM_REPO_ROOT}/spec/features")
+
+# Scenarios of finished milestones (highest @M tag <= FILEEM_BDD_MILESTONE): blocking; an undefined
+# step there fails. The rest is reported (passed / pending / failed) but never fails ctest.
+add_test(NAME bdd
+    COMMAND fileem_bdd --features "${FEATURES_DIR}" --milestone ${FILEEM_BDD_MILESTONE} --select finished)
+add_test(NAME bdd-pending
+    COMMAND fileem_bdd --features "${FEATURES_DIR}" --milestone ${FILEEM_BDD_MILESTONE} --select open --report-only)
+set_tests_properties(bdd bdd-pending PROPERTIES
+    LABELS bdd
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 600)

@@ -1,0 +1,138 @@
+# fileEm in C++ (branch `cplus`)
+
+A port of the app to C++20 and Qt 6 Widgets for Windows 11 and Linux. The Java app in `src/`
+stays the reference (and the Rust app in `crates/` the second port). This file is the
+build/test/layout reference; the plan, the milestones and their status are in `CPP_MIGRATION.md`,
+the acceptance tests are the Gherkin features in `spec/features` (see `spec/README.md`).
+
+What exists: milestone M0, the build, test and CI scaffolding. `fileem` opens an empty window;
+everything else (M1 to M16) is still to do.
+
+## Prerequisites
+
+- CMake 3.28+, Ninja, a C++20 compiler: GCC 13+, Clang 17+ (Linux) or MSVC 17.10+ (Windows).
+- Qt 6.8 or newer (Core, Widgets). Catch2 v3 is fetched by CMake at a pinned tag (needs network
+  on the first configure).
+- **Qt without sudo** (Linux and Windows): `pip install aqtinstall`, then
+  `aqt install-qt linux desktop 6.8.3 linux_gcc_64 -O ~/Qt` (Windows:
+  `aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -O %USERPROFILE%\Qt`). CMake finds
+  `~/Qt/6.8.*/gcc_64` (or `msvc*_64`) by itself; otherwise set `QT_ROOT` (or `QT_ROOT_DIR`, which
+  `install-qt-action` sets) or `CMAKE_PREFIX_PATH`.
+- **vcpkg instead** (`-DFILEEM_SYSTEM_QT=OFF`, with `CMAKE_TOOLCHAIN_FILE` of vcpkg): `vcpkg.json`
+  lists the planned dependencies (qtbase, catch2, minizip-ng, openjpeg, zlib-ng). Building qtbase
+  from source takes long without a binary cache, so CI uses the official Qt binaries.
+- Windows: configure from a "x64 Native Tools" / Developer prompt (the presets use `cl` + Ninja).
+- Linux, running the app: Qt's own libraries come with the aqtinstall download; the system needs
+  `libxkbcommon`, `libfontconfig`, `libegl1`/`libgl1`.
+
+## Build, run, test
+
+All commands from `cpp/`; build trees go to `cpp/build/<preset>` (git-ignored).
+
+```
+cmake --preset linux-gcc-debug
+cmake --build --preset linux-gcc-debug
+ctest --preset linux-gcc-debug
+build/linux-gcc-debug/src/app/fileem
+```
+
+- Presets: `linux-gcc-debug|release`, `linux-clang-debug|release`, `linux-asan` (GCC debug with
+  AddressSanitizer + UBSan; leak detection off), `windows-msvc-debug|release`. Test presets have
+  the same names and set `QT_QPA_PLATFORM=offscreen`.
+- Warnings are errors for our targets only (`cmake/Warnings.cmake`: `-Wall -Wextra -Wpedantic
+  -Werror`, MSVC `/W4 /WX /permissive- /utf-8`); third-party code from FetchContent is not
+  affected. The build must stay warning free.
+- `ctest --preset <p> -L unit`: the Catch2 tests, one ctest test per test case.
+  `-L bdd`: the Gherkin scenarios (see below). `ctest --preset <p> -R <name> --output-on-failure`
+  reruns one test and prints it in full.
+- Headless: `QT_QPA_PLATFORM=offscreen` (set by the test presets and the ctest tests).
+  `QT_QPA_PLATFORM=offscreen timeout 3 build/linux-gcc-debug/src/app/fileem` is the start-up check.
+- Formatting and lint are on demand: `clang-format -i <files>` (`cpp/.clang-format`),
+  `clang-tidy -p build/<preset> <file>` (`cpp/.clang-tidy`). Neither is part of the build.
+- Tests never touch real user folders, the real Trash, real drives or start programs
+  (`AGENTS.md`): temp folders only (`World`), `FILEEM_CONFIG_DIR` and `FILEEM_NO_LAUNCH=1` set
+  for every scenario.
+
+## One version number
+
+`cmake/Version.cmake` reads `<app.version>` from `pom.xml` and generates `version.h` (with the
+build date) from `src/core/version.h.in`; `core/app_info.h` exposes it. It must equal the
+workspace `version` in `Cargo.toml`; the unit test (`app_info_test.cpp`, port of `AppInfoTest`) and
+the scenario "One version number" check both. Bump the pom, `Cargo.toml` together; CMake re-runs
+when the pom changes.
+
+## Layout
+
+```
+cpp/
+  CMakeLists.txt, CMakePresets.json, vcpkg.json, .clang-format, .clang-tidy
+  cmake/       Version.cmake (pom -> version), Warnings.cmake, FindFileemQt.cmake
+  src/
+    core/      fileem_core: no Qt (app_info; later natural_order, formats, session ...)
+    ops/       fileem_ops: no Qt (file operations; M3)
+    img/       fileem_img: no Qt (image decoding; M5)
+    platform/  fileem_platform: QtCore (shell, trash, volumes, watcher; M4)
+    ui/        fileem_ui: QtWidgets (main_window; everything visible)
+    app/       main.cpp -> the `fileem` executable
+  tests/
+    unit/      Catch2: *_test.cpp; also tests of the test infrastructure (gherkin, driver)
+    bdd/       the Gherkin runner (runner/), World (world.cpp), the driver (driver/),
+               step definitions (steps/*.cpp, one per feature area)
+```
+
+Dependencies point down: `ui -> platform, img, ops, core`; nothing depends on `ui`.
+
+## BDD: how the features run
+
+`fileem_bdd` (`tests/bdd`) parses every `spec/features/**/*.feature` and runs the scenarios. It is
+an **in-repo runner**, not `cwt-cucumber` (decision at M0): cwt-cucumber reports an undefined step
+as a failure with no switch for "pending", has no notion of "highest `@M` tag of the scenario"
+or of platform skips by tag, and the plan allows ~600 lines for the alternative; the parser is
+~250 lines and handles exactly the subset the features use. The features are unchanged.
+
+- **Parsing**: Feature, Background (prepended to every scenario), Scenario, Scenario Outline with
+  one or more Examples (expanded: 376 scenario definitions are 454 runnable scenarios), data tables,
+  doc strings, comments, tags on features, scenarios and examples (tags add up).
+- **Skips**: `@manual` always; `@linux` on Windows; `@windows` on Linux. A step can skip its
+  scenario (`throw SkipScenario{"reason"}`), e.g. when the OS refuses symlinks.
+- **Milestone gating**: a scenario's milestone is its highest `@M<n>` tag. The CMake cache
+  variable `FILEEM_BDD_MILESTONE` (default 0; set it to the last finished milestone, e.g.
+  `cmake --preset linux-gcc-debug -DFILEEM_BDD_MILESTONE=1`) splits the scenarios in two ctest tests:
+  - `bdd`: scenarios with milestone <= `FILEEM_BDD_MILESTONE`. **Blocking**: an undefined step
+    fails the scenario, like a failing step.
+  - `bdd-pending`: all the others. Never fails because of scenarios: undefined steps are reported
+    as *pending*, failing ones as *failed*, and the exit code stays 0 (a feature file that does
+    not parse still fails it). Its summary line shows the progress.
+  Raise `FILEEM_BDD_MILESTONE` in `cpp/CMakeLists.txt` when a milestone lands.
+- **Steps**: `tests/bdd/steps/*.cpp` register `static const fileem::bdd::Step s("pattern", fn)`;
+  patterns are cucumber-like (`{string}` = `"quoted"`, `{int}`, `{float}`, `{word}`, `{}`), or a raw
+  regex starting with `^`. The function gets the `World` and the captured arguments
+  (`StepArgs::str(i)`, `table`, `doc_string`) and fails by throwing. A step that matches two
+  definitions fails as ambiguous.
+- **World**: per scenario a new `<tmp>` folder (removed afterwards), `<tmp>/.session` as
+  `FILEEM_CONFIG_DIR`, `FILEEM_NO_LAUNCH=1`; `world.app()` starts the main window through the driver.
+- **Driver** (`tests/bdd/driver`): the C++ counterpart of the Java package-private hooks. Steps
+  talk to the app only through it; it will own the fakes (launch recorder, test trash, fake
+  ejector and drives, fake clock, in-memory clipboard, listing gates). M0: start the main window,
+  `wait_until(cond)` (pumps events, never a fixed sleep).
+- Running part of it: `build/<preset>/tests/bdd/fileem_bdd --features ../spec/features
+  --feature <path or name part> --scenario <name part> --select all -v` (`--select
+  finished|open|all`, `--milestone <n>`, `--report-only`).
+- `python3 spec/check_coverage.py` must stay OK (Java tests traced, structure of the features).
+
+## CI
+
+`.github/workflows/cpp.yml`: `ubuntu-24.04` (GCC) and `windows-2025` (MSVC), Release presets,
+warnings as errors, `ctest` (unit + bdd), plus `check_coverage.py`. Qt 6.8.3 comes from
+`jurplel/install-qt-action` (official binaries; vcpkg would build qtbase from source on every run).
+It runs on pushes and pull requests that touch `cpp/**`, `spec/**`, `pom.xml`, `Cargo.toml` or the
+workflow. The Java and Rust workflows are unchanged.
+
+## rtk
+
+Where [rtk](https://github.com/rtk-ai/rtk) is installed (`command -v rtk`) it trims the noisy
+output: `rtk err cmake --build --preset <p>` (only warnings and errors; the exit code is kept) and
+`rtk ctest --preset <p>` (summary plus the output of each failure). Rerun a failing test plainly
+(`ctest --preset <p> -R <name> --output-on-failure`) or read it with `rtk recall <id>` (the id is in
+the footer). Where rtk is missing, run the plain commands. Never make the build, the presets, CI or
+scripts depend on rtk.

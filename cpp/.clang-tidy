@@ -1,0 +1,16 @@
+# Run on demand: clang-tidy -p build/<preset> <file>. Not part of the build (CI doesn't need it).
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  performance-*,
+  modernize-use-nullptr,
+  modernize-use-override,
+  modernize-use-emplace,
+  cppcoreguidelines-slicing,
+  cppcoreguidelines-virtual-class-destructor,
+  misc-unused-using-decls,
+  readability-container-size-empty,
+  readability-redundant-*
+HeaderFilterRegex: 'cpp/(src|tests)/.*'
+WarningsAsErrors: ''

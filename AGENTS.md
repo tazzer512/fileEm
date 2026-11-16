@@ -81,12 +81,17 @@ remove or break it.
   window sets `icon: Theme.app-icon;`. Tests run the scripts with `FILEEM_BIN` (a stand-in) and
   `XDG_DATA_HOME` / `FILEEM_DIST` in temp folders: never install into the real `~/.local`.
 
-## C++ port (planned)
+## C++ port (branch `cplus`)
 
 `CPP_MIGRATION.md` plans a C++/Qt 6 port for Windows 11 and Linux in milestones M0–M16; its
 acceptance tests are the Gherkin features in `spec/features` (see `spec/README.md`), written from
 the Java app before any C++ code. When a Java test is added or renamed, trace it in a scenario
 (`@java:<Class>.<method>`) and run `python3 spec/check_coverage.py`.
+Never edit `spec/features` to make the C++ port pass. C++ builds and tests go through rtk where
+it is installed (`rtk err cmake --build …`, `rtk ctest …`), plain commands otherwise; see
+`CPP_MIGRATION.md` → "How to work a milestone". Build, run and test reference: `CPP.md`
+(presets under `cpp/`, local Qt 6.8 in `~/Qt`; BDD runner and milestone gate
+`FILEEM_BDD_MILESTONE`, raised when a milestone lands).
 
 ## Tests are mandatory
 
