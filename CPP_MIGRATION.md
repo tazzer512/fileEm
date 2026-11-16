@@ -1,0 +1,496 @@
+# Migration plan: Java/JavaFX → C++/Qt
+
+The plan for porting fileEm to C++, written for AI agents that implement it one milestone at a
+time. The Java app in `src/` is the reference (behaviour, tests, edge cases); the Rust port in
+`crates/` is a second reading of the same behaviour and its `MIGRATION.md` lessons are worth
+knowing. Neither is changed or removed by this port.
+
+**Goal**: a C++ fileEm with the Java app's features and behaviour, one native app per platform,
+for **Windows 11 (x64)** and **Linux (X11 and Wayland)**. macOS is not a target.
+
+**Acceptance**: the BDD specification in `spec/features` (376 scenarios, every Java test traced;
+see `spec/README.md`). It was written before any C++ code. A milestone is done when its
+scenarios pass on Linux and Windows in CI, plus its unit tests.
+
+**Status (2026-11-16)**: plan and specification written; no C++ code yet. Next: M0.
+
+| Milestone | Scope | Scenarios (highest `@M` tag) | Status |
+| --- | --- | --- | --- |
+| M0 | Build, CI, test runners, test driver skeleton | 1 | open |
+| M1 | Core utilities, file entries, ETA | 41 | open |
+| M2 | Background jobs, session, bookmarks, search history | 23 | open |
+| M3 | File operation engine (copy/move/delete/trash/archives) | 51 | open |
+| M4 | Platform services: shell, volumes, eject, watcher, clipboard | 29 | open |
+| M5 | Image readers, preview text, file search | 44 | open |
+| M6 | Main window: tree, Details list, navigation, address, filter | 40 | open |
+| M7 | Dialogs, clipboard, progress window, properties | 26 | open |
+| M8 | Tabs, second side, F-key bar, session restore | 17 | open |
+| M9 | Context menus and their commands | 13 | open |
+| M10 | Drag & drop, selection box | 11 | open |
+| M11 | View modes, item sizes, thumbnails | 25 | open |
+| M12 | Preview pane | 14 | open |
+| M13 | Search window | 8 | open |
+| M14 | Bookmarks UI, drives in the tree, eject flow | 14 | open |
+| M15 | Themes, icons, About | 14 | open |
+| M16 | Packaging, release checklist, cutover | 5 | open |
+
+`python3 spec/check_coverage.py` prints these counts.
+
+---
+
+## How to work a milestone (for the agent)
+
+Every milestone is sized for one focused session (M3 and M6 may take two). Work it like this:
+
+1. **Read** this milestone's section, then the Java sources and Java tests it lists (they are the
+   detailed specification: edge cases live in the code), then its feature files. Skim the Rust
+   equivalent named in the section when one exists: it shows a second, non-JVM way to do it and
+   the bugs found on the way (`MIGRATION.md` → lessons).
+2. **Red first**: write the step definitions for the milestone's scenarios
+   (`ctest -L bdd -R <feature>` shows them failing or pending), and port the listed Java unit
+   tests to Catch2 (`cpp/tests/unit`). Don't weaken a scenario to make it pass; if a scenario
+   is wrong about the Java app, fix the scenario, say why in the commit, and rerun
+   `spec/check_coverage.py`.
+3. **Implement** in the layer the section names. Logic goes into the toolkit-free libraries
+   (`core`, `ops`, `img`) with unit tests; widgets only lay out, draw and forward input.
+4. **Verify**: `cmake --build --preset <p> && ctest --preset <p>` (unit + BDD) warning free, on
+   Linux locally; Windows through CI (the `cpp.yml` workflow). `mvn test` must stay green
+   (nothing in `src/` changes, but run it before committing anyway, per `AGENTS.md`).
+5. **Visual check** for UI milestones: `fileem --snapshot <out.png>` renders the main window
+   offscreen (light and dark) — look at it.
+6. **Update this file**: tick the milestone, note decisions and lessons, adjust later milestones
+   if something moved. Commit with the milestone in the subject (`C++ M3: ...`).
+
+Agent rules that come from `AGENTS.md` and apply unchanged: tests never touch real user folders,
+the real Trash, real drives or real programs; file operations keep every integrity rule; no file
+system calls on the UI thread; untrusted input never decides an allocation; say plainly what the
+C++ app still lacks (the open milestones) — "milestone done" never means "feature-complete".
+
+A good prompt to start a milestone: *"Read CPP_MIGRATION.md and do milestone M<n>, following
+'How to work a milestone'. Stop when its scenarios and unit tests pass, CI is green and this
+file is updated."*
+
+---
+
+## Decisions
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Language | **C++20** (no modules). GCC ≥ 13, Clang ≥ 17, MSVC 17.10+ | `std::filesystem`, `std::jthread`/`stop_token`, `std::format`, concepts; C++23 support in MSVC is still partial. |
+| UI toolkit | **Qt 6 Widgets**, the current LTS (6.8 or newer) | Native look and DPI on both targets, real tree/table/item views, native **drag & drop with other applications** (what Slint lacks), Wayland and X11 clipboard, `QImageReader`, style sheets for themes, headless `offscreen` platform for tests. LGPLv3, compatible with the project's GPLv3. Qt Quick was rejected: the app is dense desktop widgets, and Widgets is easier to drive from tests. |
+| Paths | `std::filesystem::path` everywhere in `core`/`ops`/`img`; `QString` only for display | Linux names are bytes: a `QString` round trip loses non-UTF-8 names. File operations join raw names (`path::filename()`), never display names (same rule as Java/Rust). |
+| Libraries | `fileem_core`, `fileem_ops`, `fileem_img` use the standard library plus the third-party libraries below, **no Qt**. `fileem_platform` may use QtCore. `fileem_ui` is the only one using QtWidgets. | Logic stays unit-testable and fast to build; the UI is replaceable. |
+| Build | **CMake ≥ 3.28 + `CMakePresets.json` + vcpkg manifest** (`cpp/vcpkg.json`). Linux presets may use system Qt (`-DFILEEM_SYSTEM_QT=ON`). | One build description for both OSes; vcpkg pins versions for reproducible CI. |
+| Third-party | `minizip-ng` (ZIP read/write, CP437/UTF-8 names, zip64), `OpenJPEG` 2.5 (JPEG 2000, resolution reduction), `zlib-ng`; Qt's own JPEG/PNG/GIF/BMP plugins (`libjpeg-turbo`). Tests: `Catch2` v3, `cwt-cucumber` (Gherkin runner, C++20, no Ruby/wire server). | Each one replaces a JDK or Java library the app uses. PSD, camera raw and Netpbm readers are ported from Java (they are small and tested). Check at M0 that `cwt-cucumber` handles every construct the features use (Background, Scenario Outline, tables, tags); if not, write a small in-repo Gherkin runner (`cpp/tests/bdd/runner`, ~600 lines) — the features must not change for it. |
+| Threads | `Jobs::io(work, onSuccess, onError)`: one `std::jthread` per I/O job (detached into a registry), a `std::stop_token` for cancel, results posted to the UI thread with `QMetaObject::invokeMethod(..., Qt::QueuedConnection)`; cancelled jobs never call back. Each file operation gets its own `std::jthread`. | Java's virtual threads guarantee a hung network mount never delays another job; a fixed pool can't. Threads are cheap at this rate (the Rust port does the same). Generation counters drop stale results, as in Java. |
+| Settings | Same `session.properties` file, keys and formats as Java (`$XDG_CONFIG_HOME/fileem`, `%APPDATA%\fileEm`); unknown keys are kept | Switching between the Java, Rust and C++ apps keeps settings. |
+| Icons | Material Design Icons (Pictogrammers; the set `ikonli-materialdesign2` wraps), embedded as the webfont + a generated name → code point header, so `"mdi2f-folder"` style names port 1:1 | Same icons as Java; a missing name fails at build time (generated header), not at runtime. |
+| Themes | A token table per family and mode (`theme.cpp`, like Rust's `theme.rs`), a `QPalette` from it, plus one QSS template per family filled with the tokens | Every colour is defined once per mode; a contrast test checks text colours. |
+| Version | Read from `pom.xml`'s `app.version` by CMake into `version.h` | One version number for Java, Rust and C++ (`AppInfoTest` rule). |
+| App id | `com.fileem.FileEm` (`QGuiApplication::setDesktopFileName`, `.desktop` `StartupWMClass`, Windows AppUserModelID) | Dock/taskbar icon grouping, as in the Rust app. |
+
+---
+
+## Architecture and layout
+
+```
+cpp/
+  CMakeLists.txt, CMakePresets.json, vcpkg.json
+  src/
+    core/       natural_order, formats, fs_util (unique names, validation, matcher, inside, hidden),
+                file_types, file_entry (+ lazy owner), listing, eta, jobs (thread-per-job + cancel),
+                session (.properties reader/writer, atomic + change-only + ordered background saves),
+                autosave, bookmarks, search_history, file_search, preview_text, app_info
+    ops/        file_operation (copy, move, delete, trash, compress, extract; pause/cancel; conflicts),
+                names (rename, new folder/file), clipboard_model, durable (syncfs / FlushFileBuffers)
+    img/        decode(path, max_side) facade, common (via an injected QImageReader adapter), psd,
+                raw (TIFF/CR3/RAF/RW2), netpbm, jpeg2000 (OpenJPEG), shrink, exif orientation, limits
+    platform/   shell (open, terminal, reveal; launch recorder), trash, volumes (+ eject), watcher
+                (inotify | ReadDirectoryChangesW), clipboard formats, config dir, signals (Linux)
+                linux/ and windows/ subfolders; the interface headers are platform-neutral
+    ui/         main_window (commands, key filter), explorer_side, folder_tree (+ model),
+                file_tab, file_table (+ model, columns), file_grid (view modes), marquee,
+                address_bar, view_mode, thumbnails, preview_pane/window, search_window,
+                progress_window, operation_ui, properties_dialog, bookmarks_dialog, dialogs,
+                dnd, theme, icons, about
+    app/main.cpp
+  tests/
+    unit/       Catch2: one file per Java unit test class (FormatsTest → formats_test.cpp …)
+    bdd/        steps/*.cpp (one per feature area), driver/ (the test hooks), world.cpp, runner
+    fixtures/   image fixture builders (port of RawFixtures, PSD/Netpbm builders, png_claiming)
+    data/       copied from src/test/resources (OpenJPEG files)
+  packaging/    linux/ (install.sh, .desktop, AppImage/deb via CPack), windows/ (icon .rc, manifest, WiX)
+.github/workflows/cpp.yml
+```
+
+Dependency direction: `ui → platform, img, ops, core`; `ops → platform interfaces, core`;
+`img → core`; nothing depends on `ui`. Platform services are interfaces with a real and a fake
+implementation (the fakes live in `tests/` but are linked by the driver).
+
+### Java → C++ map
+
+| Java | C++ | Notes |
+| --- | --- | --- |
+| `util.NaturalOrder`, `Formats`, `FsUtil`, `OsUtil`, `Eta` | `core/natural_order`, `formats`, `fs_util`, `platform/os`, `core/eta` | Formats with a fixed US locale in tests. |
+| `util.Bg` | `core/jobs` + `ui/ui_dispatch` | See Threads. |
+| `fs.FileEntry`, `FileTypes` | `core/file_entry`, `core/file_types` | One `symlink_status` + `status` per entry; owner lazy (`getpwuid_r`, Windows: `GetNamedSecurityInfoW` + `LookupAccountSidW`). |
+| `fs.DirWatcher` | `platform/watcher` | Real-path keyed, debounced, ignores opens/reads, refresh-all on overflow. Windows: `FILE_SHARE_DELETE` so watched folders can be renamed. |
+| `fs.Trash` | `platform/trash` | Linux: `gio trash` batched per 100, freedesktop spec fallback (or `QFile::moveToTrash`); Windows: `IFileOperation` + `FOFX_RECYCLEONDELETE`. |
+| `fs.Shell` | `platform/shell` | Linux: `xdg-open`, terminal list, FileManager1 D-Bus (`QDBus`); Windows: `ShellExecuteW`, `wt.exe -d` (`;` escaped) else `cmd.exe`, `explorer.exe /select,`. `FILEEM_NO_LAUNCH=1` records instead. |
+| `fs.Volumes` | `platform/volumes` | Linux `/proc/self/mountinfo` + sysfs; Windows `GetLogicalDriveStringsW`, `GetDriveTypeW`, `GetDiskFreeSpaceExW`, `GetVolumeInformationW`. Eject: Linux udisksctl/gio/umount; Windows the Shell "Eject" verb via COM (`Shell.Application` Namespace 17) — not through PowerShell — then wait for the drive to go. |
+| `fs.Preview` | `core/preview_text` | |
+| `fs.PsdReader`, `RawReader`, `NetpbmReader`, `ImageIoReader` | `img/psd`, `img/raw`, `img/netpbm`, `img/jpeg2000` | Port line by line with their tests; OpenJPEG `opj_set_decoded_resolution_factor` replaces `J2KImageReadParam.setResolution`. |
+| `fs.FileSearch`, `SearchHistory` | `core/file_search`, `core/search_history` | |
+| `ops.FileOperation` | `ops/file_operation` | The biggest port (1288 lines + 881 lines of tests). See M3. |
+| `ops.FileClipboard` | `ops/clipboard_model` + `platform/clipboard` | Formats: `x-special/gnome-copied-files`, `text/uri-list`, text; Windows CF_HDROP + `Preferred DropEffect` (Qt: `application/x-qt-windows-mime;value="Preferred DropEffect"`). |
+| `Session`, `Autosave`, `Bookmarks`, `AppInfo` | `core/session`, `core/autosave`, `core/bookmarks`, `core/app_info` | |
+| `ui.MainWindow` | `ui/main_window` | All commands and the one key filter (`QObject::eventFilter` on the application for key presses, skipping text inputs like Java). |
+| `ui.ExplorerSide`, `FolderTree`, `TreeNode` | `ui/explorer_side`, `ui/folder_tree` | Custom `QAbstractItemModel` with lazy children and minimal-diff sync (Java `syncChildren`); `programmatic` guard around selection changes. |
+| `ui.FileTab`, `FileTable`, `AddressBar`, `Marquee` | `ui/file_tab`, `ui/file_table` (`QTableView` + `FileListModel` + `QSortFilterProxyModel` with folders-first comparator), `ui/address_bar`, `ui/marquee` | Restore selections with one `QItemSelection`, never per row. |
+| `ui.FileGrid`, `ViewMode`, `Thumbnails` | `ui/file_grid` (`QListView` in IconMode/ListMode with a custom delegate, sharing the table's model and selection model), `ui/view_mode`, `ui/thumbnails` | Sharing one `QItemSelectionModel` gives the Java "grid uses the table's selection" property for free. |
+| `ui.PreviewWindow`, `RawImages` | `ui/preview_pane`, `ui/preview_window` | One pane widget reparented between the window and a `QSplitter` (Java's `DockHost`). |
+| `ui.SearchWindow` | `ui/search_window` | |
+| `ui.ProgressWindow`, `OperationUi` | `ui/progress_window`, `ui/operation_ui` | Inline conflict questions; the worker waits on a `std::promise`; never a modal dialog. |
+| `ui.PropertiesDialog`, `BookmarksDialog`, `Dialogs`, `Dnd`, `Theme`, `Icons`, `Views` | same names under `ui/` | `Views.dynamicContextMenu` → menus built in the `customContextMenuRequested` handler. |
+
+---
+
+## Testing strategy
+
+- **Unit tests** (Catch2, `ctest -L unit`): every Java unit test class is ported to a
+  `*_test.cpp` with the same cases. They are the fast inner loop.
+- **BDD** (`ctest -L bdd`): the feature files, run by the Gherkin runner. One step-definition
+  file per feature area. The scenario's tags decide: `@linux`/`@windows` skip on the other OS,
+  `@manual` always skips, the highest `@M<n>` tag says which milestone must make it pass
+  (scenarios of open milestones run in a non-blocking "pending" job until their milestone lands,
+  so progress is visible).
+- **Test driver** (`tests/bdd/driver`): the C++ equivalent of Java's package-private hooks
+  (`MainWindow.left()/right()/isDual()`, `FileTab.table()/grid()`, `ProgressWindow.of()` …). Step
+  definitions talk only to the driver; the driver may know widgets. It also owns the **fakes**:
+  launch recorder (`FILEEM_NO_LAUNCH`), test trash, fake ejector + fake drives (stops polling),
+  fake clock for the progress window, stand-in flush (`syncer`) and forced copy-moves for
+  `FileOperation`, an in-memory clipboard, and listing gates (hold/release a folder listing) for
+  the race scenarios.
+- **Headless UI**: `QT_QPA_PLATFORM=offscreen`, input through `QTest::keyClick/mouseClick` on the
+  real widgets (keys go through the same application event filter as for a user). Wait with
+  `driver.waitUntil(cond, 10s)` pumping the event loop; never sleep.
+- **Drag & drop** in tests: Qt's `QDrag::exec` runs a nested platform loop that offscreen can't
+  drive. The driver calls the same code paths the real events call (`Dnd::canDrop`,
+  `Dnd::accept`, the drop handler, then "drag finished"), the way Java tests answer the drop
+  question. Native drags with other apps are `@manual`.
+- **Never real**: temp folders only (`<tmp>` per scenario), a temp config folder
+  (`FILEEM_CONFIG_DIR`), no real Trash, drives, ejects or programs.
+- **Sanitizers**: a Linux CI job with ASan + UBSan over unit and BDD tests; a TSan job over
+  `core`/`ops` unit tests (threads and cancellation are central).
+- **Fuzzing** (M5): libFuzzer targets for the PSD, raw, Netpbm and JPEG 2000 entry points,
+  seeded with the fixtures, run for a few minutes in CI. A C++ decoder that crashes takes the
+  whole app (no `catch_unwind`), so this replaces the Java/Rust "decoder panic costs one
+  thumbnail" safety net.
+- **CI** (`.github/workflows/cpp.yml`): `ubuntu-24.04` (GCC and Clang, Qt from vcpkg), and
+  `windows-2025` (MSVC), each building Release with warnings as errors, running unit + BDD,
+  uploading the package (M16). The Java and Rust workflows stay as they are.
+
+---
+
+## Platform matrix
+
+| Service | Linux | Windows 11 |
+| --- | --- | --- |
+| Config dir | `$XDG_CONFIG_HOME/fileem` | `%APPDATA%\fileEm` (`SHGetKnownFolderPath`) |
+| Hidden | leading dot | `FILE_ATTRIBUTE_HIDDEN` (and dot files not hidden) |
+| Names | `/` and NUL refused | also `<>:"/\|?*`, control chars, trailing dot/space, device names |
+| Paths | byte-exact, case-sensitive | case-insensitive compare; long paths (`longPathAware` manifest) |
+| Links | symlinks copied/deleted as links | symlinks likewise; **junctions** never descended, delete removes only the junction |
+| Durable move | `syncfs` batches (1000 files / 1 GB / 15 s), fsync fallback | `FlushFileBuffers` per file |
+| No-replace rename | `renameat2(RENAME_NOREPLACE)` | `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING` |
+| Trash | gio batched, freedesktop fallback | `IFileOperation` recycle |
+| Watcher | inotify (ignore `IN_OPEN`/`IN_ACCESS`), overflow → refresh all | `ReadDirectoryChangesW` (overlapped, `FILE_SHARE_DELETE`), overflow → refresh all |
+| Volumes | mountinfo + sysfs (USB/MMC = removable), `/media`, `/run/media` | drive letters, removable/CD ejectable, "This PC" |
+| Eject | udisksctl unmount each partition + power-off, else gio, else umount | Shell "Eject" verb, wait until gone |
+| Open / terminal / reveal | `xdg-open`, `$TERMINAL` then known terminals, FileManager1 D-Bus | `ShellExecuteW`, `wt.exe -d` / `cmd.exe`, `explorer /select,` |
+| Clipboard | gnome-copied-files + uri-list + text (X11 and Wayland via Qt) | CF_HDROP + Preferred DropEffect |
+| Signals | SIGTERM/SIGHUP/SIGINT: save, cancel ops, wait 3 s, quit | `WM_QUERYENDSESSION`/`WM_ENDSESSION`: save, cancel; 2 s autosave covers the rest |
+| Window chrome | system | Windows 11 theme may enable Mica (`DwmSetWindowAttribute`, `DWMWA_SYSTEMBACKDROP_TYPE`) |
+
+---
+
+## Milestones
+
+Each milestone lists: **Port from** (Java sources and tests — the specification), **Spec**
+(feature files; the scenarios whose highest tag is this milestone), **Deliverables**, **Done
+when**, **Watch out** (lessons from the Java and Rust apps).
+
+### M0 — Build, CI and test scaffolding
+
+- **Port from**: `pom.xml` (`app.version`), `AppInfo`, `AppInfoTest`.
+- **Spec**: `platform/clipboard_and_packaging.feature` → "One version number".
+- **Deliverables**: the `cpp/` tree with empty libraries; `CMakePresets.json`
+  (`linux-gcc`, `linux-clang`, `windows-msvc`, each `debug`/`release`, plus `linux-asan`);
+  `vcpkg.json`; `version.h` from the pom; `fileem` executable showing an empty window;
+  Catch2 and the Gherkin runner wired into CTest (labels `unit`, `bdd`); the runner loads all
+  `spec/features`, skips by platform/`@manual`, and reports undefined steps as pending; the
+  `World` (temp folder, temp config dir, `FILEEM_NO_LAUNCH`); the driver skeleton that starts
+  the main window offscreen; `cpp.yml` CI on Linux and Windows; `.clang-format`, `.clang-tidy`;
+  `RUST.md`-style `CPP.md` (build, run, test, layout).
+- **Done when**: CI is green on both OSes, the version scenario passes, every other scenario is
+  reported pending (none crash the runner), `check_coverage.py` passes.
+- **Watch out**: decide the Gherkin runner here (see Decisions) by running all 376 scenarios
+  through it as pending. Keep warnings as errors from day one; MSVC `/W4 /permissive- /utf-8`.
+
+### M1 — Core utilities and file entries
+
+- **Port from**: `util/NaturalOrder`, `Formats`, `FsUtil`, `OsUtil`, `Eta`; `fs/FileTypes`,
+  `FileEntry`; tests `NaturalOrderTest`, `FormatsTest`, `FsUtilTest`, `EtaTest`,
+  `FileTypesTest`, `FileEntryTest`. Rust: `fileem-core/src/util`, `fs/entry.rs`, `fs/listing.rs`.
+- **Spec**: `core/natural_order_and_formats`, `core/file_names`, `core/file_entries`,
+  `core/progress_estimates`.
+- **Deliverables**: `fileem_core` pieces above plus `listing` (cancellable folder listing,
+  folders-first comparator, subfolders for the tree); Windows attribute string and owner lookup.
+- **Done when**: the scenarios and ported unit tests pass on both OSes.
+- **Watch out**: natural order compares digit runs of any length (no integer parsing); the
+  comparator must be a strict weak ordering (`isAConsistentComparator`). Listing reads one
+  attribute call per entry; the owner lookup is ~80% of listing time on Linux and stays lazy.
+
+### M2 — Jobs, session, bookmarks, search history
+
+- **Port from**: `util/Bg`, `Session`, `Autosave`, `Bookmarks`, `SearchHistory`; tests `BgTest`,
+  `SessionTest`, `BookmarksTest`, `SearchHistoryTest`. Rust: `session.rs`, `bookmarks.rs`.
+- **Spec**: `core/background_jobs`, `core/session`, `core/bookmarks_and_history`.
+- **Deliverables**: `core/jobs` (thread per job, `stop_token`, generation helper), the
+  `Dispatcher` interface (UI thread posting; a test dispatcher that runs a queue),
+  `.properties` reader/writer compatible with `java.util.Properties` (escapes, `\uXXXX`,
+  comments, line continuations), atomic change-only saves with ordered background writes,
+  autosave timer, bookmarks (saved on every change, relocate on rename), search history.
+- **Done when**: scenarios + unit tests pass; a session written by the Java app loads, and one
+  written by C++ loads in the Java app (round-trip test with a checked-in sample).
+- **Watch out**: an older background write must never replace a newer save (sequence numbers);
+  a failed save is retried at the next save even when nothing changed since.
+
+### M3 — File operation engine
+
+The heart of the app's safety. Port `FileOperation` and every `FileOperationTest` case
+(42 tests) before any UI uses it.
+
+- **Port from**: `ops/FileOperation`, `fs/Trash`, `FsUtil`; tests `FileOperationTest`.
+  Rust: `fileem-core/src/ops/` (all cases ported there, mutation-checked; its `RUST.md`
+  "Differences" list has improvements worth taking: `renameat2(RENAME_NOREPLACE)`, restoring a
+  displaced folder after a failed rename, links resolved on both sides of the into-itself check).
+- **Spec**: `operations/*.feature`.
+- **Deliverables**: `ops/file_operation` with kinds COPY, MOVE, DELETE, TRASH, COMPRESS,
+  EXTRACT; a `Handle` (progress: fraction, bytes/items done/total, current name; state; errors;
+  `pause/resume/cancel`; `awaitStopped`); a `ConflictHandler` interface (Replace / Skip / Keep
+  both, for all, Cancel); temp-sibling copies with size verification; chunked copy above 8 MB
+  with `checkCancel()` per item and per 16 MB chunk; durable cross-drive moves (Linux batched
+  `syncfs` with per-file fsync fallback, Windows `FlushFileBuffers`); FileStore (device id)
+  cache; free-space check; same-file / into-itself / root refusals; symlinks, junctions and
+  special files; ZIP via minizip-ng with zip-slip, invalid-name and declared-size guards;
+  `ops/names` (rename never replaces; case-only renames; new folder / text file).
+- **Done when**: all operations scenarios and the 42 ported unit tests pass on Linux and
+  Windows; ASan/UBSan and TSan jobs clean.
+- **Watch out**: data is never deleted before its copy is safely on disk; cancel and failure
+  paths are where the bugs hide — port the integrity tests first. On Windows, an open handle
+  (including our own watcher) blocks renames and deletes: open with `FILE_SHARE_DELETE`.
+  Never pass a real root to delete or move in tests.
+
+### M4 — Platform services
+
+- **Port from**: `fs/Shell`, `Volumes`, `DirWatcher`, `ops/FileClipboard`, `OsUtil`; tests
+  `ShellTest`, `VolumesTest`, `DirWatcherTest`. Rust: `fs/watcher.rs`, `fs/volumes.rs`,
+  `src/shell.rs`, `src/clipboard.rs`.
+- **Spec**: `platform/shell_and_volumes`, `platform/folder_watching`, the clipboard scenarios
+  of `platform/clipboard_and_packaging`.
+- **Deliverables**: the `platform/` interfaces and their Linux and Windows implementations
+  (see the platform matrix) with launch recording; volume polling (5 s, per-volume timeout, one
+  stuck lookup reused); eject command builders and the error explainer; watcher; clipboard
+  encode/decode (pure functions, tested without a clipboard) plus the QClipboard glue.
+- **Done when**: scenarios pass; on Linux the clipboard was checked by hand against Nautilus/
+  Dolphin and on Windows against Explorer (copy and cut, both ways) — write the result here.
+- **Watch out**: inotify reports opens: ignoring them is required, or every listing and
+  thumbnail read retriggers a refresh forever (Rust lesson). Watch by real path. Start
+  programs with argument lists only.
+
+### M5 — Image readers, preview text, file search
+
+- **Port from**: `fs/PsdReader`, `RawReader`, `NetpbmReader`, `ImageIoReader`, `Preview`,
+  `FileSearch`, `ui/RawImages`; tests `PsdReaderTest`, `RawReaderTest` (+ `RawFixtures`),
+  `ImageIoReaderTest`, `PreviewTest`, `FileSearchTest`. Rust: `fileem-core/src/images/`.
+- **Spec**: `images/image_readers`, `core/preview_content`, `core/file_search`.
+- **Deliverables**: `img::decode(path, maxSide, stop)` → RGBA + full size, upright, never
+  enlarged, `nullopt` for what it can't show; size checks before any allocation
+  (`MAX_DECODE_BYTES`, JPEG 2000 `MAX_DECODE_PIXELS`); OpenJPEG with resolution reduction and
+  error callbacks; common formats through `QImageReader` with `setAllocationLimit` and
+  `setAutoTransform` behind an adapter (so `img` itself stays Qt-free); area-averaging shrink;
+  fixture builders (`tests/fixtures`); fuzz targets; `preview_text`; `file_search`.
+- **Done when**: scenarios + ported tests pass, fuzzers ran clean for 5 minutes per target.
+- **Watch out**: lossless sensor data in raws also starts with `FFD8` — skip SOF3. Grey JPEG 2000
+  must be read as stored values (Java's `getRGB` brightened them). A decode whose result is no
+  longer wanted must be stoppable between rows.
+
+### M6 — Main window: tree, Details list, navigation
+
+- **Port from**: `ui/MainWindow` (structure, key filter, navigation commands), `ExplorerSide`,
+  `FolderTree`, `TreeNode`, `FileTab`, `FileTable`, `AddressBar`, `Views`, `FileEmApp`, `fs/Volumes`
+  (tree drives); the `MainWindowUiTest` cases in the spec. Rust: `app/nav.rs`, `tree.rs`,
+  `tab.rs`, `address.rs`, `columns.rs`.
+- **Spec**: `ui/browsing`, `ui/columns_and_keyboard`, `ui/folder_tree_and_watching`.
+- **Deliverables**: the main window with toolbar (back, forward, up, refresh, hidden toggle,
+  dual, preview, theme, about placeholders), one side: tree (Quick access with localized XDG
+  folders, drives with free space, lazy loading, current/on-path marks, auto-fold of branches
+  it opened, scroll to current incl. sideways, right-click without navigating) and a tab with
+  address bar (crumbs, edit, `~`/relative/`..`, file path selects), filter box (wildcards,
+  status counts), Details table (columns menu, widths, order, sort with folders first), status
+  line, type-ahead, keyboard (arrows/page/home/end with Shift/Ctrl, Space marking), history,
+  watcher-driven refresh (coalesced, throttled to 2× listing time, skipped while navigating,
+  vanished folder → nearest parent), the driver hooks these scenarios need.
+- **Done when**: scenarios pass on both OSes; snapshot looks right in light and dark.
+- **Watch out**: no file system call on the UI thread in navigation paths, not even an
+  existence check. Every programmatic tree selection change is guarded (`programmatic++/--`) or
+  it navigates the tab. A navigation registers its folder's watch *before* listing. A
+  navigation cancels a running refresh and resets `refreshing` itself.
+
+### M7 — Dialogs, clipboard, progress window, properties
+
+- **Port from**: `ui/Dialogs`, `OperationUi`, `ProgressWindow`, `PropertiesDialog`,
+  `MainWindow` (rename, new folder, delete, clipboard commands, close with operations running),
+  `fs/measure` in Rust.
+- **Spec**: `ui/file_commands`, `ui/clipboard_and_progress`, Properties scenarios.
+- **Deliverables**: name dialog (base name preselected, validation errors keep it open),
+  confirm dialogs, error lists; Ctrl+C/X/V through the OS clipboard (a pasted cut moves once,
+  then clears); `OperationUi::start` (350 ms before a row appears); `ProgressWindow` (one per
+  main window, rows with detail line, Pause/Resume, Cancel, inline conflict buttons, Escape with
+  one row, close cancels all, title "N operations in progress"); quitting with operations asks,
+  then `cancelAllAndWait`; Properties window (non-modal, background counting that stops on
+  close); refresh of every tab/tree showing a touched folder after an operation.
+- **Done when**: scenarios pass.
+- **Watch out**: never a modal dialog in an operation flow (nested event loops return
+  last-opened-first and the app appears hung). Pause/Resume is disabled while a row asks.
+
+### M8 — Tabs, second side, F-key bar, session restore
+
+- **Port from**: `MainWindow` (dual, F5/F6, Tab), `ExplorerSide` (tabs), `FileTab` (session),
+  `Autosave`, `FileEmApp` (geometry, shutdown hook). Rust: stage 3 in `MIGRATION.md`, `signals.rs`.
+- **Spec**: `ui/tabs_and_dual_pane`, session scenarios in `ui/themes_session_properties`.
+- **Deliverables**: tabs per side (Ctrl+T/W, middle-click, tab menu, drag to reorder, new tabs
+  inherit folder and view), second side (F9, Tab, active-side accent, divider), F5/F6 target
+  dialog (prefilled, editable, resolved off the UI thread), F-key bar (F2 F3 F5 F6 F7 F8 F9
+  Tab; buttons send their key, then return focus to the list), full session save/restore,
+  2 s autosave, SIGTERM handling on Linux, end-session handling on Windows.
+- **Done when**: scenarios pass; a session written by the Java app restores the same tabs.
+
+### M9 — Context menus
+
+- **Port from**: `MainWindow.fileMenuItems` / `treeMenuItems` / `viewItems` / `sortItems`,
+  `Views.dynamicContextMenu`. Rust: `menu.rs`.
+- **Spec**: `ui/context_menus`.
+- **Deliverables**: toolkit-free menu builders (`ui/menu_model`, unit-tested) for file,
+  folder, zip, several items, empty space, tree folder, Quick access, bookmark, drive, tab;
+  rendering into `QMenu` when requested; right-click selection rules, Menu key and Shift+F10;
+  Duplicate, Compress, Extract here/to folder (select the result), Paste into folder, Copy
+  path, Open in new tab / other side, Open in terminal, Show in file manager; tree rename moves
+  tabs and bookmarks; tree delete; context-target outline while a tree menu is open.
+- **Watch out**: shortcuts (Quick access, bookmarks, drives) never offer cut, rename, delete or
+  duplicate. Names in menus are shown literally (no `&` mnemonics: escape `&` as `&&`).
+
+### M10 — Drag & drop and the selection box
+
+- **Port from**: `ui/Dnd`, `Marquee`, `MainWindow.drop/moveOrCopy/afterDrag`. Rust: stage 4.
+- **Spec**: `ui/drag_drop_and_selection_box`.
+- **Deliverables**: drag by icon + name only (elsewhere starts the box); `QDrag` with the
+  paths as `text/uri-list` (so other apps accept them) and a faded drag image; drop targets:
+  folder rows, list empty space, tree folders, tabs, either side; `canDrop` separate from
+  `accept`; refuse drops onto the dragged items or where they all are; the Move/Copy/Cancel
+  question after `QDrag::exec` returns (internal) or right after the drop (external); drops
+  from other apps accepted as Copy even when the user picks Move (we delete the originals
+  ourselves after copying). Selection box with Shift/Ctrl, autoscroll, content-coordinate anchor.
+- **Watch out**: never show a dialog inside the drop event. A click just before a drag's press
+  is a double-click and opens the file (Java test lesson).
+
+### M11 — View modes, item sizes, thumbnails
+
+- **Port from**: `ui/FileGrid`, `ViewMode`, `Thumbnails`, `FileTab` (view/size per tab, view and
+  sort buttons, slider). Rust: `view_mode.rs`, `grid.rs`, `thumbs.rs`.
+- **Spec**: `ui/view_modes_and_thumbnails`, the Space-marking scenario.
+- **Deliverables**: the eight views over the shared model + selection model; grid key moves,
+  clicks, box, DnD, menus, type-ahead; view and sort buttons; size steps (×1.25, 16–320 px,
+  slider halves mapped to the limits, snap near the middle, double-click resets), sizes per
+  view per tab in the Java session format; thumbnails ≥ 48 px from `img::decode` on two worker
+  threads at fixed load sizes (multiples of 32), LRU bounded by pixels, failures remembered per
+  file version, late results dropped by a request counter.
+- **Watch out**: keep per-layout work O(visible items); List's column width is cached per
+  item change.
+
+### M12 — Preview pane
+
+- **Port from**: `ui/PreviewWindow`, `RawImages`, `fs/Preview`. Rust: `app/preview.rs`, `preview.rs`.
+- **Spec**: `ui/preview`.
+- **Deliverables**: one pane widget (header with dock toggle and, docked, close; image view with
+  zoom in/out/100%/fit/pan buttons, drag-to-pan, Ctrl+wheel; text view whose zoom is the font)
+  shown in its own window or docked in a `QSplitter`; 120 ms settle and generation counter;
+  messages for folders, binary, damaged and preview-less images; session keys `preview.*`,
+  `split.preview`; keys in the preview window still drive the list.
+- **Watch out**: decode at natural size or bounded (4096 px; Photoshop, JPEG 2000 and Netpbm
+  2048 px); fit never enlarges.
+
+### M13 — Search window
+
+- **Port from**: `ui/SearchWindow`, `fs/FileSearch`, `SearchHistory`, `MainWindow.search`.
+- **Spec**: `ui/search_window`.
+- **Deliverables**: a window per search (folder, editable pattern combo with history, Hidden
+  files, Search/Stop), results streamed in batches with one pending UI update at a time, cap
+  50,000, sortable columns (Name, Folder relative, Size, Type, Date modified), Enter /
+  double-click open, Open containing folder, result commands reusing the main window's
+  owner-taking commands (rename follows, deletes leave the list), status texts.
+
+### M14 — Bookmarks UI, drives, eject
+
+- **Port from**: `ui/BookmarksDialog`, `FolderTree` (bookmark and volume sections),
+  `MainWindow.eject`, `fs/Volumes`. Rust: `app/bookmarks.rs`, `app/volumes.rs`.
+- **Spec**: `ui/bookmarks_and_eject`.
+- **Deliverables**: Ctrl+D toggle, bookmark section in both trees (hidden while empty), bookmark
+  menu (rename, move up/down, remove), Manage window (Ctrl+Shift+B, live list); drives section
+  updated by polling; eject button and menu item for ejectable drives; the eject flow (refuse
+  while an operation uses any partition of the drive, move tabs off every partition and wait,
+  stop watching, eject on a job, "can now be safely removed", failure reason, retry).
+
+### M15 — Themes, icons, About
+
+- **Port from**: `ui/Theme`, `Icons`, `themes/*.css`, `app.css`, `AppInfo`, `MainWindow.showAbout`;
+  tests `ThemeTest`, `IconsTest`, `AppInfoTest`. Rust: `theme.rs`, `ui/theme.slint`, `about.rs`.
+- **Spec**: theme, icon and About scenarios.
+- **Deliverables**: five families × light/dark as token tables + QSS templates (Classic follows
+  the system palette), palette and light/dark buttons, live restyle of every window, dialogs
+  themed, contrast test, Windows 11 Mica (optional, Windows only), app icon in every window;
+  About box (version, build date, Qt version, OS); snapshot command for all 10 looks.
+
+### M16 — Packaging, release checklist, cutover
+
+- **Port from**: `tools/install-linux.sh`, `tools/make-icon.py`, `src/packaging/`, pom `dist`
+  profile, `PackagingTest`; Rust `crates/fileem/packaging`, `tests/packaging.rs`.
+- **Spec**: packaging scenarios, every `@manual` scenario (the release checklist).
+- **Deliverables**: Linux per-user `install.sh` (`--uninstall`, settings kept), `.desktop`
+  with `StartupWMClass=com.fileem.FileEm`, icons, a `.deb` via CPack and an AppImage
+  (linuxdeploy + Qt plugin); Windows: `windeployqt` folder, `.ico` in the exe resources,
+  manifest (per-monitor DPI v2, `longPathAware`, UTF-8 code page), an MSI via CPack WiX and a
+  zip; CI artifacts on both OSes; a `CPP.md` "Install" section and README update.
+- **Done when**: packaging scenarios pass, the `@manual` checklist was run once on a real
+  Windows 11 machine and a real Linux desktop (results written here).
+- **Cutover**: like the Rust plan, the Java app stays the reference until the C++ app has been
+  in daily use; removing either other implementation is the user's decision, not part of this plan.
+
+---
+
+## Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| A memory-safety bug in a parser crashes the app | Size checks before allocation, fuzzing in CI, ASan/UBSan jobs; parsers return `nullopt` on anything unexpected. |
+| Threads + cancellation races | Generation counters, `stop_token`, results posted by value; TSan job; the race scenarios (listing gates) from the Java regressions. |
+| Windows file locking (watchers, open folders) blocks rename/delete/eject | `FILE_SHARE_DELETE` everywhere, tabs leave a drive before eject, watcher drops watches on the drive (scenarios cover it). The Java CI found this on Windows: test there from M3 on. |
+| Headless tests can't do native DnD | Driver-level drop path in tests + `@manual` checklist. |
+| Gherkin runner limits | Decided at M0 against all 376 scenarios; in-repo fallback. |
+| Scope creep from "while porting" improvements | Only the `RUST.md` "Differences" fixes are taken by default; anything else goes to "Ideas" below. |
+
+## Ideas (not part of the milestones)
+
+Archive browsing, a folder-size column, macOS support (the code keeps the platform interfaces,
+so a `platform/macos` could be added later).

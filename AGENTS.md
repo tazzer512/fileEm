@@ -81,6 +81,13 @@ remove or break it.
   window sets `icon: Theme.app-icon;`. Tests run the scripts with `FILEEM_BIN` (a stand-in) and
   `XDG_DATA_HOME` / `FILEEM_DIST` in temp folders: never install into the real `~/.local`.
 
+## C++ port (planned)
+
+`CPP_MIGRATION.md` plans a C++/Qt 6 port for Windows 11 and Linux in milestones M0–M16; its
+acceptance tests are the Gherkin features in `spec/features` (see `spec/README.md`), written from
+the Java app before any C++ code. When a Java test is added or renamed, trace it in a scenario
+(`@java:<Class>.<method>`) and run `python3 spec/check_coverage.py`.
+
 ## Tests are mandatory
 
 The test suite is how this project stays working through changes, refactorings and new features.
