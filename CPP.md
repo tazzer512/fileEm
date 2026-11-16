@@ -5,8 +5,8 @@ stays the reference (and the Rust app in `crates/` the second port). This file i
 build/test/layout reference; the plan, the milestones and their status are in `CPP_MIGRATION.md`,
 the acceptance tests are the Gherkin features in `spec/features` (see `spec/README.md`).
 
-What exists: milestone M0, the build, test and CI scaffolding. `fileem` opens an empty window;
-everything else (M1 to M16) is still to do.
+What exists: milestones M0 (build, test and CI scaffolding) and M1 (core utilities and file entries, no UI). `fileem` opens an empty window;
+everything else (M2 to M16) is still to do.
 
 ## Prerequisites
 
@@ -96,7 +96,7 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
 - **Skips**: `@manual` always; `@linux` on Windows; `@windows` on Linux. A step can skip its
   scenario (`throw SkipScenario{"reason"}`), e.g. when the OS refuses symlinks.
 - **Milestone gating**: a scenario's milestone is its highest `@M<n>` tag. The CMake cache
-  variable `FILEEM_BDD_MILESTONE` (default 0; set it to the last finished milestone, e.g.
+  variable `FILEEM_BDD_MILESTONE` (default 1 since M1; set it to the last finished milestone, e.g.
   `cmake --preset linux-gcc-debug -DFILEEM_BDD_MILESTONE=1`) splits the scenarios in two ctest tests:
   - `bdd`: scenarios with milestone <= `FILEEM_BDD_MILESTONE`. **Blocking**: an undefined step
     fails the scenario, like a failing step.

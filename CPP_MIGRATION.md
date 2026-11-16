@@ -12,14 +12,14 @@ for **Windows 11 (x64)** and **Linux (X11 and Wayland)**. macOS is not a target.
 see `spec/README.md`). It was written before any C++ code. A milestone is done when its
 scenarios pass on Linux and Windows in CI, plus its unit tests.
 
-**Status (2026-11-16)**: M0 done (build, runner, driver skeleton; Linux GCC verified locally,
-Windows/MSVC and Clang only through CI). Next: M1. `FILEEM_BDD_MILESTONE` (CMake cache, see
+**Status (2026-11-16)**: M0–M1 done (Linux GCC + ASan verified locally; Windows/MSVC and Clang
+only through CI, not yet run). Next: M2. `FILEEM_BDD_MILESTONE` (CMake cache, see
 `CPP.md`) is the last finished milestone: raise it when a milestone lands.
 
 | Milestone | Scope | Scenarios (highest `@M` tag) | Status |
 | --- | --- | --- | --- |
 | M0 | Build, CI, test runners, test driver skeleton | 1 | done |
-| M1 | Core utilities, file entries, ETA | 41 | open |
+| M1 | Core utilities, file entries, ETA | 41 | done |
 | M2 | Background jobs, session, bookmarks, search history | 23 | open |
 | M3 | File operation engine (copy/move/delete/trash/archives) | 51 | open |
 | M4 | Platform services: shell, volumes, eject, watcher, clipboard | 29 | open |
@@ -495,6 +495,29 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
 ### Lessons
 
 - M0: `CMAKE_CURRENT_LIST_DIR` inside a CMake function is the caller's folder; capture it at file scope. The runner counts each Examples row as a scenario (454 runs for 376 definitions).
+- M1: Qt sets the user's locale, so `std::stod`/`printf` read "0.25" as 0 under a comma-decimal
+  locale: parse with `std::from_chars`, format by hand. `printf` rounds ties to even, Java rounds
+  half up (1152 bytes is "1.13 KB"): `formats` rounds itself.
+- M1: names are UTF-8 `std::string` (`core/text`): undecodable bytes map to code points above
+  U+10FFFF, so raw Linux names stay distinct and natural order stays a strict weak ordering. Case
+  folding is a small table, not ICU. Use `path::u8string()` for names, never `.string()` (lossy on
+  Windows).
+- M1: `FileEntry` is one `statx` per entry (two for a link); attributes and owner are lazy and
+  cached (shared between copies). `os::config_dir` honours `FILEEM_CONFIG_DIR` first (tests).
+  `fs_util::validate_name(name, windows_rules)` takes the rule set explicitly, so the Windows rules
+  are unit-tested on Linux. Dates are ISO-style for now; the localized display format is M6's.
+- M1: the Windows branches (`GetFileAttributesExW`, owner via `GetNamedSecurityInfoW`, junctions,
+  hidden attribute) have not been compiled yet; CI is their first check.
+- A build dir keeps its cached `FILEEM_BDD_MILESTONE`; reconfigure with `-DFILEEM_BDD_MILESTONE=<n>`
+  after raising the default.
+
+### Scenario wording to review (not changed: the features are frozen during the port)
+
+- `core/progress_estimates.feature` "No estimate during the first seconds": like
+  `EtaTest.noEstimateUntilItHasMeasuredForAWhile`, the rate is only above zero after a sample at
+  2 s; the step feeds that sample, the scenario text doesn't say so.
+- `core/file_entries.feature:51` "attributes look like "-rw-r--r--  owner group"": Java prints the
+  owner only, and the permissions depend on the umask; the step checks the shape.
 
 ## Risks
 

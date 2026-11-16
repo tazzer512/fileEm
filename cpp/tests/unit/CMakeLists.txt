@@ -1,6 +1,15 @@
 include(Catch)
 
-add_executable(fileem_unit_tests app_info_test.cpp)
+add_executable(fileem_unit_tests
+    app_info_test.cpp
+    eta_test.cpp
+    file_entry_test.cpp
+    file_types_test.cpp
+    formats_test.cpp
+    fs_util_test.cpp
+    listing_test.cpp
+    natural_order_test.cpp
+    text_test.cpp)
 target_link_libraries(fileem_unit_tests PRIVATE fileem_core Catch2::Catch2WithMain)
 target_compile_definitions(fileem_unit_tests PRIVATE FILEEM_REPO_ROOT="${FILEEM_REPO_ROOT}")
 fileem_warnings(fileem_unit_tests)

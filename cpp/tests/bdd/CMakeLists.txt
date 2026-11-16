@@ -11,7 +11,8 @@ fileem_warnings(fileem_driver)
 
 # Step definitions are compiled straight into the executable so their registrars are never dropped.
 add_executable(fileem_bdd main.cpp world.cpp runner/steps.cpp runner/runner.cpp
-    steps/version_steps.cpp)
+    steps/file_entries_steps.cpp steps/file_names_steps.cpp steps/files_steps.cpp
+    steps/natural_order_formats_steps.cpp steps/progress_steps.cpp steps/version_steps.cpp)
 target_include_directories(fileem_bdd PRIVATE .)
 target_link_libraries(fileem_bdd PRIVATE fileem_gherkin fileem_driver fileem_core)
 target_compile_definitions(fileem_bdd PRIVATE FILEEM_REPO_ROOT="${FILEEM_REPO_ROOT}")
