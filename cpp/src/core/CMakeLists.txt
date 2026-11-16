@@ -8,6 +8,7 @@ add_library(fileem_core STATIC
     dispatcher.cpp
     eta.cpp
     file_entry.cpp
+    file_search.cpp
     file_types.cpp
     formats.cpp
     fs_util.cpp
@@ -15,6 +16,7 @@ add_library(fileem_core STATIC
     listing.cpp
     natural_order.cpp
     os.cpp
+    preview_text.cpp
     progress_line.cpp
     properties.cpp
     search_history.cpp

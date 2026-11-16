@@ -2,7 +2,7 @@
 // offscreen platform (its clipboard lives inside the process; the system clipboard is never used).
 #include <catch2/catch_test_macros.hpp>
 
-#include <QGuiApplication>
+#include "qt_app.h"
 
 #include "core/fs_util.h"
 #include "platform/clipboard.h"
@@ -137,11 +137,7 @@ TEST_CASE("a path with odd and non-UTF-8 characters comes back byte for byte", "
 }
 
 TEST_CASE("the Qt clipboard glue round trips on the offscreen platform", "[platform][clipboard][qt]") {
-    qputenv("QT_QPA_PLATFORM", "offscreen");  // never the system clipboard
-    static int argc = 1;
-    static char name[] = "fileem_unit_tests";
-    static char* argv[] = {name, nullptr};
-    static QGuiApplication app(argc, argv);
+    testing::qt_app();  // offscreen: never the system clipboard
     REQUIRE(QGuiApplication::platformName() == "offscreen");
     auto backend = make_qt_clipboard();
     FileClipboard clip(*backend, Os::Linux);

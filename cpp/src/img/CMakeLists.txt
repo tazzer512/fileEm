@@ -1,4 +1,18 @@
-add_library(fileem_img STATIC img_module.cpp)
+include("${CMAKE_SOURCE_DIR}/cmake/OpenJPEG.cmake")
+
+add_library(fileem_img STATIC
+    decode.cpp
+    image.cpp
+    jpeg2000.cpp
+    netpbm.cpp
+    psd.cpp
+    raw.cpp
+    source.cpp)
 target_include_directories(fileem_img PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
-target_link_libraries(fileem_img PUBLIC fileem_core)
+target_link_libraries(fileem_img PUBLIC fileem_core PRIVATE fileem_openjpeg)
 fileem_warnings(fileem_img)
+
+# The adapter for PNG/JPEG/GIF/BMP and friends: QImageReader behind img::CommonDecoder.
+add_library(fileem_img_qt STATIC qt_decoder.cpp)
+target_link_libraries(fileem_img_qt PUBLIC fileem_img Qt6::Gui)
+fileem_warnings(fileem_img_qt)

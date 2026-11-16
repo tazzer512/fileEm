@@ -12,8 +12,8 @@ for **Windows 11 (x64)** and **Linux (X11 and Wayland)**. macOS is not a target.
 see `spec/README.md`). It was written before any C++ code. A milestone is done when its
 scenarios pass on Linux and Windows in CI, plus its unit tests.
 
-**Status (2026-11-16)**: M0–M4 done (Linux GCC + ASan verified locally; Windows/MSVC and Clang
-only through CI, not yet run). Next: M5. M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
+**Status (2026-11-16)**: M0–M5 done (Linux GCC + ASan verified locally; Windows/MSVC and Clang
+only through CI, not yet run). Next: M6. M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
 `CPP.md`) is the last finished milestone: raise it when a milestone lands.
 
 | Milestone | Scope | Scenarios (highest `@M` tag) | Status |
@@ -23,7 +23,7 @@ only through CI, not yet run). Next: M5. M4's manual clipboard check against Nau
 | M2 | Background jobs, session, bookmarks, search history | 23 | done |
 | M3 | File operation engine (copy/move/delete/trash/archives) | 51 | done |
 | M4 | Platform services: shell, volumes, eject, watcher, clipboard | 29 | done (manual clipboard check open) |
-| M5 | Image readers, preview text, file search | 44 | open |
+| M5 | Image readers, preview text, file search | 44 | done |
 | M6 | Main window: tree, Details list, navigation, address, filter | 40 | open |
 | M7 | Dialogs, clipboard, progress window, properties | 26 | open |
 | M8 | Tabs, second side, F-key bar, session restore | 17 | open |
@@ -554,6 +554,24 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   `dir_watcher_win` (`ReadDirectoryChangesW`, `FILE_SHARE_DELETE`: does renaming the watched folder
   work?), and the Qt mime names for CF_HDROP / Preferred DropEffect.
 - M4: the clipboard check by hand against Nautilus/Dolphin and Explorer is NOT done yet.
+- M5: OpenJPEG v2.5.4 by FetchContent (`cmake/OpenJPEG.cmake`): it caches `EXECUTABLE_OUTPUT_PATH`
+  / `LIBRARY_OUTPUT_PATH` (unset them after fetching, or every binary moves into its build folder),
+  its `openjp2` target can't take build-tree include dirs (wrapper target `fileem_openjpeg`), and
+  the project-wide `CMAKE_AUTOMOC` must be off on it (else a moc .cpp gets its C-only `-Werror=`
+  flags). Third-party C targets: turn AUTOMOC/AUTOUIC/AUTORCC off.
+- M5: every `img::Source` read checks against the file size before allocating; `rgba_bytes(w, h)`
+  is the one gate for output sizes; JPEG 2000 checks the reduced pixel count before `opj_decode`
+  (which can't be stopped inside, only before/after). The Qt adapter reads the orientation and
+  lets `img::oriented` turn the pixels (raws get theirs from the container), not `setAutoTransform`.
+- M5: fuzzing: preset `linux-fuzz` (`-DFILEEM_FUZZ=ON`, clang 18 libFuzzer + ASan/UBSan, every
+  library built with `-fsanitize=fuzzer-no-link`, `-fno-sanitize=function` for OpenJPEG's
+  function-pointer casts). 300 s per target, clean: psd 0.7 M runs, raw 3.2 M, netpbm 1.6 M,
+  jpeg2000 5 k (slow, ~17/s; give it longer). Not fuzzed: Qt's own decoders, file search.
+- M5: `QImage::fill(qRgba(..))` on `Format_RGBA8888` swaps red and blue; use `fill(QColor(..))`.
+  Qt tests share one offscreen `testing::qt_app()` and carry `[qt]`. GCC's `-Wdangling-reference`
+  fires on `w.path(..)` temporaries passed into reference-returning functions: bind a local.
+- M5: POSIX-only test code (`unistd.h`, permissions) needs `#ifndef _WIN32` guards and a SKIP on
+  Windows, or the MSVC build breaks; the agent missed one, caught in review.
 
 ### Scenario wording to review (not changed: the features are frozen during the port)
 
@@ -576,6 +594,11 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   ignores it); "a drive without a device gives no commands" — Java gives the gio command then, the
   step checks there is no udisksctl command; "an internal disk under /mnt is not" removable means
   not ejectable (Java's kind is Removable). The hung-drive scenario runs on scaled time.
+- `images/image_readers.feature`: "an IFD loop decodes to nothing" — Java's loop fixture holds a
+  JPEG and decodes it; the step builds looping IFDs without one. "a text file named ".jp2"": a file
+  named exactly `.jp2` has no extension; the step also checks `named.jp2`. "4×2 raw RGB" is 4×3 in
+  Java. `core/preview_content.feature` "hello\nwörld": the shared Given writes a literal `\n`; the
+  step turns it into newlines.
 
 ## Risks
 

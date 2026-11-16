@@ -10,5 +10,10 @@ FetchContent_Declare(Catch2
 FetchContent_MakeAvailable(Catch2)
 list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")
 
+add_subdirectory(fixtures)
 add_subdirectory(unit)
 add_subdirectory(bdd)
+
+if(FILEEM_FUZZ)
+    add_subdirectory(fuzz)
+endif()

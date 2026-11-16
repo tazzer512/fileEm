@@ -9,22 +9,28 @@ add_executable(fileem_unit_tests
     eta_test.cpp
     file_entry_test.cpp
     file_operation_test.cpp
+    file_search_test.cpp
     file_types_test.cpp
     formats_test.cpp
     fs_util_test.cpp
+    image_decode_test.cpp
+    image_io_reader_test.cpp
     java_compat_test.cpp
     jobs_test.cpp
     listing_test.cpp
     names_test.cpp
     natural_order_test.cpp
+    preview_test.cpp
     properties_test.cpp
+    psd_reader_test.cpp
+    raw_reader_test.cpp
     search_history_test.cpp
     session_test.cpp
     shell_test.cpp
     text_test.cpp
     trash_test.cpp
     volumes_test.cpp)
-target_link_libraries(fileem_unit_tests PRIVATE fileem_platform fileem_ops fileem_core Catch2::Catch2WithMain)
+target_link_libraries(fileem_unit_tests PRIVATE fileem_img_qt fileem_img fileem_fixtures_qt fileem_platform fileem_ops fileem_core Catch2::Catch2WithMain)
 target_compile_definitions(fileem_unit_tests PRIVATE FILEEM_REPO_ROOT="${FILEEM_REPO_ROOT}"
     FILEEM_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/../data")
 fileem_warnings(fileem_unit_tests)

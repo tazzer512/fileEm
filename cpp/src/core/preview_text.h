@@ -1,0 +1,40 @@
+#pragma once
+// What the preview can show for a file, and the text reading it needs (port of Preview). No Qt;
+// reading the disk is meant for a background thread.
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+
+namespace fileem::preview {
+
+enum class Kind { Image, Psd, Raw, ImageIo, Text, Folder, Other };
+
+/// Text is shown up to this much; the window says when a file is longer.
+inline constexpr std::size_t MAX_TEXT_BYTES = 256 * 1024;
+
+/// The kind judged from the name alone (`extension` lower case, may be empty). Unknown files are
+/// Other; read_text may still find text in them.
+Kind kind_of(std::string_view extension, bool directory);
+
+/// Text read for the preview: the content (UTF-8) and whether the file is longer than what was read.
+struct Text {
+    std::string content;
+    bool truncated = false;
+};
+
+/// Reads the start of a file as text (UTF-8, else Latin-1), or nullopt when it looks binary (NUL
+/// bytes or many control characters) or is not a regular file. Reads at most `max_bytes`. Throws
+/// std::runtime_error when the file can't be read.
+std::optional<Text> read_text(const std::filesystem::path& file, std::size_t max_bytes);
+
+/// NUL bytes, or more than 5% control characters (other than tab, newline, CR, form feed, escape)
+/// in the first 8 KB.
+bool looks_binary(std::span<const std::uint8_t> data);
+
+/// UTF-8 (tolerating a character cut off at the end of a truncated read; a BOM dropped), else Latin-1.
+std::string decode(std::span<const std::uint8_t> data, bool truncated);
+
+}  // namespace fileem::preview

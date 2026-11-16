@@ -8,13 +8,13 @@ the acceptance tests are the Gherkin features in `spec/features` (see `spec/READ
 What exists: milestones M0 (build, test and CI scaffolding), M1 (core utilities and file entries),
 M2 (background jobs, session file, bookmarks, search history; no UI), M3 (the file operation engine:
 copy, move, delete, Trash, ZIP; no UI) and M4 (platform services: shell, drives and eject, folder
-watcher, file clipboard; no UI). `fileem` opens an empty window; everything else (M5 to M16) is
-still to do.
+watcher, file clipboard; no UI) and M5 (image readers, preview text, file search; no UI). `fileem`
+opens an empty window; everything else (M6 to M16) is still to do.
 
 ## Prerequisites
 
 - CMake 3.28+, Ninja, a C++20 compiler: GCC 13+, Clang 17+ (Linux) or MSVC 17.10+ (Windows).
-- Qt 6.8 or newer (Core, Widgets). Catch2 v3, minizip-ng and zlib-ng are fetched by CMake at pinned
+- Qt 6.8 or newer (Core, Widgets). Catch2 v3, minizip-ng, zlib-ng and OpenJPEG are fetched by CMake at pinned
   tags (needs network and git on the first configure; no system zlib or minizip headers are used).
 - **Qt without sudo** (Linux and Windows): `pip install aqtinstall`, then
   `aqt install-qt linux desktop 6.8.3 linux_gcc_64 -O ~/Qt` (Windows:
@@ -74,11 +74,12 @@ cpp/
     core/      fileem_core: no Qt (text, natural_order, formats, os, fs_util, file_entry, listing, eta,
                jobs + dispatcher, properties + session + autosave, bookmarks, search_history ...)
     ops/       fileem_ops: no Qt (file operations, Trash, ZIP, rename/new item; M3)
-    img/       fileem_img: no Qt (image decoding; M5)
+    img/       fileem_img: no Qt (image decoding; M5); fileem_img_qt: the QImageReader adapter
     platform/  fileem_platform: QtCore (shell, trash, volumes, watcher; M4)
     ui/        fileem_ui: QtWidgets (main_window; everything visible)
     app/       main.cpp -> the `fileem` executable
   tests/
+    fixtures/  image file builders (RawFixtures port, PSD/Netpbm/lying headers); fuzz/ libFuzzer targets
     unit/      Catch2: *_test.cpp; also tests of the test infrastructure (gherkin, driver)
     data/      checked-in test data (java_session.properties: written by the real Java Session class)
     bdd/       the Gherkin runner (runner/), World (world.cpp), the driver (driver/),
@@ -101,7 +102,7 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
 - **Skips**: `@manual` always; `@linux` on Windows; `@windows` on Linux. A step can skip its
   scenario (`throw SkipScenario{"reason"}`), e.g. when the OS refuses symlinks.
 - **Milestone gating**: a scenario's milestone is its highest `@M<n>` tag. The CMake cache
-  variable `FILEEM_BDD_MILESTONE` (default 4 since M4; set it to the last finished milestone, e.g.
+  variable `FILEEM_BDD_MILESTONE` (default 5 since M5; set it to the last finished milestone, e.g.
   `cmake --preset linux-gcc-debug -DFILEEM_BDD_MILESTONE=1`) splits the scenarios in two ctest tests:
   - `bdd`: scenarios with milestone <= `FILEEM_BDD_MILESTONE`. **Blocking**: an undefined step
     fails the scenario, like a failing step.
@@ -204,6 +205,54 @@ pure functions are shared; the OS parts are separate files chosen by CMake (`*_p
   `platform_shell_volumes_steps`, `platform_watch_steps`, `platform_clipboard_steps`.
 - Not yet checked by hand: the clipboard against Nautilus/Dolphin and Explorer, and everything under `_win.cpp`
   (compiled only by the Windows CI job).
+
+## Images, preview text, file search (M5)
+
+`src/img` is `fileem_img` (no Qt; OpenJPEG is private to it, fetched by `cmake/OpenJPEG.cmake`, v2.5.4,
+static, no codec tools; the module unsets the `EXECUTABLE_OUTPUT_PATH` cache variable OpenJPEG sets, which would
+move every executable of the project). `fileem_img_qt` is the Qt adapter.
+
+- `decode.h`: `img::decode(path, max_side, stop_token)` -> `Image` (RGBA, `width/height` shown, `full_width/full_height`
+  of the picture) or `nullopt`: never enlarged, upright, a failed, damaged or stopped decode (and any exception, even
+  `bad_alloc`) is `nullopt` and costs one picture. `decode(Source&, extension, ...)` does the same over bytes. Formats
+  by extension (`format_of`); everything unknown goes to the common decoder by content.
+- `CommonDecoder` (injected with `set_common_decoder`; `img::install_qt_decoder()` from `fileem_img_qt`): PNG, JPEG,
+  GIF, BMP ... through `QImageReader` over a `QIODevice` reading a `Source`. The header size is checked against
+  `MAX_DECODE_BYTES` before `read()`, Qt's allocation limit is raised to the same value, and the adapter does not
+  apply the EXIF orientation: it reports it (`QImageReader::transformation()` mapped back to 1-8) and `img::oriented`
+  turns the pixels (also used for raw previews, whose orientation comes from the container).
+- Readers: `psd` (composite rows sampled; JPEG thumbnail fallback; `Stats::psd_rows_decompressed` for the test that only
+  the sampled rows are unpacked), `raw` (TIFF IFDs/sub-IFDs/RW2 tag, CR3 boxes, RAF header; lossless SOF3 skipped),
+  `netpbm` (P1-P6, 8/16 bit, side cap 2^18), `jpeg2000` (OpenJPEG: the pixel count is checked from the header before
+  `opj_decode`; `cp_reduce` picks the smallest stored resolution at least the limit; grey keeps its stored values; a
+  stop is only noticed before and after OpenJPEG runs, it has no cancel hook). All readers work on a `Source`
+  (`FileSource`, `MemSource`): every read is checked against the size before anything is allocated.
+  Interrupts are `img::Interrupted`, damaged files `img::Error`; `decode` turns both into `nullopt`.
+- `core/preview_text` (kinds by name, text sniffing, UTF-8 then Latin-1, 256 KB) and `core/file_search` (matcher,
+  `terms`, the walk with a `std::stop_token`; `Listener` with `found/entering/failed/wants_more`). The extension lists
+  of all picture formats are in `core/image_extensions.h`, shared by `preview_text` and the readers.
+- Fixtures (`tests/fixtures`): `fileem_fixtures` has no Qt (TIFF/IFD builder, CR2, CR3, RAF, PSD, PackBits, Netpbm,
+  `png_claiming`, `bmp_claiming`, `lossless_jpeg`, `fake_jpeg` for fuzz seeds); `fileem_fixtures_qt` adds real
+  `jpeg()` and `png()`. The OpenJPEG test files are copied to `tests/data/jpeg2000` (made with Pillow/OpenJPEG).
+- Tests: `psd_reader_test`, `raw_reader_test`, `image_io_reader_test`, `preview_test`, `file_search_test` (the Java
+  names kept) and `image_decode_test`; tests that need Qt call `testing::qt_app()` (one offscreen
+  `QGuiApplication`) and carry `[qt]`. BDD steps: `steps/images_steps.cpp`, `steps/preview_search_steps.cpp`.
+
+### Fuzzing
+
+libFuzzer targets for PSD, raw, Netpbm and JPEG 2000 (`tests/fuzz`, only built with `-DFILEEM_FUZZ=ON`; needs
+clang). Use the `linux-fuzz` preset (clang, ASan + UBSan, `-fsanitize=fuzzer-no-link` on every library, so OpenJPEG
+is instrumented too):
+
+```
+cmake --preset linux-fuzz && cmake --build --preset linux-fuzz
+build/linux-fuzz/tests/fuzz/fuzz_seeds build/fuzz-corpus tests/data        # seed corpus from the fixtures
+mkdir -p build/fuzz-work/psd && build/linux-fuzz/tests/fuzz/fuzz_psd build/fuzz-work/psd build/fuzz-corpus/psd \
+    -max_total_time=300 -rss_limit_mb=4096 -timeout=20
+```
+
+(`fuzz_raw`, `fuzz_netpbm`, `fuzz_jpeg2000` the same; the first folder is the working corpus libFuzzer grows.)
+M5 run (2026-11-16, clang 18, 300 s per target, libFuzzer, ASan + UBSan, seed corpus from `fuzz_seeds`): psd 702,721 runs, raw 3,158,599, netpbm 1,579,227, jpeg2000 5,253 (OpenJPEG decodes at ~17 runs/s); no crash, leak, timeout or out-of-memory. `-fsanitize=function` is off in the preset: it flags OpenJPEG's own function-pointer casts, which are benign. Crash inputs land in the current folder as `crash-*`; replay one with `fuzz_psd <file>`.
 
 ## CI
 

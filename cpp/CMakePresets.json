@@ -51,6 +51,19 @@
       }
     },
     {
+      "name": "linux-fuzz",
+      "inherits": "linux-base",
+      "displayName": "Linux Clang with libFuzzer targets (ASan + UBSan); build only the fuzz_* targets",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_C_FLAGS": "-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize=function -fno-sanitize-recover=undefined -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS": "-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize=function -fno-sanitize-recover=undefined -fno-omit-frame-pointer",
+        "FILEEM_FUZZ": "ON"
+      }
+    },
+    {
       "name": "windows-base",
       "hidden": true,
       "inherits": "base",
@@ -74,6 +87,7 @@
     { "name": "linux-gcc-debug", "configurePreset": "linux-gcc-debug" },
     { "name": "linux-gcc-release", "configurePreset": "linux-gcc-release" },
     { "name": "linux-clang-debug", "configurePreset": "linux-clang-debug" },
+    { "name": "linux-fuzz", "configurePreset": "linux-fuzz", "targets": ["fuzz_psd", "fuzz_raw", "fuzz_netpbm", "fuzz_jpeg2000", "fuzz_seeds"] },
     { "name": "linux-clang-release", "configurePreset": "linux-clang-release" },
     { "name": "linux-asan", "configurePreset": "linux-asan" },
     { "name": "windows-msvc-debug", "configurePreset": "windows-msvc-debug" },
