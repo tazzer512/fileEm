@@ -88,6 +88,7 @@ public:
         Dispatcher* dispatcher = &dispatcher_;
         auto body = [dispatcher, state, work = std::move(work), on_success = std::move(on_success),
                      on_error = std::move(on_error)](std::stop_token token) mutable {
+            static_cast<void>(on_error);  // unused when OnError is nullptr_t (clang -Wunused-lambda-capture)
             const auto deliver = [&](std::function<void()> callback) {
                 if (!token.stop_requested()) {
                     dispatcher->post([state, callback = std::move(callback)] {
