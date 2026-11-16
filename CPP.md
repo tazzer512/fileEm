@@ -5,8 +5,9 @@ stays the reference (and the Rust app in `crates/` the second port). This file i
 build/test/layout reference; the plan, the milestones and their status are in `CPP_MIGRATION.md`,
 the acceptance tests are the Gherkin features in `spec/features` (see `spec/README.md`).
 
-What exists: milestones M0 (build, test and CI scaffolding) and M1 (core utilities and file entries, no UI). `fileem` opens an empty window;
-everything else (M2 to M16) is still to do.
+What exists: milestones M0 (build, test and CI scaffolding), M1 (core utilities and file entries) and
+M2 (background jobs, session file, bookmarks, search history; no UI). `fileem` opens an empty window;
+everything else (M3 to M16) is still to do.
 
 ## Prerequisites
 
@@ -68,7 +69,8 @@ cpp/
   CMakeLists.txt, CMakePresets.json, vcpkg.json, .clang-format, .clang-tidy
   cmake/       Version.cmake (pom -> version), Warnings.cmake, FindFileemQt.cmake
   src/
-    core/      fileem_core: no Qt (app_info; later natural_order, formats, session ...)
+    core/      fileem_core: no Qt (text, natural_order, formats, os, fs_util, file_entry, listing, eta,
+               jobs + dispatcher, properties + session + autosave, bookmarks, search_history ...)
     ops/       fileem_ops: no Qt (file operations; M3)
     img/       fileem_img: no Qt (image decoding; M5)
     platform/  fileem_platform: QtCore (shell, trash, volumes, watcher; M4)
@@ -76,6 +78,7 @@ cpp/
     app/       main.cpp -> the `fileem` executable
   tests/
     unit/      Catch2: *_test.cpp; also tests of the test infrastructure (gherkin, driver)
+    data/      checked-in test data (java_session.properties: written by the real Java Session class)
     bdd/       the Gherkin runner (runner/), World (world.cpp), the driver (driver/),
                step definitions (steps/*.cpp, one per feature area)
 ```
@@ -96,7 +99,7 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
 - **Skips**: `@manual` always; `@linux` on Windows; `@windows` on Linux. A step can skip its
   scenario (`throw SkipScenario{"reason"}`), e.g. when the OS refuses symlinks.
 - **Milestone gating**: a scenario's milestone is its highest `@M<n>` tag. The CMake cache
-  variable `FILEEM_BDD_MILESTONE` (default 1 since M1; set it to the last finished milestone, e.g.
+  variable `FILEEM_BDD_MILESTONE` (default 2 since M2; set it to the last finished milestone, e.g.
   `cmake --preset linux-gcc-debug -DFILEEM_BDD_MILESTONE=1`) splits the scenarios in two ctest tests:
   - `bdd`: scenarios with milestone <= `FILEEM_BDD_MILESTONE`. **Blocking**: an undefined step
     fails the scenario, like a failing step.
@@ -119,6 +122,25 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
   --feature <path or name part> --scenario <name part> --select all -v` (`--select
   finished|open|all`, `--milestone <n>`, `--report-only`).
 - `python3 spec/check_coverage.py` must stay OK (Java tests traced, structure of the features).
+
+## Jobs, session and test data (M2)
+
+- `core/dispatcher.h`: `Dispatcher` (post to the UI thread) and `QueueDispatcher` (the creating
+  thread is the "UI thread" and runs the queue: `run_pending`, `run_until`). `core/jobs.h`: `Jobs`
+  (`io` = one thread per job with a `stop_token`, `operation` = its own thread, `Generation`);
+  results go through the dispatcher and a cancelled job never calls back, not even a callback
+  already queued. Destroy `Jobs` before the dispatcher; its destructor cancels and joins.
+- `core/properties.h` is java.util.Properties. `Session` writes through it like Java's
+  `Session` does: `store(Writer)` text as UTF-8, so non-ASCII stays raw (not `\uXXXX`; the pure
+  ASCII `store(OutputStream)` form is `escape_unicode = true`, tested, unused). The reader is
+  strict UTF-8 like Java's reader.
+- `core/autosave.h`: `Autosave` over a `Ticker` (Qt's timer later, `ManualTicker` in tests).
+- `tests/data/java_session.properties` was produced by running the real `com.fileem.Session` class
+  from `target/classes` (JDK 28, a small throw-away Java main that calls `Session.put` and `save`),
+  not written by hand. A file written by C++ was loaded back with the same Java class once.
+- Race tests: `Session::set_before_background_write` holds a background write on its thread.
+  TSan has no preset yet; it was run by hand over the M2 unit tests (`setarch -R` is needed on
+  this kernel).
 
 ## CI
 

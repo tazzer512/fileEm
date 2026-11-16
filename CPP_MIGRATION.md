@@ -12,15 +12,15 @@ for **Windows 11 (x64)** and **Linux (X11 and Wayland)**. macOS is not a target.
 see `spec/README.md`). It was written before any C++ code. A milestone is done when its
 scenarios pass on Linux and Windows in CI, plus its unit tests.
 
-**Status (2026-11-16)**: M0–M1 done (Linux GCC + ASan verified locally; Windows/MSVC and Clang
-only through CI, not yet run). Next: M2. `FILEEM_BDD_MILESTONE` (CMake cache, see
+**Status (2026-11-16)**: M0–M2 done (Linux GCC + ASan verified locally; Windows/MSVC and Clang
+only through CI, not yet run). Next: M3. `FILEEM_BDD_MILESTONE` (CMake cache, see
 `CPP.md`) is the last finished milestone: raise it when a milestone lands.
 
 | Milestone | Scope | Scenarios (highest `@M` tag) | Status |
 | --- | --- | --- | --- |
 | M0 | Build, CI, test runners, test driver skeleton | 1 | done |
 | M1 | Core utilities, file entries, ETA | 41 | done |
-| M2 | Background jobs, session, bookmarks, search history | 23 | open |
+| M2 | Background jobs, session, bookmarks, search history | 23 | done |
 | M3 | File operation engine (copy/move/delete/trash/archives) | 51 | open |
 | M4 | Platform services: shell, volumes, eject, watcher, clipboard | 29 | open |
 | M5 | Image readers, preview text, file search | 44 | open |
@@ -510,6 +510,19 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   hidden attribute) have not been compiled yet; CI is their first check.
 - A build dir keeps its cached `FILEEM_BDD_MILESTONE`; reconfigure with `-DFILEEM_BDD_MILESTONE=<n>`
   after raising the default.
+- M2: Java's `Session` writes UTF-8 through `store(Writer)` (raw non-ASCII, `#fileEm session` +
+  date header), not Latin-1 with `\u` escapes: Java reads with a strict UTF-8 decoder and would
+  drop the whole file. Bytes that aren't UTF-8 (raw Linux names) are written as U+FFFD.
+  `cpp/tests/data/java_session.properties` was written by the real Java `Session`; the C++ save of
+  it is byte-identical. Like `Properties.load`, entries before a malformed line are kept.
+- M2: no `put(key, bool/int)` overloads (a string literal picks `bool`): `put_int`/`put_bool`/….
+- M2: a job's `stop_source` exists before its thread starts, and the callback re-checks it on the
+  UI thread, so a cancelled job never calls back. Destroy `Jobs` before its dispatcher.
+- M2: BDD step state that owns threads is held by `shared_ptr` (`World::state<T>`), and the world
+  clears it before deleting `<tmp>` (else a queued save recreates the folder). Tests of
+  `os::config_dir` save/restore `FILEEM_CONFIG_DIR`, `XDG_CONFIG_HOME` and `HOME`.
+- M2: `Then the session has …` reads the scenario's own `Session`; M8 must route it to the app's.
+- M2: TSan (no preset yet) is clean on the jobs/session tests; on this kernel it needs `setarch -R`.
 
 ### Scenario wording to review (not changed: the features are frozen during the port)
 
@@ -518,6 +531,12 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   2 s; the step feeds that sample, the scenario text doesn't say so.
 - `core/file_entries.feature:51` "attributes look like "-rw-r--r--  owner group"": Java prints the
   owner only, and the permissions depend on the umask; the step checks the shape.
+- `core/bookmarks_and_history.feature` "Broken entries": the text names an entry without a path,
+  one with an empty path and a valid one; `BookmarksTest` also has a duplicate and a `"\0invalid"`
+  path. The step builds all of them.
+- `core/session.feature` "The config folder per platform": the Windows `Then` is a no-op on Linux
+  (and vice versa); "A failed save is retried … without an error dialog" can only check that
+  `save()` returned and wrote nothing.
 
 ## Risks
 

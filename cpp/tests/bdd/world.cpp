@@ -49,6 +49,7 @@ World::World() {
 
 World::~World() {
     driver_.reset();
+    state_.clear();  // step state may still write (a queued save) or hold threads: before the folder goes
     std::error_code ec;
     std::filesystem::remove_all(tmp_, ec);
 }
