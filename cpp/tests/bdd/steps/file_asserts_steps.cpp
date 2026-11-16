@@ -9,9 +9,9 @@
 namespace {
 
 namespace fs = std::filesystem;
+using fileem::bdd::expect;
 using fileem::bdd::StepArgs;
 using fileem::bdd::World;
-using fileem::bdd::expect;
 
 bool exists_nofollow(const fs::path& p) {
     std::error_code ec;
@@ -31,7 +31,8 @@ const fileem::bdd::Step file_contains("the file {string} contains {string}", [](
     const fs::path p = w.path(a.str(0));
     expect(fs::is_regular_file(p), "the file \"" + a.str(0) + "\" does not exist");
     const std::string content = fileem::bdd::read_all(p);
-    expect(content == a.str(1), "the file \"" + a.str(0) + "\" contains \"" + content.substr(0, 80) + "\", not \"" + a.str(1) + "\"");
+    expect(content == a.str(1),
+           "the file \"" + a.str(0) + "\" contains \"" + content.substr(0, 80) + "\", not \"" + a.str(1) + "\"");
 });
 
 const fileem::bdd::Step item_exists("{string} exists", [](World& w, const StepArgs& a) {

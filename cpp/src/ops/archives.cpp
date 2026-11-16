@@ -92,19 +92,13 @@ private:
 
 // CP437 (the legacy ZIP name encoding) from 0x80 up.
 constexpr std::array<char32_t, 128> kCp437 = {
-    U'Ç', U'ü', U'é', U'â', U'ä', U'à', U'å', U'ç', U'ê', U'ë',
-    U'è', U'ï', U'î', U'ì', U'Ä', U'Å', U'É', U'æ', U'Æ', U'ô',
-    U'ö', U'ò', U'û', U'ù', U'ÿ', U'Ö', U'Ü', U'¢', U'£', U'¥',
-    U'₧', U'ƒ', U'á', U'í', U'ó', U'ú', U'ñ', U'Ñ', U'ª', U'º',
-    U'¿', U'⌐', U'¬', U'½', U'¼', U'¡', U'«', U'»', U'░', U'▒',
-    U'▓', U'│', U'┤', U'╡', U'╢', U'╖', U'╕', U'╣', U'║', U'╗',
-    U'╝', U'╜', U'╛', U'┐', U'└', U'┴', U'┬', U'├', U'─', U'┼',
-    U'╞', U'╟', U'╚', U'╔', U'╩', U'╦', U'╠', U'═', U'╬', U'╧',
-    U'╨', U'╤', U'╥', U'╙', U'╘', U'╒', U'╓', U'╫', U'╪', U'┘',
-    U'┌', U'█', U'▄', U'▌', U'▐', U'▀', U'α', U'ß', U'Γ', U'π',
-    U'Σ', U'σ', U'µ', U'τ', U'Φ', U'Θ', U'Ω', U'δ', U'∞', U'φ',
-    U'ε', U'∩', U'≡', U'±', U'≥', U'≤', U'⌠', U'⌡', U'÷', U'≈',
-    U'°', U'∙', U'·', U'√', U'ⁿ', U'²', U'■', U' '};
+    U'Ç', U'ü', U'é', U'â', U'ä', U'à', U'å', U'ç', U'ê', U'ë', U'è', U'ï', U'î', U'ì', U'Ä', U'Å', U'É', U'æ', U'Æ',
+    U'ô', U'ö', U'ò', U'û', U'ù', U'ÿ', U'Ö', U'Ü', U'¢', U'£', U'¥', U'₧', U'ƒ', U'á', U'í', U'ó', U'ú', U'ñ', U'Ñ',
+    U'ª', U'º', U'¿', U'⌐', U'¬', U'½', U'¼', U'¡', U'«', U'»', U'░', U'▒', U'▓', U'│', U'┤', U'╡', U'╢', U'╖', U'╕',
+    U'╣', U'║', U'╗', U'╝', U'╜', U'╛', U'┐', U'└', U'┴', U'┬', U'├', U'─', U'┼', U'╞', U'╟', U'╚', U'╔', U'╩', U'╦',
+    U'╠', U'═', U'╬', U'╧', U'╨', U'╤', U'╥', U'╙', U'╘', U'╒', U'╓', U'╫', U'╪', U'┘', U'┌', U'█', U'▄', U'▌', U'▐',
+    U'▀', U'α', U'ß', U'Γ', U'π', U'Σ', U'σ', U'µ', U'τ', U'Φ', U'Θ', U'Ω', U'δ', U'∞', U'φ', U'ε', U'∩', U'≡', U'±',
+    U'≥', U'≤', U'⌠', U'⌡', U'÷', U'≈', U'°', U'∙', U'·', U'√', U'ⁿ', U'²', U'■', U' '};
 
 bool is_valid_utf8(std::string_view s) {
     std::size_t pos = 0;
@@ -181,7 +175,8 @@ void Impl::compress(const std::vector<fs::path>& work_list) {
     if (work_list.empty()) {
         return;
     }
-    const fs::path out = fs_util::unique_name(target_dir / fs_util::from_utf8(FileOperation::archive_name(work_list)), false);
+    const fs::path out =
+        fs_util::unique_name(target_dir / fs_util::from_utf8(FileOperation::archive_name(work_list)), false);
     const fs::path tmp = temp_sibling(out);
     bool placed = false;
     try {
@@ -413,7 +408,8 @@ void Impl::extract(const fs::path& zip) {
                     throw IoError(last_error());
                 }
                 for (;;) {
-                    const int32_t n = mz_zip_reader_entry_read(reader.get(), buffer.data(), static_cast<int32_t>(buffer.size()));
+                    const int32_t n =
+                        mz_zip_reader_entry_read(reader.get(), buffer.data(), static_cast<int32_t>(buffer.size()));
                     if (n < 0) {
                         mz_zip_reader_entry_close(reader.get());
                         throw IoError("The entry \"" + name + "\" is damaged" + code_text(n));

@@ -88,8 +88,8 @@ TEST_CASE("ImageIoReaderTest.bigImagesDecodeAStoredSmallerResolutionThenShrinkTo
 }
 
 TEST_CASE("ImageIoReaderTest.shrinkingAveragesThePixelsUnderEachTargetPixel", "[img][image]") {
-    const std::vector<std::uint8_t> src = {0, 0, 0, 255,       0, 0, 255, 255,   255, 255, 255, 255, 255, 255, 255, 255,
-                                           0, 0, 0, 255,       0, 0, 255, 255,   255, 255, 255, 0,   255, 255, 255, 0};
+    const std::vector<std::uint8_t> src = {0, 0, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+                                           0, 0, 0, 255, 0, 0, 255, 255, 255, 255, 255, 0,   255, 255, 255, 0};
     const auto out = img::shrink(src.data(), 4, 2, 2, 1);
     CHECK(out[0] == 0);
     CHECK(out[1] == 0);
@@ -115,7 +115,8 @@ TEST_CASE("ImageIoReaderTest.netpbmImagesInTheirBinaryTextGreyAndBitmapForms", "
     for (const char* ext : {"ppm", "PGM", "pbm", "pnm"}) {
         INFO(ext);
         std::string lower = ext;
-        for (auto& c : lower) c = static_cast<char>(std::tolower(c));
+        for (auto& c : lower)
+            c = static_cast<char>(std::tolower(c));
         CHECK(pbm::is_netpbm(lower));
         CHECK(img::format_of(ext) == img::Format::Netpbm);
         CHECK(preview::kind_of(lower, false) == preview::Kind::ImageIo);
@@ -124,16 +125,23 @@ TEST_CASE("ImageIoReaderTest.netpbmImagesInTheirBinaryTextGreyAndBitmapForms", "
     CHECK(!pbm::is_netpbm("jp2"));
     const auto d = dir.path();
     // binary PPM (P6): 2x1, red then blue
-    assert_two_pixels(pbm::read(write_bytes(d, "a.ppm", netpbm("P6\n2 1\n255\n", {255, 0, 0, 0, 0, 255})), 100), RED, BLUE);
+    assert_two_pixels(pbm::read(write_bytes(d, "a.ppm", netpbm("P6\n2 1\n255\n", {255, 0, 0, 0, 0, 255})), 100), RED,
+                      BLUE);
     // text PPM (P3) with a comment
-    assert_two_pixels(pbm::read(write_bytes(d, "t.ppm", netpbm("P3\n# made by hand\n2 1\n255\n255 0 0  0 0 255\n")), 100), RED, BLUE);
+    assert_two_pixels(
+        pbm::read(write_bytes(d, "t.ppm", netpbm("P3\n# made by hand\n2 1\n255\n255 0 0  0 0 255\n")), 100), RED, BLUE);
     // grey PGM (P5), 8 and 16 bits: values kept, not brightened
     assert_two_pixels(pbm::read(write_bytes(d, "g.pgm", netpbm("P5\n2 1\n255\n", {200, 0})), 100), GREY, BLACK);
-    assert_two_pixels(pbm::read(write_bytes(d, "g16.pgm", netpbm("P5\n2 1\n65535\n", {0xc8, 0xc8, 0, 0})), 100), GREY, BLACK);
+    assert_two_pixels(pbm::read(write_bytes(d, "g16.pgm", netpbm("P5\n2 1\n65535\n", {0xc8, 0xc8, 0, 0})), 100), GREY,
+                      BLACK);
     // bitmap PBM (P4): 1 is black
     assert_two_pixels(pbm::read(write_bytes(d, "b.pbm", netpbm("P4\n2 1\n", {0x40})), 100), WHITE, BLACK);
     // 16-bit colour (P6)
-    assert_two_pixels(pbm::read(write_bytes(d, "c16.ppm", netpbm("P6\n2 1\n65535\n", {0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff})), 100), RED, BLUE);
+    assert_two_pixels(
+        pbm::read(
+            write_bytes(d, "c16.ppm", netpbm("P6\n2 1\n65535\n", {0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff})),
+            100),
+        RED, BLUE);
 }
 
 TEST_CASE("ImageIoReaderTest.netpbmTextBitmapsAndGreyAndDamagedFiles", "[img][netpbm]") {
@@ -143,12 +151,14 @@ TEST_CASE("ImageIoReaderTest.netpbmTextBitmapsAndGreyAndDamagedFiles", "[img][ne
     assert_two_pixels(pbm::read(write_bytes(d, "t.pbm", text("P1 2 1\n10")), 100), BLACK, WHITE);
     assert_two_pixels(pbm::read(write_bytes(d, "t.pgm", text("P2 2 1 15\n15 0")), 100), WHITE, BLACK);
     // comments inside a P1 file
-    assert_two_pixels(pbm::read(write_bytes(d, "c.pbm", text("P1\n# a comment\n2 1\n# another\n1 0\n")), 100), BLACK, WHITE);
+    assert_two_pixels(pbm::read(write_bytes(d, "c.pbm", text("P1\n# a comment\n2 1\n# another\n1 0\n")), 100), BLACK,
+                      WHITE);
 
     CHECK(!pbm::read(write_bytes(d, "cut.ppm", netpbm("P6\n4 4\n255\n", Bytes(10, 0))), 100));  // cut off
-    CHECK(!pbm::read(write_bytes(d, "bad.ppm", text("P9\n1 1\n255\n")), 100));                     // no such type
-    CHECK(!pbm::read(write_bytes(d, "zero.pgm", text("P5\n1 1\n0\n ")), 100));                      // maxval 0
-    CHECK(!pbm::read(write_bytes(d, "huge.ppm", text("P6\n2000000000 2000000000\n255\n")), 100));  // can't allocate gigabytes
+    CHECK(!pbm::read(write_bytes(d, "bad.ppm", text("P9\n1 1\n255\n")), 100));                  // no such type
+    CHECK(!pbm::read(write_bytes(d, "zero.pgm", text("P5\n1 1\n0\n ")), 100));                  // maxval 0
+    CHECK(!pbm::read(write_bytes(d, "huge.ppm", text("P6\n2000000000 2000000000\n255\n")),
+                     100));  // can't allocate gigabytes
     CHECK(!pbm::read(write_bytes(d, "text.pnm", text("hello")), 100));
     CHECK(!pbm::read(write_bytes(d, "empty.pbm", {}), 100));
 }
@@ -176,9 +186,11 @@ TEST_CASE("ImageIoReaderTest.damagedOrOtherFilesGiveNullNotAnError", "[img][jpeg
     CHECK(!jp2::read(write_bytes(dir.path(), "text.jp2", text("not an image")), 100));
     CHECK(!jp2::read(write_bytes(dir.path(), "empty.j2k", {}), 100));
     const Bytes whole = read_bytes(jpeg2000_fixture(dir.path(), "big.jp2"));
-    CHECK(!jp2::read(write_bytes(dir.path(), "cut.jp2", Bytes(whole.begin(), whole.begin() + 60)), 100));  // header only
+    CHECK(
+        !jp2::read(write_bytes(dir.path(), "cut.jp2", Bytes(whole.begin(), whole.begin() + 60)), 100));  // header only
     // a cut-off codestream: a picture or nothing, never a crash
-    const auto half = write_bytes(dir.path(), "half.jp2", Bytes(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(whole.size() / 2)));
+    const auto half = write_bytes(dir.path(), "half.jp2",
+                                  Bytes(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(whole.size() / 2)));
     CHECK_NOTHROW(jp2::read(half, 100));
 }
 

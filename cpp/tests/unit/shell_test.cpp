@@ -1,6 +1,7 @@
 // Port of ShellTest, plus the launch recording and the argument-list rules.
-#include <catch2/catch_test_macros.hpp>
+#include "platform/shell.h"
 
+#include <catch2/catch_test_macros.hpp>
 #include <mutex>
 #include <set>
 
@@ -8,7 +9,6 @@
 #include "core/jobs.h"
 #include "core/os.h"
 #include "platform/process.h"
-#include "platform/shell.h"
 #include "temp_dir.h"
 
 using namespace fileem;
@@ -44,9 +44,18 @@ public:
         return {};
     }
     // copies, taken under the lock (the jobs write while the test reads)
-    std::vector<std::vector<std::string>> started() { const std::lock_guard l(mutex_); return started_; }
-    std::vector<std::vector<std::string>> ran() { const std::lock_guard l(mutex_); return ran_; }
-    std::vector<fs::path> opened() { const std::lock_guard l(mutex_); return opened_; }
+    std::vector<std::vector<std::string>> started() {
+        const std::lock_guard l(mutex_);
+        return started_;
+    }
+    std::vector<std::vector<std::string>> ran() {
+        const std::lock_guard l(mutex_);
+        return ran_;
+    }
+    std::vector<fs::path> opened() {
+        const std::lock_guard l(mutex_);
+        return opened_;
+    }
 
 private:
     std::mutex mutex_;
@@ -57,8 +66,14 @@ private:
 };
 
 struct NoLaunch {
-    explicit NoLaunch(std::optional<bool> v) { Shell::set_no_launch(v); Shell::clear_launched(); }
-    ~NoLaunch() { Shell::set_no_launch(std::nullopt); Shell::clear_launched(); }
+    explicit NoLaunch(std::optional<bool> v) {
+        Shell::set_no_launch(v);
+        Shell::clear_launched();
+    }
+    ~NoLaunch() {
+        Shell::set_no_launch(std::nullopt);
+        Shell::clear_launched();
+    }
 };
 
 }  // namespace
@@ -134,7 +149,8 @@ TEST_CASE("openAndRevealGoThroughArgumentLists", "[platform][shell]") {
     const fs::path odd = "/tmp/a b&c;'q\".txt";
     shell.open(odd, nullptr);
     shell.reveal(odd, nullptr);
-    REQUIRE(ui.run_until([&] { return !launcher.opened().empty() && !launcher.started().empty(); }, std::chrono::seconds(10)));
+    REQUIRE(ui.run_until([&] { return !launcher.opened().empty() && !launcher.started().empty(); },
+                         std::chrono::seconds(10)));
     CHECK(launcher.opened() == std::vector<fs::path>{odd});  // one argument, whatever the name holds
     const auto ran = launcher.ran();
     REQUIRE(ran.size() == 1);

@@ -28,8 +28,8 @@ public:
         if (data == nullptr) {
             return out;
         }
-        for (const char* name : {clipboard::kGnomeFiles, clipboard::kUriList, clipboard::kKdeCut,
-                                 clipboard::kText, clipboard::kDropEffect}) {
+        for (const char* name : {clipboard::kGnomeFiles, clipboard::kUriList, clipboard::kKdeCut, clipboard::kText,
+                                 clipboard::kDropEffect}) {
             const QString mime = QString::fromLatin1(name);
             if (data->hasFormat(mime)) {
                 const QByteArray bytes = data->data(mime);

@@ -15,6 +15,7 @@
 #include <sys/statvfs.h>
 #include <sys/types.h>
 #include <unistd.h>
+
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -42,7 +43,8 @@ Stamp stamp_from_file_time(const FILETIME& ft) {
 FILETIME file_time_from_stamp(const Stamp& s) {
     constexpr std::uint64_t kEpochDiff = 116444736000000000ULL;
     ULARGE_INTEGER u;
-    u.QuadPart = static_cast<std::uint64_t>(s.sec) * 10000000ULL + static_cast<std::uint64_t>(s.nsec) / 100 + kEpochDiff;
+    u.QuadPart =
+        static_cast<std::uint64_t>(s.sec) * 10000000ULL + static_cast<std::uint64_t>(s.nsec) / 100 + kEpochDiff;
     FILETIME ft;
     ft.dwLowDateTime = u.LowPart;
     ft.dwHighDateTime = u.HighPart;
@@ -342,13 +344,14 @@ void copy_symlink(const fs::path& src, const fs::path& dst) {
 
 void copy_file_exclusive(const fs::path& src, const fs::path& dst, const Attr& a, std::uint64_t chunk,
                          const Checkpoint& checkpoint, const Progress& progress) {
-    Handle in(CreateFileW(src.c_str(), GENERIC_READ, kShareAll, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    Handle in(
+        CreateFileW(src.c_str(), GENERIC_READ, kShareAll, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
     if (!in.valid()) {
         throw_last_error();
     }
     const DWORD attributes = GetFileAttributesW(src.c_str());
-    Handle out(CreateFileW(dst.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW,
-                           FILE_ATTRIBUTE_NORMAL, nullptr));
+    Handle out(
+        CreateFileW(dst.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
     if (!out.valid()) {
         throw_last_error();
     }

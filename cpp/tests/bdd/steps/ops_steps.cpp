@@ -124,21 +124,25 @@ const Step move_answering("I move {string} into {string} answering {string}", []
     run_now(w, ops::Kind::Move, world_paths(w, a.str(0)), w.path(a.str(1)), answering(ops_state(w), a.str(2), false));
 });
 
-const Step move_answering_all("I move {string} into {string} answering {string} to every conflict", [](World& w, const StepArgs& a) {
-    run_now(w, ops::Kind::Move, world_paths(w, a.str(0)), w.path(a.str(1)), answering(ops_state(w), a.str(2), true));
-});
+const Step move_answering_all("I move {string} into {string} answering {string} to every conflict",
+                              [](World& w, const StepArgs& a) {
+                                  run_now(w, ops::Kind::Move, world_paths(w, a.str(0)), w.path(a.str(1)),
+                                          answering(ops_state(w), a.str(2), true));
+                              });
 
-const Step copy_cancel_halfway("I copy {string} into {string} answering {string} and cancel halfway", [](World& w, const StepArgs& a) {
-    OpsState& s = ops_state(w);
-    prepare(w, ops::Kind::Copy, world_paths(w, a.str(0)), w.path(a.str(1)), answering(s, a.str(2), false));
-    ops::Handle h = s.handle;
-    s.hook = [h](const ops::Progress& p) mutable {
-        if (p.bytes_done > 0) {
-            h.cancel();  // after the first chunk
-        }
-    };
-    s.op->run();
-});
+const Step copy_cancel_halfway("I copy {string} into {string} answering {string} and cancel halfway",
+                               [](World& w, const StepArgs& a) {
+                                   OpsState& s = ops_state(w);
+                                   prepare(w, ops::Kind::Copy, world_paths(w, a.str(0)), w.path(a.str(1)),
+                                           answering(s, a.str(2), false));
+                                   ops::Handle h = s.handle;
+                                   s.hook = [h](const ops::Progress& p) mutable {
+                                       if (p.bytes_done > 0) {
+                                           h.cancel();  // after the first chunk
+                                       }
+                                   };
+                                   s.op->run();
+                               });
 
 const Step delete_permanently("I delete {string} permanently", [](World& w, const StepArgs& a) {
     run_now(w, ops::Kind::Delete, world_paths(w, a.str(0)), {});
@@ -159,12 +163,14 @@ const Step full_progress_no_errors("the operation reports full progress and no e
     expect(h.state() == ops::State::Succeeded, "the operation did not succeed: " + join_errors(h));
     expect(h.errors().empty(), "errors: " + join_errors(h));
     const auto p = h.progress();
-    expect(p.done_units == p.total_units, "progress stopped at " + std::to_string(p.done_units) + " of " + std::to_string(p.total_units));
+    expect(p.done_units == p.total_units,
+           "progress stopped at " + std::to_string(p.done_units) + " of " + std::to_string(p.total_units));
 });
 
 const Step full_progress("the operation reports full progress", [](World& w, const StepArgs&) {
     const auto p = ops_state(w).handle.progress();
-    expect(p.done_units == p.total_units, "progress stopped at " + std::to_string(p.done_units) + " of " + std::to_string(p.total_units));
+    expect(p.done_units == p.total_units,
+           "progress stopped at " + std::to_string(p.done_units) + " of " + std::to_string(p.total_units));
 });
 
 const Step reports_error("the operation reports an error", [](World& w, const StepArgs&) {
@@ -182,19 +188,23 @@ const Step errors_mention("the errors mention {string}", [](World& w, const Step
     expect(mentions(h, a.str(0)), "no error mentions \"" + a.str(0) + "\": " + join_errors(h));
 });
 
-const Step progress_reported("the operation reported progress at least {int} times before finishing", [](World& w, const StepArgs& a) {
-    OpsState& s = ops_state(w);
-    const std::lock_guard lock(s.mutex);
-    const long before_the_end = static_cast<long>(s.fractions.size()) - 1;
-    expect(before_the_end >= a.integer(0), "progress was reported " + std::to_string(before_the_end) + " times before the end");
-});
+const Step progress_reported("the operation reported progress at least {int} times before finishing",
+                             [](World& w, const StepArgs& a) {
+                                 OpsState& s = ops_state(w);
+                                 const std::lock_guard lock(s.mutex);
+                                 const long before_the_end = static_cast<long>(s.fractions.size()) - 1;
+                                 expect(before_the_end >= a.integer(0), "progress was reported " +
+                                                                            std::to_string(before_the_end) +
+                                                                            " times before the end");
+                             });
 
 const Step operation_cancelled("the operation is cancelled", [](World& w, const StepArgs&) {
     const ops::Handle h = ops_state(w).handle;
     expect(h.state() == ops::State::Cancelled, "the operation is not cancelled");
 });
 
-const Step fails_into_itself("the operation fails with an error about copying into itself", [](World& w, const StepArgs&) {
+const Step fails_into_itself("the operation fails with an error about copying into itself", [](World& w,
+                                                                                               const StepArgs&) {
     const ops::Handle h = ops_state(w).handle;
     expect(mentions(h, "into itself"), "no error about copying into itself: " + join_errors(h));
 });
@@ -221,20 +231,22 @@ const Step no_temp_files(kTempLeft, [](World& w, const StepArgs&) {
     expect(left.empty(), "temp files left: " + describe(left));
 });
 
-const Step same_tree("{string} has the same files, bytes and modification times as {string}", [](World& w, const StepArgs& a) {
-    expect_same_tree(w.path(a.str(0)), w.path(a.str(1)), 0);
-});
+const Step same_tree("{string} has the same files, bytes and modification times as {string}",
+                     [](World& w, const StepArgs& a) { expect_same_tree(w.path(a.str(0)), w.path(a.str(1)), 0); });
 
 const Step equals_file("{string} equals {string}", [](World& w, const StepArgs& a) {
-    expect(read_all(w.path(a.str(0))) == read_all(w.path(a.str(1))), "\"" + a.str(0) + "\" differs from \"" + a.str(1) + "\"");
+    expect(read_all(w.path(a.str(0))) == read_all(w.path(a.str(1))),
+           "\"" + a.str(0) + "\" differs from \"" + a.str(1) + "\"");
 });
 
 const Step holds_only("{string} holds only {string}", [](World& w, const StepArgs& a) {
-    expect(names_in(w.path(a.str(0))) == sorted_list(a.str(1)), "\"" + a.str(0) + "\" holds " + names_in(w.path(a.str(0))));
+    expect(names_in(w.path(a.str(0))) == sorted_list(a.str(1)),
+           "\"" + a.str(0) + "\" holds " + names_in(w.path(a.str(0))));
 });
 
 const Step holds_names("{string} holds {string}", [](World& w, const StepArgs& a) {
-    expect(names_in(w.path(a.str(0))) == sorted_list(a.str(1)), "\"" + a.str(0) + "\" holds " + names_in(w.path(a.str(0))));
+    expect(names_in(w.path(a.str(0))) == sorted_list(a.str(1)),
+           "\"" + a.str(0) + "\" holds " + names_in(w.path(a.str(0))));
 });
 
 const Step no_folder_created("no folder was created inside {string}", [](World& w, const StepArgs& a) {
@@ -254,17 +266,18 @@ const Step is_link_not_folder("{string} is a link, not a copied folder", [](Worl
     expect(fs::is_symlink(w.path(a.str(0))), "\"" + a.str(0) + "\" is not a link");
 });
 
-const Step same_identity("{string} has the same file identity as the original {string}", [](World& w, const StepArgs& a) {
-    require_posix("inode numbers");
+const Step same_identity("{string} has the same file identity as the original {string}",
+                         [](World& w, const StepArgs& a) {
+                             require_posix("inode numbers");
 #ifndef _WIN32
-    OpsState& s = ops_state(w);
-    const auto it = s.identities.find(w.path(a.str(1)));
-    expect(it != s.identities.end(), "no identity was recorded for \"" + a.str(1) + "\"");
-    struct stat st {};
-    expect(::stat(w.path(a.str(0)).c_str(), &st) == 0, "\"" + a.str(0) + "\" does not exist");
-    expect(st.st_ino == it->second, "\"" + a.str(0) + "\" is a copy, not the moved file");
+                             OpsState& s = ops_state(w);
+                             const auto it = s.identities.find(w.path(a.str(1)));
+                             expect(it != s.identities.end(), "no identity was recorded for \"" + a.str(1) + "\"");
+                             struct stat st {};
+                             expect(::stat(w.path(a.str(0)).c_str(), &st) == 0, "\"" + a.str(0) + "\" does not exist");
+                             expect(st.st_ino == it->second, "\"" + a.str(0) + "\" is a copy, not the moved file");
 #endif
-});
+                         });
 
 const Step was_asked_once("I was asked once", [](World& w, const StepArgs&) {
     OpsState& s = ops_state(w);
@@ -346,14 +359,15 @@ const Step file_with_permissions("a file {string} with permissions {string}", []
     s.permission_files.push_back(p);
 });
 
-const Step big_file_with_permissions("a file {string} of {int} bytes with permissions {string}", [](World& w, const StepArgs& a) {
-    require_posix("permissions");
-    OpsState& s = ops_state(w);
-    const fs::path p = w.path(a.str(0));
-    write_all(p, std::string(static_cast<std::size_t>(a.integer(1)), 'x'));
-    fs::permissions(p, perms_from(a.str(2)));
-    s.permission_files.push_back(p);
-});
+const Step big_file_with_permissions("a file {string} of {int} bytes with permissions {string}",
+                                     [](World& w, const StepArgs& a) {
+                                         require_posix("permissions");
+                                         OpsState& s = ops_state(w);
+                                         const fs::path p = w.path(a.str(0));
+                                         write_all(p, std::string(static_cast<std::size_t>(a.integer(1)), 'x'));
+                                         fs::permissions(p, perms_from(a.str(2)));
+                                         s.permission_files.push_back(p);
+                                     });
 
 const Step both_have_permissions("both copies have permissions {string}", [](World& w, const StepArgs& a) {
     OpsState& s = ops_state(w);
@@ -415,7 +429,8 @@ const Step copy_into_target("I copy {string} into the target", [](World& w, cons
 /// The scenario names the real file system root; the engine is run on a harmless folder that the
 /// root check is told to treat as one, so nothing real is ever at risk.
 void root_refused(World& w, ops::Kind kind, const std::string& what) {
-    expect(ops::FileOperation::is_root(fs::path(os::is_windows() ? "C:\\" : "/")), "the real root is not recognised as one");
+    expect(ops::FileOperation::is_root(fs::path(os::is_windows() ? "C:\\" : "/")),
+           "the real root is not recognised as one");
     const fs::path fake = w.path("fakeroot");
     write_all(fake / "inner/keep.txt", "keep");
     OpsState& s = ops_state(w);
@@ -433,15 +448,12 @@ void root_refused(World& w, ops::Kind kind, const std::string& what) {
     expect(!s.trash || s.trash->calls() == 0, what + " reached the Trash");
 }
 
-const Step root_move("moving the file system root is refused", [](World& w, const StepArgs&) {
-    root_refused(w, ops::Kind::Move, "moving the root");
-});
-const Step root_delete("deleting the file system root is refused", [](World& w, const StepArgs&) {
-    root_refused(w, ops::Kind::Delete, "deleting the root");
-});
-const Step root_trash("trashing the file system root is refused", [](World& w, const StepArgs&) {
-    root_refused(w, ops::Kind::Trash, "trashing the root");
-});
+const Step root_move("moving the file system root is refused",
+                     [](World& w, const StepArgs&) { root_refused(w, ops::Kind::Move, "moving the root"); });
+const Step root_delete("deleting the file system root is refused",
+                       [](World& w, const StepArgs&) { root_refused(w, ops::Kind::Delete, "deleting the root"); });
+const Step root_trash("trashing the file system root is refused",
+                      [](World& w, const StepArgs&) { root_refused(w, ops::Kind::Trash, "trashing the root"); });
 
 const Step real_trash_untouched("the real Trash was not touched", [](World& w, const StepArgs&) {
     const OpsState& s = ops_state(w);
@@ -450,9 +462,8 @@ const Step real_trash_untouched("the real Trash was not touched", [](World& w, c
 
 // ---- moves between drives ----
 
-const Step forced_copy("moves are forced to copy as between drives", [](World& w, const StepArgs&) {
-    ops_state(w).force_copy_moves = true;
-});
+const Step forced_copy("moves are forced to copy as between drives",
+                       [](World& w, const StepArgs&) { ops_state(w).force_copy_moves = true; });
 
 const Step small_files("{int} small files in {string}", [](World& w, const StepArgs& a) {
     OpsState& s = ops_state(w);
@@ -466,9 +477,8 @@ const Step small_files("{int} small files in {string}", [](World& w, const StepA
     s.small_files = static_cast<std::size_t>(total);
 });
 
-const Step standin_flush("a stand-in flush that records which sources still existed when it ran", [](World& w, const StepArgs&) {
-    ops_state(w).flush_standin = true;
-});
+const Step standin_flush("a stand-in flush that records which sources still existed when it ran",
+                         [](World& w, const StepArgs&) { ops_state(w).flush_standin = true; });
 
 const Step standin_flush_fails("a stand-in flush that fails", [](World& w, const StepArgs&) {
     OpsState& s = ops_state(w);
@@ -476,34 +486,36 @@ const Step standin_flush_fails("a stand-in flush that fails", [](World& w, const
     s.flush_fails = true;
 });
 
-const Step batching_unavailable("batching is unavailable", [](World& w, const StepArgs&) {
-    ops_state(w).no_batching = true;
-});
+const Step batching_unavailable("batching is unavailable",
+                                [](World& w, const StepArgs&) { ops_state(w).no_batching = true; });
 
 const Step flush_ran("the flush ran {int} times", [](World& w, const StepArgs& a) {
     const OpsState& s = ops_state(w);
     expect(s.flush_calls == a.integer(0), "the flush ran " + std::to_string(s.flush_calls) + " times");
 });
 
-const Step flush_before_deletes("at each flush every source of that batch still existed", [](World& w, const StepArgs&) {
+const Step flush_before_deletes("at each flush every source of that batch still existed", [](World& w,
+                                                                                             const StepArgs&) {
     const OpsState& s = ops_state(w);
     std::vector<std::size_t> expected;
     for (std::size_t left = s.small_files; left > 0; left = left > 1000 ? left - 1000 : 0) {
         expected.push_back(left);
     }
-    expect(s.files_left_at_flush == expected, "files left at each flush: " + [&] {
-        std::string out;
-        for (const auto n : s.files_left_at_flush) {
-            out += std::to_string(n) + " ";
-        }
-        return out;
-    }());
+    expect(
+        s.files_left_at_flush == expected, "files left at each flush: " + [&] {
+            std::string out;
+            for (const auto n : s.files_left_at_flush) {
+                out += std::to_string(n) + " ";
+            }
+            return out;
+        }());
     for (const auto& dir : s.flushed_dirs) {
         expect(dir == w.path("dst"), "the flush was asked about " + dir.string());
     }
 });
 
-const Step gone_and_holds("afterwards {string} does not exist and {string} holds {int} files", [](World& w, const StepArgs& a) {
+const Step gone_and_holds("afterwards {string} does not exist and {string} holds {int} files", [](World& w,
+                                                                                                  const StepArgs& a) {
     expect(!fs::exists(w.path(a.str(0))), "\"" + a.str(0) + "\" still exists");
     expect(regular_files_below(w.path(a.str(1))) == static_cast<std::size_t>(a.integer(2)),
            "\"" + a.str(1) + "\" holds " + std::to_string(regular_files_below(w.path(a.str(1)))) + " files");
@@ -530,36 +542,40 @@ const Step each_copy_flushed("each copy was flushed before its source was delete
     expect(s.handle.errors().empty(), "errors: " + join_errors(s.handle));
 });
 
-const Step move_cancel_after("I move {string} into {string} and cancel it after {int} files", [](World& w, const StepArgs& a) {
-    OpsState& s = ops_state(w);
-    s.flush_standin = true;
-    const fs::path source = w.path(a.str(0));
-    const fs::path target = w.path(a.str(1));
-    prepare(w, ops::Kind::Move, {source}, target, nullptr);
-    ops::Handle h = s.handle;
-    const std::size_t after = static_cast<std::size_t>(a.integer(2));
-    s.hook = [h, target, source, after](const ops::Progress&) mutable {
-        if (regular_files_below(target / source.filename()) >= after) {
-            h.cancel();
-        }
-    };
-    s.op->run();
-});
+const Step move_cancel_after("I move {string} into {string} and cancel it after {int} files",
+                             [](World& w, const StepArgs& a) {
+                                 OpsState& s = ops_state(w);
+                                 s.flush_standin = true;
+                                 const fs::path source = w.path(a.str(0));
+                                 const fs::path target = w.path(a.str(1));
+                                 prepare(w, ops::Kind::Move, {source}, target, nullptr);
+                                 ops::Handle h = s.handle;
+                                 const std::size_t after = static_cast<std::size_t>(a.integer(2));
+                                 s.hook = [h, target, source, after](const ops::Progress&) mutable {
+                                     if (regular_files_below(target / source.filename()) >= after) {
+                                         h.cancel();
+                                     }
+                                 };
+                                 s.op->run();
+                             });
 
-const Step flushed_only_finished("the finished copies were flushed and only their sources removed", [](World& w, const StepArgs&) {
-    OpsState& s = ops_state(w);
-    expect(s.handle.state() == ops::State::Cancelled, "the move was not cancelled");
-    const fs::path src = w.path("src");
-    const fs::path dst = w.path("dst/src");
-    const std::size_t in_src = regular_files_below(src);
-    const std::size_t in_dst = regular_files_below(dst);
-    expect(in_dst >= 20, "only " + std::to_string(in_dst) + " files were copied");
-    expect(in_src > 0 && in_src < s.small_files, std::to_string(in_src) + " files are left at the source");
-    expect(in_src + in_dst == s.small_files, "files were lost or exist twice: " + std::to_string(in_src) + " + " + std::to_string(in_dst));
-    expect(s.flush_calls >= 1, "the finished copies were not flushed");
-});
+const Step flushed_only_finished(
+    "the finished copies were flushed and only their sources removed", [](World& w, const StepArgs&) {
+        OpsState& s = ops_state(w);
+        expect(s.handle.state() == ops::State::Cancelled, "the move was not cancelled");
+        const fs::path src = w.path("src");
+        const fs::path dst = w.path("dst/src");
+        const std::size_t in_src = regular_files_below(src);
+        const std::size_t in_dst = regular_files_below(dst);
+        expect(in_dst >= 20, "only " + std::to_string(in_dst) + " files were copied");
+        expect(in_src > 0 && in_src < s.small_files, std::to_string(in_src) + " files are left at the source");
+        expect(in_src + in_dst == s.small_files,
+               "files were lost or exist twice: " + std::to_string(in_src) + " + " + std::to_string(in_dst));
+        expect(s.flush_calls >= 1, "the finished copies were not flushed");
+    });
 
-const Step every_file_somewhere("every file exists in {string} or in {string}, byte for byte", [](World& w, const StepArgs& a) {
+const Step every_file_somewhere("every file exists in {string} or in {string}, byte for byte", [](World& w,
+                                                                                                  const StepArgs& a) {
     const fs::path in_src = w.path(a.str(0));
     const fs::path in_dst = w.path(a.str(1));
     for (long i = 0; i < static_cast<long>(ops_state(w).small_files); ++i) {
@@ -567,7 +583,8 @@ const Step every_file_somewhere("every file exists in {string} or in {string}, b
         const fs::path rel = fs::path("sub" + std::to_string(folder)) / ("f" + std::to_string(i % 500) + ".txt");
         const fs::path where = fs::exists(in_src / rel) ? in_src / rel : in_dst / rel;
         expect(fs::exists(where), rel.string() + " was lost");
-        expect(read_all(where) == "content " + std::to_string(folder) + "/" + std::to_string(i % 500), rel.string() + " is damaged");
+        expect(read_all(where) == "content " + std::to_string(folder) + "/" + std::to_string(i % 500),
+               rel.string() + " is damaged");
     }
 });
 

@@ -157,23 +157,23 @@ const fileem::bdd::Step s_effect("{string} is MOVE", [](World& w, const StepArgs
 // Built by hand, not with our encoder: what another file manager writes.
 const fileem::bdd::Step s_other("another application put {string} on the clipboard as a copy in the platform's format",
                                 [](World& w, const StepArgs& a) {
-    auto& s = st(w);
-    s.paths = make_files(w, a.str(0));
-    const std::string path = fileem::fs_util::to_utf8(s.paths.at(0));
-    clipboard::Formats f;
-    if (current_os() == Os::Windows) {
-        std::string uri = "file:///";
-        for (const char c : path) {
-            uri += c == '\\' ? '/' : c;
-        }
-        f[clipboard::kUriList] = uri + "\r\n";
-        f[clipboard::kDropEffect] = std::string("\x05\x00\x00\x00", 4);
-    } else {
-        f[clipboard::kGnomeFiles] = "copy\nfile://" + path;
-        f[clipboard::kUriList] = "file://" + path + "\r\n";
-    }
-    s.memory.set(f);
-});
+                                    auto& s = st(w);
+                                    s.paths = make_files(w, a.str(0));
+                                    const std::string path = fileem::fs_util::to_utf8(s.paths.at(0));
+                                    clipboard::Formats f;
+                                    if (current_os() == Os::Windows) {
+                                        std::string uri = "file:///";
+                                        for (const char c : path) {
+                                            uri += c == '\\' ? '/' : c;
+                                        }
+                                        f[clipboard::kUriList] = uri + "\r\n";
+                                        f[clipboard::kDropEffect] = std::string("\x05\x00\x00\x00", 4);
+                                    } else {
+                                        f[clipboard::kGnomeFiles] = "copy\nfile://" + path;
+                                        f[clipboard::kUriList] = "file://" + path + "\r\n";
+                                    }
+                                    s.memory.set(f);
+                                });
 
 const fileem::bdd::Step s_reads("fileEm reads the clipboard as a copy of {string}", [](World& w, const StepArgs& a) {
     auto& s = st(w);
@@ -183,11 +183,15 @@ const fileem::bdd::Step s_reads("fileEm reads the clipboard as a copy of {string
     expect(files->paths.size() == 1 && files->paths[0] == w.path(a.str(0)), "other files than " + a.str(0));
 });
 
-const fileem::bdd::Step s_odd("a file named with spaces, \"#\", \"%\" and non-ASCII characters", [](World& w, const StepArgs&) {
-    auto& s = st(w);
-    s.paths = make_files(w, "my file #1 100% \xC3\xBCn\xC3\xAF" "c\xC3\xB6" "de.txt");
-    expect(fs::exists(s.paths.at(0)), "the file could not be made");
-});
+const fileem::bdd::Step s_odd("a file named with spaces, \"#\", \"%\" and non-ASCII characters",
+                              [](World& w, const StepArgs&) {
+                                  auto& s = st(w);
+                                  s.paths = make_files(w,
+                                                       "my file #1 100% \xC3\xBCn\xC3\xAF"
+                                                       "c\xC3\xB6"
+                                                       "de.txt");
+                                  expect(fs::exists(s.paths.at(0)), "the file could not be made");
+                              });
 
 const fileem::bdd::Step s_put_read("I put it on the clipboard and read it back", [](World& w, const StepArgs&) {
     auto& s = st(w);

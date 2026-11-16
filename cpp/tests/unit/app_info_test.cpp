@@ -1,13 +1,12 @@
 // Port of AppInfoTest (the About text is M15).
-#include <catch2/catch_test_macros.hpp>
+#include "core/app_info.h"
 
+#include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
 #include <regex>
 #include <sstream>
 #include <string>
-
-#include "core/app_info.h"
 
 namespace {
 

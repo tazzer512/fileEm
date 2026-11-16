@@ -1,9 +1,8 @@
 // The java.util.Properties reader and writer (the behaviour the Java Session relies on).
-#include <catch2/catch_test_macros.hpp>
-
-#include <string>
-
 #include "core/properties.h"
+
+#include <catch2/catch_test_macros.hpp>
+#include <string>
 
 using namespace fileem::properties;
 
@@ -36,7 +35,9 @@ TEST_CASE("comments and blank lines are skipped, a comment is not continued", "[
 
 TEST_CASE("line continuations drop the leading whitespace of the next line", "[properties]") {
     const auto e = read("k=one \\\n    two\\\n\tthree\nlast=a\\\\\nnext=b\n");
-    CHECK(e.at("k") == "one two" "three");
+    CHECK(e.at("k") ==
+          "one two"
+          "three");
     CHECK(e.at("last") == "a\\");  // an even number of backslashes does not continue
     CHECK(e.at("next") == "b");
 }
@@ -94,9 +95,10 @@ TEST_CASE("the last line needs no line end; a trailing backslash is dropped", "[
 TEST_CASE("store escapes like Properties.store and sorts the keys", "[properties]") {
     Entries e{{"b key", " lead=x:y#z!\\\t\n"}, {"a", "plain"}};
     const std::string text = store(e, "fileEm session", false, "Mon Nov 16 10:00:00 UTC 2026");
-    CHECK(text == "#fileEm session\n#Mon Nov 16 10:00:00 UTC 2026\n"
-                  "a=plain\n"
-                  "b\\ key=\\ lead\\=x\\:y\\#z\\!\\\\\\t\\n\n");
+    CHECK(text ==
+          "#fileEm session\n#Mon Nov 16 10:00:00 UTC 2026\n"
+          "a=plain\n"
+          "b\\ key=\\ lead\\=x\\:y\\#z\\!\\\\\\t\\n\n");
     CHECK(read(text) == e);
 }
 
@@ -114,10 +116,13 @@ TEST_CASE("store writes raw UTF-8 or pure ASCII with \\u escapes", "[properties]
 }
 
 TEST_CASE("bytes that are not UTF-8 are written as U+FFFD, keeping the file readable", "[properties]") {
-    Entries e{{"k", std::string("a\xFF" "b")}};
+    Entries e{{"k", std::string("a\xFF"
+                                "b")}};
     const std::string text = store(e, "", false, "D");
     CHECK(parse(text).ok());
-    CHECK(read(text).at("k") == "a\xEF\xBF\xBD" "b");
+    CHECK(read(text).at("k") ==
+          "a\xEF\xBF\xBD"
+          "b");
 }
 
 TEST_CASE("the date line looks like Date.toString()", "[properties]") {

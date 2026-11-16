@@ -48,10 +48,15 @@ private:
     std::span<const std::uint8_t> data_;
 };
 
-inline std::uint16_t be16(const std::uint8_t* b) { return static_cast<std::uint16_t>(b[0] << 8 | b[1]); }
-inline std::uint32_t be32(const std::uint8_t* b) {
-    return static_cast<std::uint32_t>(b[0]) << 24 | static_cast<std::uint32_t>(b[1]) << 16 | static_cast<std::uint32_t>(b[2]) << 8 | b[3];
+inline std::uint16_t be16(const std::uint8_t* b) {
+    return static_cast<std::uint16_t>(b[0] << 8 | b[1]);
 }
-inline std::uint64_t be64(const std::uint8_t* b) { return static_cast<std::uint64_t>(be32(b)) << 32 | be32(b + 4); }
+inline std::uint32_t be32(const std::uint8_t* b) {
+    return static_cast<std::uint32_t>(b[0]) << 24 | static_cast<std::uint32_t>(b[1]) << 16 |
+           static_cast<std::uint32_t>(b[2]) << 8 | b[3];
+}
+inline std::uint64_t be64(const std::uint8_t* b) {
+    return static_cast<std::uint64_t>(be32(b)) << 32 | be32(b + 4);
+}
 
 }  // namespace fileem::img

@@ -78,7 +78,7 @@ struct Psd {
     std::uint16_t depth = 8;
     std::uint32_t width = 1;
     std::uint32_t height = 1;
-    std::vector<Bytes> planes;  ///< channel planes, planes[c][y * row_bytes + x]
+    std::vector<Bytes> planes;      ///< channel planes, planes[c][y * row_bytes + x]
     std::uint16_t compression = 0;  ///< 0 raw, 1 RLE, 2 ZIP (written as junk)
     Bytes color_data;
     Bytes resources;

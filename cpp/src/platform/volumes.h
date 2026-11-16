@@ -28,7 +28,7 @@ struct Volume {
     std::filesystem::path root;
     std::string label;
     VolumeKind kind = VolumeKind::Local;
-    std::int64_t free = -1;   // -1: unknown
+    std::int64_t free = -1;  // -1: unknown
     std::int64_t total = -1;
     /// A drive the user plugs in and removes (USB stick, SD card, external disk).
     bool ejectable = false;
@@ -36,11 +36,19 @@ struct Volume {
     Volume() = default;
     /// `ejectable` follows the kind: only Removable drives are.
     Volume(std::filesystem::path root_, std::string label_, VolumeKind kind_, std::int64_t free_, std::int64_t total_)
-        : root(std::move(root_)), label(std::move(label_)), kind(kind_), free(free_), total(total_),
+        : root(std::move(root_)),
+          label(std::move(label_)),
+          kind(kind_),
+          free(free_),
+          total(total_),
           ejectable(kind_ == VolumeKind::Removable) {}
     Volume(std::filesystem::path root_, std::string label_, VolumeKind kind_, std::int64_t free_, std::int64_t total_,
            bool ejectable_)
-        : root(std::move(root_)), label(std::move(label_)), kind(kind_), free(free_), total(total_),
+        : root(std::move(root_)),
+          label(std::move(label_)),
+          kind(kind_),
+          free(free_),
+          total(total_),
           ejectable(ejectable_) {}
     bool operator==(const Volume&) const = default;
 };
@@ -136,9 +144,10 @@ std::vector<std::filesystem::path> same_drive(const std::filesystem::path& root)
 /// The commands that eject a drive on Linux, in order: udisks (unmount each of its `devices`, then
 /// power off the `disk`), else GIO's eject (which removes the whole drive), else a plain unmount of
 /// `root`. Empty when none of these tools is installed.
-std::vector<std::vector<std::string>> linux_eject_commands(
-    const std::filesystem::path& root, const std::vector<std::string>& devices, const std::string& disk,
-    const std::function<bool(const std::string&)>& installed);
+std::vector<std::vector<std::string>> linux_eject_commands(const std::filesystem::path& root,
+                                                           const std::vector<std::string>& devices,
+                                                           const std::string& disk,
+                                                           const std::function<bool(const std::string&)>& installed);
 
 /// Turns a tool's error output into a message for people (busy drives are the common case).
 std::string eject_error(const std::string& output);

@@ -40,9 +40,7 @@ const Step paused_before("a copy of {int} files that is paused before it starts"
     ops_state(w).handle.pause();
 });
 
-const Step it_runs("it runs", [](World& w, const StepArgs&) {
-    start_prepared(w);
-});
+const Step it_runs("it runs", [](World& w, const StepArgs&) { start_prepared(w); });
 
 const Step waiting_nothing_copied("it is waiting while paused and has copied nothing", [](World& w, const StepArgs&) {
     wait_paused(w);
@@ -50,20 +48,18 @@ const Step waiting_nothing_copied("it is waiting while paused and has copied not
     expect(fs::is_empty(w.path("dst")), "the target holds " + names_in(w.path("dst")));
 });
 
-const Step resume("I resume it", [](World& w, const StepArgs&) {
-    ops_state(w).handle.resume();
-});
+const Step resume("I resume it", [](World& w, const StepArgs&) { ops_state(w).handle.resume(); });
 
 const Step finishes_all("it finishes and all {int} files are copied", [](World& w, const StepArgs& a) {
     const ops::Handle h = ops_state(w).handle;
     expect(h.await_stopped(10s), "the operation did not finish");
     expect(h.state() == ops::State::Succeeded, "the operation did not succeed");
-    expect(regular_files_below(w.path("dst")) == static_cast<std::size_t>(a.integer(0)), "the target holds " + names_in(w.path("dst")));
+    expect(regular_files_below(w.path("dst")) == static_cast<std::size_t>(a.integer(0)),
+           "the target holds " + names_in(w.path("dst")));
 });
 
-const Step copy_of_names("a copy of {string}", [](World& w, const StepArgs& a) {
-    prepare_copy(w, make_files(w, split_list(a.str(0))));
-});
+const Step copy_of_names("a copy of {string}",
+                         [](World& w, const StepArgs& a) { prepare_copy(w, make_files(w, split_list(a.str(0)))); });
 
 const Step pause_after("I pause it right after {string} is copied", [](World& w, const StepArgs& a) {
     OpsState& s = ops_state(w);
@@ -106,9 +102,7 @@ const Step big_paused("a copy of a {int} MB file paused halfway", [](World& w, c
     wait_paused(w);
 });
 
-const Step cancel_it("I cancel it", [](World& w, const StepArgs&) {
-    ops_state(w).handle.cancel();
-});
+const Step cancel_it("I cancel it", [](World& w, const StepArgs&) { ops_state(w).handle.cancel(); });
 
 const Step is_cancelled("it is cancelled", [](World& w, const StepArgs&) {
     const ops::Handle h = ops_state(w).handle;
@@ -153,14 +147,14 @@ const Step cancel_and_wait("I cancel it and wait until it stopped", [](World& w,
     s.temp_files_after_stop = temp_files_below(w.tmp());
 });
 
-const Step no_temp_at_return("no \".fileem-*.part\" file is left at the moment the wait returns", [](World& w, const StepArgs&) {
-    const auto& left = ops_state(w).temp_files_after_stop;
-    expect(left.empty(), "temp files left: " + describe(left));
-});
+const Step no_temp_at_return("no \".fileem-*.part\" file is left at the moment the wait returns",
+                             [](World& w, const StepArgs&) {
+                                 const auto& left = ops_state(w).temp_files_after_stop;
+                                 expect(left.empty(), "temp files left: " + describe(left));
+                             });
 
-const Step not_started("a copy that has not started", [](World& w, const StepArgs&) {
-    prepare_copy(w, make_files(w, {"a.txt"}));
-});
+const Step not_started("a copy that has not started",
+                       [](World& w, const StepArgs&) { prepare_copy(w, make_files(w, {"a.txt"})); });
 
 const Step returns_at_once("waiting until it stopped returns at once", [](World& w, const StepArgs&) {
     expect(ops_state(w).handle.await_stopped(100ms), "the wait did not return");

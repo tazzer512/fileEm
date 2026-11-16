@@ -20,8 +20,8 @@ void append_utf16(std::wstring& out, const std::string& s) {
             cp = static_cast<char32_t>(((b & 0x0F) << 12) | ((s[i + 1] & 0x3F) << 6) | (s[i + 2] & 0x3F));
             len = 3;
         } else if (b >= 0xF0 && b < 0xF5 && i + 3 < s.size()) {
-            cp = static_cast<char32_t>(((b & 0x07) << 18) | ((s[i + 1] & 0x3F) << 12) |
-                                       ((s[i + 2] & 0x3F) << 6) | (s[i + 3] & 0x3F));
+            cp = static_cast<char32_t>(((b & 0x07) << 18) | ((s[i + 1] & 0x3F) << 12) | ((s[i + 2] & 0x3F) << 6) |
+                                       (s[i + 3] & 0x3F));
             len = 4;
         }
         i += len;

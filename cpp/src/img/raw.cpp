@@ -188,13 +188,19 @@ public:
                             orientation = static_cast<int>(std::min<std::uint64_t>(first(src, e), 255));
                         }
                         break;
-                    case 0x201: jpeg_offset = first(src, e); break;
-                    case 0x202: jpeg_length = first(src, e); break;
+                    case 0x201:
+                        jpeg_offset = first(src, e);
+                        break;
+                    case 0x202:
+                        jpeg_length = first(src, e);
+                        break;
                     case 0x111:
                         strip = first(src, e);
                         strips = e.count;
                         break;
-                    case 0x117: strip_length = first(src, e); break;
+                    case 0x117:
+                        strip_length = first(src, e);
+                        break;
                     case 0x14a:
                         for (const auto v : values(src, e, 16)) {
                             todo.push_back(v);
@@ -206,7 +212,8 @@ public:
                             add_jpeg(src, base_ + u32(e.raw.data()), e.count, found);
                         }
                         break;
-                    default: break;
+                    default:
+                        break;
                 }
             }
             if (jpeg_offset > 0 && jpeg_length > 0) {
@@ -228,7 +235,8 @@ private:
     unsigned u16(const std::uint8_t* b) const { return big_ ? be16(b) : static_cast<unsigned>(b[1] << 8 | b[0]); }
     std::uint32_t u32(const std::uint8_t* b) const {
         return big_ ? be32(b)
-                    : static_cast<std::uint32_t>(b[3]) << 24 | static_cast<std::uint32_t>(b[2]) << 16 | static_cast<std::uint32_t>(b[1]) << 8 | b[0];
+                    : static_cast<std::uint32_t>(b[3]) << 24 | static_cast<std::uint32_t>(b[2]) << 16 |
+                          static_cast<std::uint32_t>(b[1]) << 8 | b[0];
     }
 
     std::uint64_t next_ifd(Source& src, std::uint64_t at, std::size_t count) const {
@@ -266,11 +274,14 @@ private:
     static std::uint64_t type_size(const Entry& e) {
         switch (e.kind) {
             case 3:
-            case 8: return 2;
+            case 8:
+                return 2;
             case 4:
             case 9:
-            case 13: return 4;
-            default: return 1;
+            case 13:
+                return 4;
+            default:
+                return 1;
         }
     }
 
@@ -279,9 +290,12 @@ private:
         const std::uint64_t size = type_size(e);
         const auto value = [&](const std::uint8_t* b) -> std::uint64_t {
             switch (size) {
-                case 2: return u16(b);
-                case 4: return u32(b);
-                default: return b[0];
+                case 2:
+                    return u16(b);
+                case 4:
+                    return u32(b);
+                default:
+                    return b[0];
             }
         };
         if (e.count == 1 || size * e.count <= 4) {

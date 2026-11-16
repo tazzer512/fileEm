@@ -1,12 +1,12 @@
 // Port of BookmarksTest.
-#include <catch2/catch_test_macros.hpp>
+#include "core/bookmarks.h"
 
+#include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <string>
 #include <type_traits>
 #include <vector>
 
-#include "core/bookmarks.h"
 #include "temp_dir.h"
 
 using namespace fileem;
@@ -42,8 +42,8 @@ struct Fixture {
 TEST_CASE("addUsesTheFolderNameAndIgnoresDuplicates", "[bookmarks]") {
     Fixture f;
     CHECK(f.b.add(f.dir / "Projects"));
-    CHECK_FALSE(f.b.add(f.dir / "Projects"));        // same folder twice
-    CHECK_FALSE(f.b.add(f.dir / "x/../Projects"));   // same folder, different spelling
+    CHECK_FALSE(f.b.add(f.dir / "Projects"));       // same folder twice
+    CHECK_FALSE(f.b.add(f.dir / "x/../Projects"));  // same folder, different spelling
     CHECK(f.names() == Names{"Projects"});
     CHECK(f.b.contains(f.dir / "./Projects"));
 }

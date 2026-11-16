@@ -30,8 +30,12 @@ int main(int argc, char** argv) {
     // Photoshop
     const auto rgb = [](std::uint32_t w, std::uint32_t h, std::uint16_t compression, std::uint16_t version) {
         Psd d;
-        d.width = w; d.height = h; d.compression = compression; d.version = version;
-        d.planes = {plane(w, h, [](int x, int) { return x * 7; }), plane(w, h, [](int, int y) { return y * 11; }), plane(w, h, [](int, int) { return 9; })};
+        d.width = w;
+        d.height = h;
+        d.compression = compression;
+        d.version = version;
+        d.planes = {plane(w, h, [](int x, int) { return x * 7; }), plane(w, h, [](int, int y) { return y * 11; }),
+                    plane(w, h, [](int, int) { return 9; })};
         return d;
     };
     put(out / "psd", "raw.psd", psd(rgb(8, 6, 0, 1)));
@@ -42,15 +46,24 @@ int main(int argc, char** argv) {
     cmyk.planes.push_back(plane(4, 4, [](int, int) { return 200; }));
     put(out / "psd", "cmyk.psd", psd(cmyk));
     Psd grey16;
-    grey16.mode = 1; grey16.depth = 16; grey16.width = 4; grey16.height = 2;
+    grey16.mode = 1;
+    grey16.depth = 16;
+    grey16.width = 4;
+    grey16.height = 2;
     grey16.planes = {Bytes(16, 0x55)};
     put(out / "psd", "grey16.psd", psd(grey16));
     Psd bitmap;
-    bitmap.mode = 0; bitmap.depth = 1; bitmap.width = 16; bitmap.height = 2;
+    bitmap.mode = 0;
+    bitmap.depth = 1;
+    bitmap.width = 16;
+    bitmap.height = 2;
     bitmap.planes = {Bytes(4, 0xa5)};
     put(out / "psd", "bitmap.psd", psd(bitmap));
     Psd indexed;
-    indexed.mode = 2; indexed.width = 2; indexed.height = 2; indexed.color_data = Bytes(768, 3);
+    indexed.mode = 2;
+    indexed.width = 2;
+    indexed.height = 2;
+    indexed.color_data = Bytes(768, 3);
     indexed.planes = {Bytes{0, 1, 2, 3}};
     put(out / "psd", "indexed.psd", psd(indexed));
     Psd thumb = rgb(2, 2, 2, 1);

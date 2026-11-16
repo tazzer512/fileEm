@@ -1,9 +1,10 @@
 // Port of SessionTest.
-#include <catch2/catch_approx.hpp>
-#include <catch2/catch_test_macros.hpp>
+#include "core/session.h"
 
 #include <algorithm>
 #include <atomic>
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
@@ -12,7 +13,6 @@
 #include <string>
 #include <vector>
 
-#include "core/session.h"
 #include "temp_dir.h"
 
 using namespace fileem;
@@ -81,7 +81,7 @@ TEST_CASE("saveWritesOnlyWhenSomethingChanged", "[session]") {
     fs::remove(file);
     s->put_int("a", 1);  // same value
     s->save();
-    CHECK_FALSE(fs::exists(file));  // unchanged contents are not written again
+    CHECK_FALSE(fs::exists(file));                 // unchanged contents are not written again
     CHECK_FALSE(s->save_in_background().valid());  // nothing to write in the background either
 
     s->put_int("a", 2);
@@ -200,7 +200,7 @@ TEST_CASE("numbers are read and written the way Java does", "[session]") {
     s->put("e", "1.0E3");
     s->put("flag", "TRUE");
     CHECK(s->get_int("i", 0) == 5);
-    CHECK(s->get_int("big", 7) == 7);   // beyond 32 bits
+    CHECK(s->get_int("big", 7) == 7);     // beyond 32 bits
     CHECK(s->get_int("padded", 7) == 7);  // Integer.parseInt does not trim
     CHECK(s->get_double("d", 0) == 2.5);  // Double.parseDouble does
     CHECK(s->get_double("e", 0) == 1000.0);

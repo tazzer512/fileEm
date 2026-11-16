@@ -15,11 +15,12 @@ namespace {
 
 const std::set<std::string_view>& text_extensions() {
     static const std::set<std::string_view> set = {
-        "txt", "text", "md", "markdown", "log", "csv", "tsv", "json", "xml", "yaml", "yml", "toml", "ini",
-        "cfg", "conf", "properties", "env", "html", "htm", "css", "js", "mjs", "ts", "tsx", "jsx", "java",
-        "kt", "kts", "groovy", "gradle", "scala", "py", "rb", "go", "rs", "c", "h", "cpp", "hpp", "cc", "cs",
-        "swift", "m", "php", "pl", "lua", "sh", "bash", "zsh", "fish", "bat", "cmd", "ps1", "sql", "r",
-        "tex", "srt", "vtt", "diff", "patch", "gitignore", "dockerfile", "makefile", "svg"};
+        "txt",  "text", "md",  "markdown", "log",        "csv",       "tsv",        "json",     "xml",   "yaml", "yml",
+        "toml", "ini",  "cfg", "conf",     "properties", "env",       "html",       "htm",      "css",   "js",   "mjs",
+        "ts",   "tsx",  "jsx", "java",     "kt",         "kts",       "groovy",     "gradle",   "scala", "py",   "rb",
+        "go",   "rs",   "c",   "h",        "cpp",        "hpp",       "cc",         "cs",       "swift", "m",    "php",
+        "pl",   "lua",  "sh",  "bash",     "zsh",        "fish",      "bat",        "cmd",      "ps1",   "sql",  "r",
+        "tex",  "srt",  "vtt", "diff",     "patch",      "gitignore", "dockerfile", "makefile", "svg"};
     return set;
 }
 
@@ -36,11 +37,16 @@ bool valid_utf8(std::string_view s) {
 }  // namespace
 
 Kind kind_of(std::string_view e, bool directory) {
-    if (directory) return Kind::Folder;
-    if (image_ext::is_common(e)) return Kind::Image;
-    if (image_ext::is_psd(e)) return Kind::Psd;
-    if (image_ext::is_raw(e)) return Kind::Raw;
-    if (image_ext::is_jpeg2000(e) || image_ext::is_netpbm(e)) return Kind::ImageIo;
+    if (directory)
+        return Kind::Folder;
+    if (image_ext::is_common(e))
+        return Kind::Image;
+    if (image_ext::is_psd(e))
+        return Kind::Psd;
+    if (image_ext::is_raw(e))
+        return Kind::Raw;
+    if (image_ext::is_jpeg2000(e) || image_ext::is_netpbm(e))
+        return Kind::ImageIo;
     return text_extensions().count(e) != 0 ? Kind::Text : Kind::Other;
 }
 
@@ -60,7 +66,8 @@ bool looks_binary(std::span<const std::uint8_t> data) {
 }
 
 std::string decode(std::span<const std::uint8_t> data, bool truncated) {
-    const std::size_t start = data.size() >= 3 && data[0] == 0xef && data[1] == 0xbb && data[2] == 0xbf ? 3 : 0;  // byte order mark
+    const std::size_t start =
+        data.size() >= 3 && data[0] == 0xef && data[1] == 0xbb && data[2] == 0xbf ? 3 : 0;  // byte order mark
     std::size_t end = data.size();
     if (truncated) {
         // don't let a multi-byte character split by the read limit spoil the whole decode

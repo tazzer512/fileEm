@@ -1,10 +1,10 @@
 // Port of the Rust names.rs tests: rename never replaces, case-only renames, new items.
-#include <catch2/catch_test_macros.hpp>
+#include "ops/names.h"
 
+#include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 
 #include "ops/io_error.h"
-#include "ops/names.h"
 #include "ops_support.h"
 
 using namespace fileem;

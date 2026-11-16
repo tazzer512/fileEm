@@ -30,7 +30,8 @@ TEST_CASE("PreviewTest.readsTextAndRefusesBinary", "[preview]") {
     CHECK(!t->truncated);
 
     CHECK(!preview::read_text(write_bytes(dir.path(), "b.bin", {1, 2, 0, 4, 5}), 1000));  // NUL bytes: binary
-    CHECK(!preview::read_text(write_bytes(dir.path(), "c.bin", fixtures::Bytes(100, 3)), 1000));  // control characters: binary
+    CHECK(!preview::read_text(write_bytes(dir.path(), "c.bin", fixtures::Bytes(100, 3)),
+                              1000));              // control characters: binary
     CHECK(!preview::read_text(dir.path(), 1000));  // folders are not text
 }
 

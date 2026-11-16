@@ -1,9 +1,8 @@
 // Tests of the UTF-8 and case helpers (no Java counterpart: Java strings are UTF-16).
-#include <catch2/catch_test_macros.hpp>
-
-#include <string>
-
 #include "core/text.h"
+
+#include <catch2/catch_test_macros.hpp>
+#include <string>
 
 using namespace fileem;
 
@@ -21,7 +20,8 @@ TEST_CASE("decoding keeps undecodable bytes apart and round trips", "[text]") {
 }
 
 TEST_CASE("case mapping covers Latin, Greek and Cyrillic", "[text]") {
-    CHECK(text::to_lower("ABC \xC3\x89\xC3\x96 \xCE\x91\xCE\xA9 \xD0\x96") == "abc \xC3\xA9\xC3\xB6 \xCE\xB1\xCF\x89 \xD0\xB6");
+    CHECK(text::to_lower("ABC \xC3\x89\xC3\x96 \xCE\x91\xCE\xA9 \xD0\x96") ==
+          "abc \xC3\xA9\xC3\xB6 \xCE\xB1\xCF\x89 \xD0\xB6");
     CHECK(text::to_upper("png \xC3\xA9") == "PNG \xC3\x89");
     CHECK(text::fold(0x3C2) == text::fold(0x3C3));  // final sigma
     CHECK(text::fold(0xD7) == 0xD7);                // the multiplication sign has no case

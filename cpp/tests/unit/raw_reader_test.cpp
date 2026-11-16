@@ -1,8 +1,7 @@
 // Port of RawReaderTest (same test names) over the RawFixtures port; the embedded JPEGs are real
 // (Qt-encoded), and "the bytes are the whole JPEG" is checked by decoding them with Qt.
-#include <catch2/catch_test_macros.hpp>
-
 #include <QImage>
+#include <catch2/catch_test_macros.hpp>
 
 #include "core/file_types.h"
 #include "core/preview_text.h"
@@ -109,7 +108,9 @@ TEST_CASE("RawReaderTest.filesWithoutAPreviewOrDamagedOnesGiveNullNotAnError", "
     CHECK(!raw::read(write_bytes(dir.path(), "bad.cr2", tiff(false, 42, {bad})), 0));
     // cut off halfway through the JPEG: nothing, no exception
     const Bytes whole = cr2(jpeg(640, 480), jpeg(160, 120), 1);
-    CHECK(!raw::read(write_bytes(dir.path(), "cut.cr2", Bytes(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(whole.size() / 3))), 0));
+    CHECK(!raw::read(write_bytes(dir.path(), "cut.cr2",
+                                 Bytes(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(whole.size() / 3))),
+                     0));
     // an IFD that links to itself ends
     Ifd loop;
     loop.data(0x201, 0x202, jpeg(50, 40)).next(0);
@@ -127,7 +128,8 @@ TEST_CASE("RawReaderTest.exifOrientationOfPlainJpegs", "[img][raw][qt]") {
 
 TEST_CASE("raw readers survive cut-off structures at every length", "[img][raw]") {
     // every prefix of a CR2, a CR3 and a RAF: nothing may throw or read past the end
-    const std::vector<Bytes> files = {cr2(fake_jpeg(640, 480), fake_jpeg(160, 120), 6), cr3(fake_jpeg(162, 108), 6), raf(fake_jpeg(90, 60))};
+    const std::vector<Bytes> files = {cr2(fake_jpeg(640, 480), fake_jpeg(160, 120), 6), cr3(fake_jpeg(162, 108), 6),
+                                      raf(fake_jpeg(90, 60))};
     for (const auto& whole : files) {
         for (std::size_t n = 0; n <= whole.size(); n += 3) {
             const Bytes prefix(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(n));

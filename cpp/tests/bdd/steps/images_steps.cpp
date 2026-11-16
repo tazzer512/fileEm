@@ -93,9 +93,9 @@ img::Image decode_file(const fs::path& p, int limit, img::Stats* stats = nullptr
 void expect_pixel(const img::Image& i, int x, int y, const Rgba& want) {
     const Rgba got = i.pixel(x, y);
     expect(got == want, "pixel " + std::to_string(x) + "," + std::to_string(y) + " is " + std::to_string(got[0]) + "," +
-                            std::to_string(got[1]) + "," + std::to_string(got[2]) + "," + std::to_string(got[3]) + ", wanted " +
-                            std::to_string(want[0]) + "," + std::to_string(want[1]) + "," + std::to_string(want[2]) + "," +
-                            std::to_string(want[3]));
+                            std::to_string(got[1]) + "," + std::to_string(got[2]) + "," + std::to_string(got[3]) +
+                            ", wanted " + std::to_string(want[0]) + "," + std::to_string(want[1]) + "," +
+                            std::to_string(want[2]) + "," + std::to_string(want[3]));
 }
 
 fixtures::Psd rgb_psd(int w, int h, const std::function<int(int, int)>& r, const std::function<int(int, int)>& g,
@@ -103,7 +103,8 @@ fixtures::Psd rgb_psd(int w, int h, const std::function<int(int, int)>& r, const
     fixtures::Psd d;
     d.width = static_cast<std::uint32_t>(w);
     d.height = static_cast<std::uint32_t>(h);
-    d.planes = {fixtures::plane(d.width, d.height, r), fixtures::plane(d.width, d.height, g), fixtures::plane(d.width, d.height, b)};
+    d.planes = {fixtures::plane(d.width, d.height, r), fixtures::plane(d.width, d.height, g),
+                fixtures::plane(d.width, d.height, b)};
     return d;
 }
 
@@ -115,7 +116,8 @@ const Step psd_raw("a {int}×{int} raw RGB Photoshop file with known pixels", []
     auto& s = st(w);
     const int pw = static_cast<int>(a.integer(0));
     const int ph = static_cast<int>(a.integer(1));
-    const auto d = rgb_psd(pw, ph, [](int x, int) { return x * 60; }, [](int, int y) { return y * 100; }, [](int, int) { return 7; });
+    const auto d = rgb_psd(
+        pw, ph, [](int x, int) { return x * 60; }, [](int, int y) { return y * 100; }, [](int, int) { return 7; });
     s.file = write(w, "raw.psd", fixtures::psd(d));
     s.expected.clear();
     for (int y = 0; y < ph; ++y) {
@@ -129,8 +131,9 @@ const Step psd_raw("a {int}×{int} raw RGB Photoshop file with known pixels", []
 const Step psd_rle("a {int}×{int} RLE-compressed RGB Photoshop file", [](World& w, const StepArgs& a) {
     auto& s = st(w);
     const int pw = static_cast<int>(a.integer(0));
-    auto d = rgb_psd(pw, static_cast<int>(a.integer(1)), [pw](int x, int) { return x < pw / 2 ? 255 : 0; }, [](int, int) { return 0; },
-                     [pw](int x, int) { return x < pw / 2 ? 0 : 255; });
+    auto d = rgb_psd(
+        pw, static_cast<int>(a.integer(1)), [pw](int x, int) { return x < pw / 2 ? 255 : 0; },
+        [](int, int) { return 0; }, [pw](int x, int) { return x < pw / 2 ? 0 : 255; });
     d.compression = 1;
     s.file = write(w, "rle.psd", fixtures::psd(d));
 });
@@ -155,7 +158,8 @@ const Step image_exact("the image is {int}×{int} with exactly those pixels", []
 const Step image_colours("the image is {int}×{int} with the right colours", [](World& w, const StepArgs& a) {
     auto& s = st(w);
     expect(s.image.has_value(), "nothing decoded");
-    expect(s.image->width == a.integer(0) && s.image->height == a.integer(1), "wrong size " + std::to_string(s.image->width) + "×" + std::to_string(s.image->height));
+    expect(s.image->width == a.integer(0) && s.image->height == a.integer(1),
+           "wrong size " + std::to_string(s.image->width) + "×" + std::to_string(s.image->height));
     expect_pixel(*s.image, 10, 10, {255, 0, 0, 255});
     expect_pixel(*s.image, s.image->width - 10, 10, {0, 0, 255, 255});
 });
@@ -170,7 +174,9 @@ const Step only_sampled("only the sampled rows were decompressed", [](World& w, 
 const Step psd_alpha("a 2×1 RGBA Photoshop file with a half-transparent pixel", [](World& w, const StepArgs&) {
     auto& s = st(w);
     fixtures::Psd d;
-    d.width = 2; d.height = 1; d.compression = 1;
+    d.width = 2;
+    d.height = 1;
+    d.compression = 1;
     const auto all = [](int, int) { return 255; };
     d.planes = {fixtures::plane(2, 1, all), fixtures::plane(2, 1, all), fixtures::plane(2, 1, all),
                 fixtures::plane(2, 1, [](int x, int) { return x == 0 ? 0 : 128; })};
@@ -185,7 +191,8 @@ const Step psd_alpha_then("the decoded pixel keeps that alpha", [](World& w, con
 
 const Step psd_grey16("a 16-bit greyscale Photoshop file with value 0x8040", [](World& w, const StepArgs&) {
     fixtures::Psd d;
-    d.mode = 1; d.depth = 16;
+    d.mode = 1;
+    d.depth = 16;
     d.planes = {Bytes{0x80, 0x40}};
     st(w).file = write(w, "gray16.psd", fixtures::psd(d));
 });
@@ -210,7 +217,8 @@ const Step psd_indexed("an indexed Photoshop file whose palette maps 1 to green"
     Bytes palette(768, 0);
     palette[256 + 1] = 255;  // index 1: green
     fixtures::Psd d;
-    d.mode = 2; d.color_data = palette;
+    d.mode = 2;
+    d.color_data = palette;
     d.planes = {Bytes{1}};
     st(w).file = write(w, "indexed.psd", fixtures::psd(d));
 });
@@ -221,7 +229,8 @@ const Step psd_indexed_then("the decoded pixel with index 1 is green", [](World&
 
 const Step psb("a PSB file with RLE data", [](World& w, const StepArgs&) {
     auto& s = st(w);
-    auto d = rgb_psd(3, 2, [](int x, int) { return x * 10 + 1; }, [](int, int y) { return y * 30 + 2; }, [](int, int) { return 3; });
+    auto d = rgb_psd(
+        3, 2, [](int x, int) { return x * 10 + 1; }, [](int, int y) { return y * 30 + 2; }, [](int, int) { return 3; });
     d.compression = 1;
     s.file = write(w, "big.psb", fixtures::psd(d));
     d.version = 1;
@@ -236,14 +245,16 @@ const Step psb_then("it decodes like the same PSD", [](World& w, const StepArgs&
     expect_pixel(a, 2, 1, {21, 32, 3, 255});
 });
 
-const Step psd_thumb("a Photoshop file in an unsupported mode with an embedded JPEG thumbnail", [](World& w, const StepArgs&) {
-    fixtures::Psd d;
-    d.mode = 9;  // Lab: no composite this reader can use
-    d.width = 2; d.height = 2;
-    d.planes = {Bytes(4, 1), Bytes(4, 2), Bytes(4, 3)};
-    d.resources = fixtures::psd_jpeg_thumbnail(fixtures::jpeg(16, 8));
-    st(w).file = write(w, "lab.psd", fixtures::psd(d));
-});
+const Step psd_thumb("a Photoshop file in an unsupported mode with an embedded JPEG thumbnail",
+                     [](World& w, const StepArgs&) {
+                         fixtures::Psd d;
+                         d.mode = 9;  // Lab: no composite this reader can use
+                         d.width = 2;
+                         d.height = 2;
+                         d.planes = {Bytes(4, 1), Bytes(4, 2), Bytes(4, 3)};
+                         d.resources = fixtures::psd_jpeg_thumbnail(fixtures::jpeg(16, 8));
+                         st(w).file = write(w, "lab.psd", fixtures::psd(d));
+                     });
 
 const Step psd_thumb_then("the embedded JPEG is decoded", [](World& w, const StepArgs&) {
     const auto i = decode_file(st(w).file, 64);
@@ -259,16 +270,19 @@ const Step psd_damaged_truncated("a truncated Photoshop file decodes to nothing"
     expect(!img::decode(write(w, "truncated.psd", all), 10).has_value(), "a picture came out");
 });
 
-const Step psd_damaged_claim("a Photoshop file claiming {int}×{int} px decodes to nothing without allocating it", [](World& w, const StepArgs& a) {
-    fixtures::Psd d;
-    d.width = static_cast<std::uint32_t>(a.integer(0));
-    d.height = static_cast<std::uint32_t>(a.integer(1));
-    d.compression = 1;
-    d.planes = {Bytes{1}, Bytes{1}, Bytes{1}};
-    expect(!img::decode(write(w, "claim.psd", fixtures::psd(d)), 100).has_value(), "PSD: a picture came out");
-    d.version = 2;
-    expect(!img::decode(write(w, "claim.psb", fixtures::psd(d)), 100).has_value(), "PSB: a picture came out");
-});
+const Step psd_damaged_claim("a Photoshop file claiming {int}×{int} px decodes to nothing without allocating it",
+                             [](World& w, const StepArgs& a) {
+                                 fixtures::Psd d;
+                                 d.width = static_cast<std::uint32_t>(a.integer(0));
+                                 d.height = static_cast<std::uint32_t>(a.integer(1));
+                                 d.compression = 1;
+                                 d.planes = {Bytes{1}, Bytes{1}, Bytes{1}};
+                                 expect(!img::decode(write(w, "claim.psd", fixtures::psd(d)), 100).has_value(),
+                                        "PSD: a picture came out");
+                                 d.version = 2;
+                                 expect(!img::decode(write(w, "claim.psb", fixtures::psd(d)), 100).has_value(),
+                                        "PSB: a picture came out");
+                             });
 
 const Step psd_wrong_signature("a file with a wrong signature decodes to nothing", [](World& w, const StepArgs&) {
     Bytes b = fixtures::psd(fixtures::Psd{});
@@ -277,7 +291,8 @@ const Step psd_wrong_signature("a file with a wrong signature decodes to nothing
     expect(!img::decode(write(w, "text.psd", fixtures::text("not a psd")), 10).has_value(), "a picture came out");
 });
 
-const Step psd_extensions("{string} and {string} are Photoshop files and {string} is not", [](World&, const StepArgs& a) {
+const Step psd_extensions("{string} and {string} are Photoshop files and {string} is not", [](World&,
+                                                                                              const StepArgs& a) {
     const auto ext = [](const std::string& name) {
         const auto lower = fileem::text::to_lower(name);
         return lower.substr(lower.rfind('.') + 1);
@@ -297,10 +312,11 @@ const Step raw_not("{string} is not", [](World&, const StepArgs& a) {
     expect(!img::raw::is_raw(a.str(0)), a.str(0) + " is a raw extension");
 });
 
-const Step cr2_step("a CR2 file with a 160×120 JPEG, a 1600×1200 JPEG and lossless sensor data that also starts with FFD8",
-                    [](World& w, const StepArgs&) {
-                        st(w).file = write(w, "IMG_1.CR2", fixtures::cr2(fixtures::jpeg(1600, 1200), fixtures::jpeg(160, 120), 1));
-                    });
+const Step cr2_step(
+    "a CR2 file with a 160×120 JPEG, a 1600×1200 JPEG and lossless sensor data that also starts with FFD8",
+    [](World& w, const StepArgs&) {
+        st(w).file = write(w, "IMG_1.CR2", fixtures::cr2(fixtures::jpeg(1600, 1200), fixtures::jpeg(160, 120), 1));
+    });
 
 std::optional<img::raw::Preview> raw_of(World& w, std::uint32_t min_side) {
     return img::raw::read(st(w).file, min_side);
@@ -317,7 +333,8 @@ const Step cr2_preview("the preview uses the 1600×1200 JPEG", [](World& w, cons
 const Step cr2_never("the sensor data is never chosen", [](World& w, const StepArgs&) {
     for (const std::uint32_t side : {0u, 100u, 161u, 1600u, 2000u, 5000u, UINT32_MAX}) {
         const auto p = raw_of(w, side);
-        expect(p && p->width != 4000 && p->height != 3000 && p->jpeg.size() > 64, "the lossless data was chosen for " + std::to_string(side));
+        expect(p && p->width != 4000 && p->height != 3000 && p->jpeg.size() > 64,
+               "the lossless data was chosen for " + std::to_string(side));
     }
 });
 
@@ -344,7 +361,9 @@ const Step rw2_then("the JPEG is found", [](World& w, const StepArgs&) {
 });
 
 const Step raf_step("a RAF file whose embedded JPEG has orientation {int}", [](World& w, const StepArgs& a) {
-    st(w).file = write(w, "a.raf", fixtures::raf(fixtures::with_exif_orientation(fixtures::jpeg(90, 60), static_cast<std::uint16_t>(a.integer(0)))));
+    st(w).file = write(w, "a.raf",
+                       fixtures::raf(fixtures::with_exif_orientation(fixtures::jpeg(90, 60),
+                                                                     static_cast<std::uint16_t>(a.integer(0)))));
 });
 const Step raf_then("the decoded image is turned 90° clockwise", [](World& w, const StepArgs&) {
     const auto i = decode_file(st(w).file, 200);
@@ -374,17 +393,20 @@ const Step raw_truncated("a truncated CR2 decodes to nothing", [](World& w, cons
 const Step raw_loop("an IFD loop decodes to nothing without hanging", [](World& w, const StepArgs&) {
     fixtures::Ifd loop;
     loop.short_value(0x103, 6).next(0);  // links to itself, holds no JPEG
-    expect(!img::decode(write(w, "loop.cr2", fixtures::tiff(false, 42, {loop})), 100).has_value(), "a picture came out");
+    expect(!img::decode(write(w, "loop.cr2", fixtures::tiff(false, 42, {loop})), 100).has_value(),
+           "a picture came out");
     fixtures::Ifd a;
     fixtures::Ifd b;
     a.next(1).sub_ifd(1);
     b.next(0).sub_ifd(0);
-    expect(!img::decode(write(w, "loop2.cr2", fixtures::tiff(true, 42, {a, b})), 100).has_value(), "a picture came out");
+    expect(!img::decode(write(w, "loop2.cr2", fixtures::tiff(true, 42, {a, b})), 100).has_value(),
+           "a picture came out");
 });
 
 const Step jpeg_orientation("a JPEG with EXIF orientation {int}", [](World& w, const StepArgs& a) {
     auto& s = st(w);
-    s.file = write(w, "o.jpg", fixtures::with_exif_orientation(fixtures::jpeg(20, 10), static_cast<std::uint16_t>(a.integer(0))));
+    s.file = write(w, "o.jpg",
+                   fixtures::with_exif_orientation(fixtures::jpeg(20, 10), static_cast<std::uint16_t>(a.integer(0))));
 });
 const Step jpeg_orientation_then("its orientation is read as {int}", [](World& w, const StepArgs& a) {
     std::ifstream in(st(w).file, std::ios::binary);
@@ -394,12 +416,15 @@ const Step jpeg_orientation_then("its orientation is read as {int}", [](World& w
 });
 
 const Step jpeg_thumb("a {int}×{int} JPEG with orientation {int}", [](World& w, const StepArgs& a) {
-    st(w).file = write(w, "p.jpg", fixtures::with_exif_orientation(fixtures::jpeg(static_cast<int>(a.integer(0)), static_cast<int>(a.integer(1))),
-                                                                     static_cast<std::uint16_t>(a.integer(2))));
+    st(w).file = write(
+        w, "p.jpg",
+        fixtures::with_exif_orientation(fixtures::jpeg(static_cast<int>(a.integer(0)), static_cast<int>(a.integer(1))),
+                                        static_cast<std::uint16_t>(a.integer(2))));
 });
 const Step jpeg_thumb_then("its thumbnail is {int}×{int}", [](World& w, const StepArgs& a) {
     const auto i = decode_file(st(w).file, 96);
-    expect(i.width == a.integer(0) && i.height == a.integer(1), "thumbnail is " + std::to_string(i.width) + "×" + std::to_string(i.height));
+    expect(i.width == a.integer(0) && i.height == a.integer(1),
+           "thumbnail is " + std::to_string(i.width) + "×" + std::to_string(i.height));
 });
 
 // ---- JPEG 2000 and Netpbm ----
@@ -427,19 +452,19 @@ const Step two_fixtures("the OpenJPEG test files {string} and {string}", [](Worl
     s.file = copy_fixture(w, a.str(0));
     s.second = copy_fixture(w, a.str(1));
 });
-const Step one_fixture("the OpenJPEG test file {string}", [](World& w, const StepArgs& a) {
-    st(w).file = copy_fixture(w, a.str(0));
-});
+const Step one_fixture("the OpenJPEG test file {string}",
+                       [](World& w, const StepArgs& a) { st(w).file = copy_fixture(w, a.str(0)); });
 
-const Step jp2_both("both decode to 120×80 images, red on the left and blue on the right", [](World& w, const StepArgs&) {
-    auto& s = st(w);
-    for (const auto& f : {s.file, s.second}) {
-        const auto i = decode_file(f, 4096);
-        expect(i.width == 120 && i.height == 80, f.filename().string() + " is not 120×80");
-        expect_pixel(i, 10, 40, {255, 0, 0, 255});
-        expect_pixel(i, 110, 40, {0, 0, 255, 255});
-    }
-});
+const Step jp2_both("both decode to 120×80 images, red on the left and blue on the right",
+                    [](World& w, const StepArgs&) {
+                        auto& s = st(w);
+                        for (const auto& f : {s.file, s.second}) {
+                            const auto i = decode_file(f, 4096);
+                            expect(i.width == 120 && i.height == 80, f.filename().string() + " is not 120×80");
+                            expect_pixel(i, 10, 40, {255, 0, 0, 255});
+                            expect_pixel(i, 110, 40, {0, 0, 255, 255});
+                        }
+                    });
 
 const Step jp2_level("the smallest stored resolution at least {int} px was decoded", [](World& w, const StepArgs& a) {
     auto& s = st(w);
@@ -450,7 +475,8 @@ const Step jp2_level("the smallest stored resolution at least {int} px was decod
     for (int level = 0; level < s.stats.jp2_levels && (want + 1) / 2 >= limit; ++level) {
         want = (want + 1) / 2;
     }
-    expect(s.stats.jp2_decoded_width == want, "decoded the " + std::to_string(s.stats.jp2_decoded_width) + " px level, wanted " + std::to_string(want));
+    expect(s.stats.jp2_decoded_width == want,
+           "decoded the " + std::to_string(s.stats.jp2_decoded_width) + " px level, wanted " + std::to_string(want));
 });
 const Step longest_side("the image's longest side is {int} px", [](World& w, const StepArgs& a) {
     const auto& i = st(w).image;
@@ -465,21 +491,22 @@ const Step shrink_when("it is shrunk to 1×1", [](World& w, const StepArgs&) {
     auto& s = st(w);
     s.image = img::Image(img::shrink(s.image->rgba.data(), 2, 1, 1, 1), 1, 1);
 });
-const Step shrink_then("the pixel is mid grey", [](World& w, const StepArgs&) {
-    expect_pixel(*st(w).image, 0, 0, {127, 127, 127, 255});
-});
+const Step shrink_then("the pixel is mid grey",
+                       [](World& w, const StepArgs&) { expect_pixel(*st(w).image, 0, 0, {127, 127, 127, 255}); });
 
-const Step grey_then("their decoded grey values equal the stored ones (16-bit: the high byte), not brightened", [](World& w, const StepArgs&) {
-    auto& s = st(w);
-    for (const auto& f : {s.file, s.second}) {
-        const auto i = decode_file(f, 4096);
-        expect(i.width == 64, f.filename().string() + " is not 64 wide");
-        expect_pixel(i, 36, 1, {200, 200, 200, 255});  // not 229
-    }
-});
+const Step grey_then("their decoded grey values equal the stored ones (16-bit: the high byte), not brightened",
+                     [](World& w, const StepArgs&) {
+                         auto& s = st(w);
+                         for (const auto& f : {s.file, s.second}) {
+                             const auto i = decode_file(f, 4096);
+                             expect(i.width == 64, f.filename().string() + " is not 64 wide");
+                             expect_pixel(i, 36, 1, {200, 200, 200, 255});  // not 229
+                         }
+                     });
 
 // "<form> Netpbm file with known pixels": 3×2, the same six colours in every form
-const std::vector<Rgba> kPixels = {{255, 0, 0, 255}, {0, 255, 0, 255}, {0, 0, 255, 255}, {10, 20, 30, 255}, {200, 100, 50, 255}, {255, 255, 255, 255}};
+const std::vector<Rgba> kPixels = {{255, 0, 0, 255},  {0, 255, 0, 255},    {0, 0, 255, 255},
+                                   {10, 20, 30, 255}, {200, 100, 50, 255}, {255, 255, 255, 255}};
 
 const Step pbm_given("a {} Netpbm file with known pixels", [](World& w, const StepArgs& a) {
     auto& s = st(w);
@@ -552,7 +579,8 @@ const Step pgm_text("a P2 text grey file decodes with its max value applied", []
     expect_pixel(i, 1, 0, {0, 0, 0, 255});
 });
 const Step pbm_few("a Netpbm file with too few pixels decodes to nothing", [](World& w, const StepArgs&) {
-    expect(!img::decode(write(w, "cut.ppm", fixtures::netpbm("P6\n4 4\n255\n", Bytes(10, 0))), 100).has_value(), "a picture came out");
+    expect(!img::decode(write(w, "cut.ppm", fixtures::netpbm("P6\n4 4\n255\n", Bytes(10, 0))), 100).has_value(),
+           "a picture came out");
 });
 
 const Step pbm_big("a {int}×{int} P6 file", [](World& w, const StepArgs& a) {
@@ -560,9 +588,11 @@ const Step pbm_big("a {int}×{int} P6 file", [](World& w, const StepArgs& a) {
     const int ph = static_cast<int>(a.integer(1));
     Bytes px(static_cast<std::size_t>(pw) * static_cast<std::size_t>(ph) * 3, 0);
     for (std::size_t i = 0; i < px.size(); i += 3) {
-        px[i] = static_cast<std::uint8_t>((i / 3) % static_cast<std::size_t>(pw) < static_cast<std::size_t>(pw / 2) ? 255 : 0);
+        px[i] = static_cast<std::uint8_t>(
+            (i / 3) % static_cast<std::size_t>(pw) < static_cast<std::size_t>(pw / 2) ? 255 : 0);
     }
-    st(w).file = write(w, "big.ppm", fixtures::netpbm("P6\n" + std::to_string(pw) + " " + std::to_string(ph) + "\n255\n", px));
+    st(w).file =
+        write(w, "big.ppm", fixtures::netpbm("P6\n" + std::to_string(pw) + " " + std::to_string(ph) + "\n255\n", px));
 });
 const Step image_size("the image is {int}×{int}", [](World& w, const StepArgs& a) {
     const auto& i = st(w).image;
@@ -582,11 +612,14 @@ const Step jp2_text("a text file named {string} decodes to nothing", [](World& w
     expect(!img::decode(write(w, a.str(0), fixtures::text("not an image")), 100).has_value(), "a picture came out");
     expect(!img::decode(write(w, "named.jp2", fixtures::text("not an image")), 100).has_value(), "a picture came out");
 });
-const Step pbm_claim("a Netpbm header claiming {int}×{int} px decodes to nothing without allocating it", [](World& w, const StepArgs& a) {
-    const std::string header = "P6\n" + a.str(0) + " " + a.str(1) + "\n255\n";
-    expect(!img::decode(write(w, "claim.ppm", fixtures::text(header)), 100).has_value(), "a picture came out");
-    expect(!img::decode(write(w, "claim2.ppm", fixtures::text(header)), 2'000'000).has_value(), "a picture came out");
-});
+const Step pbm_claim("a Netpbm header claiming {int}×{int} px decodes to nothing without allocating it",
+                     [](World& w, const StepArgs& a) {
+                         const std::string header = "P6\n" + a.str(0) + " " + a.str(1) + "\n255\n";
+                         expect(!img::decode(write(w, "claim.ppm", fixtures::text(header)), 100).has_value(),
+                                "a picture came out");
+                         expect(!img::decode(write(w, "claim2.ppm", fixtures::text(header)), 2'000'000).has_value(),
+                                "a picture came out");
+                     });
 
 class FailingDecoder final : public img::CommonDecoder {
 public:

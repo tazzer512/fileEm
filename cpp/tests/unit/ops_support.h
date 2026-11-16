@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -14,8 +15,6 @@
 #include <string>
 #include <thread>
 #include <vector>
-
-#include <catch2/catch_test_macros.hpp>
 
 #include "core/fs_util.h"
 #include "core/os.h"
@@ -145,7 +144,8 @@ struct OpFixture {
         return p;
     }
 
-    Handle run(Kind kind, std::vector<fs::path> sources, const fs::path& target, std::shared_ptr<ConflictHandler> handler = nullptr) {
+    Handle run(Kind kind, std::vector<fs::path> sources, const fs::path& target,
+               std::shared_ptr<ConflictHandler> handler = nullptr) {
         FileOperation op(kind, std::move(sources), target, handler ? handler : fail);
         op.run();
         return op.handle();

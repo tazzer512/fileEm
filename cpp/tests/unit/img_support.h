@@ -13,7 +13,8 @@ namespace fileem::testing {
 
 using Rgba = std::array<std::uint8_t, 4>;
 
-inline std::filesystem::path write_bytes(const std::filesystem::path& dir, const std::string& name, const fixtures::Bytes& data) {
+inline std::filesystem::path write_bytes(const std::filesystem::path& dir, const std::string& name,
+                                         const fixtures::Bytes& data) {
     const auto p = dir / name;
     std::ofstream out(p, std::ios::binary);
     out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));

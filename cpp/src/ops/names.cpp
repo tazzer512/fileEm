@@ -23,7 +23,8 @@ bool same_entry(const fs::path& a, const fs::path& b) {
 
 }  // namespace
 
-std::optional<std::string> name_problem(const fs::path& dir, std::string_view name, const std::optional<fs::path>& current) {
+std::optional<std::string> name_problem(const fs::path& dir, std::string_view name,
+                                        const std::optional<fs::path>& current) {
     const std::string trimmed = text::trim(name);
     if (auto problem = fs_util::validate_name(trimmed)) {
         return problem;

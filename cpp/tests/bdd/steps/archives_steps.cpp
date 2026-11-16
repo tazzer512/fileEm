@@ -14,8 +14,8 @@ namespace {
 namespace fs = std::filesystem;
 using namespace fileem;
 using namespace fileem::bdd;
-using fileem::testing::ZipEntrySpec;
 using fileem::testing::build_zip;
+using fileem::testing::ZipEntrySpec;
 
 bool mentions(const ops::Handle& h, const std::string& text) {
     for (const auto& e : h.errors()) {
@@ -67,12 +67,23 @@ std::string to_cp437(const std::string& utf8) {
             continue;
         }
         switch (c) {
-        case U'ü': out += '\x81'; break;
-        case U'é': out += '\x82'; break;
-        case U'ä': out += '\x84'; break;
-        case U'ï': out += '\x8B'; break;
-        case U'ö': out += '\x94'; break;
-        default: fail("no CP437 byte for a letter of \"" + utf8 + "\"");
+            case U'ü':
+                out += '\x81';
+                break;
+            case U'é':
+                out += '\x82';
+                break;
+            case U'ä':
+                out += '\x84';
+                break;
+            case U'ï':
+                out += '\x8B';
+                break;
+            case U'ö':
+                out += '\x94';
+                break;
+            default:
+                fail("no CP437 byte for a letter of \"" + utf8 + "\"");
         }
     }
     return out;
@@ -85,13 +96,15 @@ const Step name_of_file("compressing {string} makes {string}", [](World& w, cons
     if (!fs::exists(p)) {
         write_all(p, "x");
     }
-    expect(ops::FileOperation::archive_name({p}) == a.str(1), "the archive is called " + ops::FileOperation::archive_name({p}));
+    expect(ops::FileOperation::archive_name({p}) == a.str(1),
+           "the archive is called " + ops::FileOperation::archive_name({p}));
 });
 
 const Step name_of_folder("compressing the folder {string} makes {string}", [](World& w, const StepArgs& a) {
     const fs::path p = w.path(a.str(0));
     fs::create_directories(p);
-    expect(ops::FileOperation::archive_name({p}) == a.str(1), "the archive is called " + ops::FileOperation::archive_name({p}));
+    expect(ops::FileOperation::archive_name({p}) == a.str(1),
+           "the archive is called " + ops::FileOperation::archive_name({p}));
 });
 
 const Step name_of_both("compressing a file and a folder together makes {string}", [](World& w, const StepArgs& a) {
@@ -172,67 +185,74 @@ const Step zip_escaping("a zip {string} with entries {string}, {string} and {str
     write_all(w.path(a.str(0)), build_zip({{a.str(1), "x"}, {a.str(2), "x"}, {a.str(3), "x"}}));
 });
 
-const Step zip_bomb("a zip {string} whose entry declares {int} bytes but inflates to {int} MB", [](World& w, const StepArgs& a) {
-    ZipEntrySpec bomb;
-    bomb.name = "big.bin";
-    bomb.zeros = static_cast<std::uint64_t>(a.integer(2)) << 20;
-    bomb.declared_size = a.integer(1);
-    write_all(w.path(a.str(0)), build_zip({bomb}));
-});
+const Step zip_bomb("a zip {string} whose entry declares {int} bytes but inflates to {int} MB",
+                    [](World& w, const StepArgs& a) {
+                        ZipEntrySpec bomb;
+                        bomb.name = "big.bin";
+                        bomb.zeros = static_cast<std::uint64_t>(a.integer(2)) << 20;
+                        bomb.declared_size = a.integer(1);
+                        write_all(w.path(a.str(0)), build_zip({bomb}));
+                    });
 
-const Step zip_nul("a zip {string} with an entry whose name contains a NUL character and an entry {string}", [](World& w, const StepArgs& a) {
-    write_all(w.path(a.str(0)), build_zip({{std::string("bad\0name.txt", 12), "x"}, {a.str(1), "x"}}));
-});
+const Step zip_nul("a zip {string} with an entry whose name contains a NUL character and an entry {string}",
+                   [](World& w, const StepArgs& a) {
+                       write_all(w.path(a.str(0)),
+                                 build_zip({{std::string("bad\0name.txt", 12), "x"}, {a.str(1), "x"}}));
+                   });
 
-const Step zip_names("a zip with a CP437 name {string} and a UTF-8 flagged name {string}", [](World& w, const StepArgs& a) {
-    ZipEntrySpec legacy;
-    legacy.name = to_cp437(a.str(0));
-    legacy.data = "legacy";
-    ZipEntrySpec utf8;
-    utf8.name = a.str(1);
-    utf8.data = "utf8";
-    utf8.utf8_flag = true;
-    const fs::path p = w.path("names.zip");
-    write_all(p, build_zip({legacy, utf8}));
-    ops_state(w).last_zip = p;
-});
+const Step zip_names("a zip with a CP437 name {string} and a UTF-8 flagged name {string}",
+                     [](World& w, const StepArgs& a) {
+                         ZipEntrySpec legacy;
+                         legacy.name = to_cp437(a.str(0));
+                         legacy.data = "legacy";
+                         ZipEntrySpec utf8;
+                         utf8.name = a.str(1);
+                         utf8.data = "utf8";
+                         utf8.utf8_flag = true;
+                         const fs::path p = w.path("names.zip");
+                         write_all(p, build_zip({legacy, utf8}));
+                         ops_state(w).last_zip = p;
+                     });
 
 // ---- results ----
 
-const Step round_trip("{string} holds the same files, contents and modification times (2 s precision)", [](World& w, const StepArgs& a) {
-    const OpsState& s = ops_state(w);
-    const fs::path out = w.path(a.str(0));
-    expect(fs::is_directory(out), "\"" + a.str(0) + "\" does not exist");
-    std::vector<std::string> expected;
-    for (const auto& src : s.compressed) {
-        expected.push_back(fs_util::to_utf8(src.filename()));
-    }
-    std::sort(expected.begin(), expected.end());
-    std::string want;
-    for (const auto& n : expected) {
-        want += want.empty() ? n : ", " + n;
-    }
-    expect(names_in(out) == want, "\"" + a.str(0) + "\" holds " + names_in(out) + ", not " + want);
-    for (const auto& src : s.compressed) {
-        expect_same_tree(src, out / src.filename(), 2000);
-    }
-});
+const Step round_trip("{string} holds the same files, contents and modification times (2 s precision)",
+                      [](World& w, const StepArgs& a) {
+                          const OpsState& s = ops_state(w);
+                          const fs::path out = w.path(a.str(0));
+                          expect(fs::is_directory(out), "\"" + a.str(0) + "\" does not exist");
+                          std::vector<std::string> expected;
+                          for (const auto& src : s.compressed) {
+                              expected.push_back(fs_util::to_utf8(src.filename()));
+                          }
+                          std::sort(expected.begin(), expected.end());
+                          std::string want;
+                          for (const auto& n : expected) {
+                              want += want.empty() ? n : ", " + n;
+                          }
+                          expect(names_in(out) == want,
+                                 "\"" + a.str(0) + "\" holds " + names_in(out) + ", not " + want);
+                          for (const auto& src : s.compressed) {
+                              expect_same_tree(src, out / src.filename(), 2000);
+                          }
+                      });
 
 const Step a_is_still_empty("{string} is still empty", [](World& w, const StepArgs& a) {
     expect(fs::is_directory(w.path(a.str(0))) && fs::is_empty(w.path(a.str(0))), "\"" + a.str(0) + "\" is not empty");
 });
 
-const Step nothing_outside("{string} does not exist and no {string} was written outside {string}", [](World& w, const StepArgs& a) {
-    expect(!fs::exists(w.path(a.str(0))), "\"" + a.str(0) + "\" was written");
-    expect(!fs::exists(fs::path("/") / a.str(1)) || os::is_windows(), "/" + a.str(1) + " was written");
-    const fs::path inside = w.path(a.str(2));
-    std::error_code ec;
-    for (fs::recursive_directory_iterator it(w.tmp(), ec), end; !ec && it != end; it.increment(ec)) {
-        if (it->path().filename() == a.str(1) && it->path().string().rfind(inside.string(), 0) != 0) {
-            fail(it->path().string() + " was written outside \"" + a.str(2) + "\"");
+const Step nothing_outside(
+    "{string} does not exist and no {string} was written outside {string}", [](World& w, const StepArgs& a) {
+        expect(!fs::exists(w.path(a.str(0))), "\"" + a.str(0) + "\" was written");
+        expect(!fs::exists(fs::path("/") / a.str(1)) || os::is_windows(), "/" + a.str(1) + " was written");
+        const fs::path inside = w.path(a.str(2));
+        std::error_code ec;
+        for (fs::recursive_directory_iterator it(w.tmp(), ec), end; !ec && it != end; it.increment(ec)) {
+            if (it->path().filename() == a.str(1) && it->path().string().rfind(inside.string(), 0) != 0) {
+                fail(it->path().string() + " was written outside \"" + a.str(2) + "\"");
+            }
         }
-    }
-});
+    });
 
 const Step was_extracted("{string} was extracted", [](World& w, const StepArgs& a) {
     expect(extracted_has(w, a.str(0)), "\"" + a.str(0) + "\" was not extracted: " + errors_text(ops_state(w).handle));
@@ -240,7 +260,8 @@ const Step was_extracted("{string} was extracted", [](World& w, const StepArgs& 
 
 const Step holds_nothing("{string} holds nothing", [](World& w, const StepArgs& a) {
     const fs::path p = w.path(a.str(0));
-    expect(fs::is_directory(p) && fs::is_empty(p), "\"" + a.str(0) + "\" holds " + (fs::is_directory(p) ? names_in(p) : "(not a folder)"));
+    expect(fs::is_directory(p) && fs::is_empty(p),
+           "\"" + a.str(0) + "\" holds " + (fs::is_directory(p) ? names_in(p) : "(not a folder)"));
 });
 
 const Step no_temp_folder("no temp folder is left", [](World& w, const StepArgs&) {
@@ -271,7 +292,8 @@ const Step both_names_exist("{string} and {string} exist in the extracted folder
     const auto result = ops_state(w).handle.result();
     expect(result && fs::is_directory(*result), "no folder was extracted");
     for (const auto& name : {a.str(0), a.str(1)}) {
-        expect(fs::exists(*result / fs_util::from_utf8(name)), "\"" + name + "\" is missing; the folder holds " + names_in(*result));
+        expect(fs::exists(*result / fs_util::from_utf8(name)),
+               "\"" + name + "\" is missing; the folder holds " + names_in(*result));
     }
 });
 

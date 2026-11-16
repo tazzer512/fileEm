@@ -1,13 +1,13 @@
 // The clipboard formats (pure, both platforms' encodings on any OS), URIs and the Qt glue on Qt's
 // offscreen platform (its clipboard lives inside the process; the system clipboard is never used).
+#include "platform/clipboard.h"
+
 #include <catch2/catch_test_macros.hpp>
 
-#include "qt_app.h"
-
 #include "core/fs_util.h"
-#include "platform/clipboard.h"
 #include "platform/file_clipboard.h"
 #include "platform/uri.h"
+#include "qt_app.h"
 
 using namespace fileem;
 using namespace fileem::platform;

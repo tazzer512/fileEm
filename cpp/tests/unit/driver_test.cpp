@@ -1,8 +1,8 @@
-#include <catch2/catch_test_macros.hpp>
+#include "driver.h"
 
 #include <QApplication>
+#include <catch2/catch_test_macros.hpp>
 
-#include "driver.h"
 #include "ui/main_window.h"
 
 TEST_CASE("the driver starts the main window offscreen", "[driver]") {

@@ -64,19 +64,19 @@ std::vector<fs::path> normalized_sources(const std::vector<fs::path>& in) {
 
 const char* verb(Kind kind) {
     switch (kind) {
-    case Kind::Copy:
-        return "copy";
-    case Kind::Move:
-        return "move";
-    case Kind::Delete:
-        return "delete";
-    case Kind::Trash:
-        return "trash";
-    case Kind::Compress:
-        return "compress";
-    case Kind::Extract:
-    case Kind::ExtractToFolder:
-        return "extract";
+        case Kind::Copy:
+            return "copy";
+        case Kind::Move:
+            return "move";
+        case Kind::Delete:
+            return "delete";
+        case Kind::Trash:
+            return "trash";
+        case Kind::Compress:
+            return "compress";
+        case Kind::Extract:
+        case Kind::ExtractToFolder:
+            return "extract";
     }
     return "process";
 }
@@ -324,15 +324,15 @@ void Impl::work() {
             check_cancel();
             try {
                 switch (kind) {
-                case Kind::Copy:
-                    copy_top(src);
-                    break;
-                case Kind::Move:
-                    move_top(src);
-                    break;
-                default:
-                    delete_tree(src, true);
-                    break;
+                    case Kind::Copy:
+                        copy_top(src);
+                        break;
+                    case Kind::Move:
+                        move_top(src);
+                        break;
+                    default:
+                        delete_tree(src, true);
+                        break;
                 }
             } catch (const IoError& e) {
                 error(src, e);
@@ -424,49 +424,49 @@ Impl::Measure Impl::measure(const std::vector<fs::path>& work_list) {
     for (const auto& src : work_list) {
         check_cancel();
         switch (kind) {
-        case Kind::Trash:
-            total.items += 1;
-            break;
-        case Kind::Compress: {
-            const Measure m = tree_size(src);
-            total.bytes += m.bytes;
-            total.items += m.items;
-            break;
-        }
-        case Kind::Extract:
-        case Kind::ExtractToFolder: {
-            // an unreadable archive counts nothing here; extract() reports it
-            if (const auto size = zip_size(src)) {
-                total.bytes += size->bytes;
-                total.items += size->entries;
-                new_bytes += size->bytes;
-            }
-            break;
-        }
-        case Kind::Delete:
-            total.items += tree_size(src).items;
-            break;
-        case Kind::Copy:
-        case Kind::Move:
-            if (kind == Kind::Move && is_rename(src)) {
+            case Kind::Trash:
                 total.items += 1;
-            } else {
+                break;
+            case Kind::Compress: {
                 const Measure m = tree_size(src);
                 total.bytes += m.bytes;
                 total.items += m.items;
-                if (!sys::exists_nofollow(target_dir / src.filename())) {
-                    new_bytes += m.bytes;
-                }
+                break;
             }
-            break;
+            case Kind::Extract:
+            case Kind::ExtractToFolder: {
+                // an unreadable archive counts nothing here; extract() reports it
+                if (const auto size = zip_size(src)) {
+                    total.bytes += size->bytes;
+                    total.items += size->entries;
+                    new_bytes += size->bytes;
+                }
+                break;
+            }
+            case Kind::Delete:
+                total.items += tree_size(src).items;
+                break;
+            case Kind::Copy:
+            case Kind::Move:
+                if (kind == Kind::Move && is_rename(src)) {
+                    total.items += 1;
+                } else {
+                    const Measure m = tree_size(src);
+                    total.bytes += m.bytes;
+                    total.items += m.items;
+                    if (!sys::exists_nofollow(target_dir / src.filename())) {
+                        new_bytes += m.bytes;
+                    }
+                }
+                break;
         }
     }
     if (new_bytes > 0) {
         const auto usable = free_space ? free_space(target_dir) : std::nullopt;
         if (usable && new_bytes > *usable) {
-            throw IoError("Not enough free space on the destination: " +
-                          formats::size(static_cast<std::int64_t>(new_bytes)) + " needed, " +
-                          formats::size(static_cast<std::int64_t>(*usable)) + " available.");
+            throw IoError(
+                "Not enough free space on the destination: " + formats::size(static_cast<std::int64_t>(new_bytes)) +
+                " needed, " + formats::size(static_cast<std::int64_t>(*usable)) + " available.");
         }
     }
     return total;
@@ -628,15 +628,15 @@ void Impl::transfer_directory(const fs::path& src, fs::path dst, const sys::Attr
 void Impl::transfer_file(const fs::path& src, fs::path dst, const sys::Attr& a, bool exists, bool move) {
     if (exists) {
         switch (resolve(src, dst)) {
-        case Resolution::Skip:
-            advance(a.size, 1);
-            return;
-        case Resolution::KeepBoth:
-            dst = fs_util::unique_name(dst, false);
-            exists = false;
-            break;
-        default:
-            break;  // replace, below
+            case Resolution::Skip:
+                advance(a.size, 1);
+                return;
+            case Resolution::KeepBoth:
+                dst = fs_util::unique_name(dst, false);
+                exists = false;
+                break;
+            default:
+                break;  // replace, below
         }
     }
 
@@ -786,10 +786,9 @@ void Impl::copy_file(const fs::path& src, const fs::path& dst, const sys::Attr& 
     const fs::path tmp = temp_sibling(dst);
     Cleanup remove_tmp([this, &tmp] { delete_quietly(tmp); });
     const bool chunked = a.size > FileOperation::kFastCopyLimit;
-    sys::copy_file_exclusive(
-        src, tmp, a, chunked ? FileOperation::kChunk : 0,
-        chunked ? sys::Checkpoint([this] { check_cancel(); }) : sys::Checkpoint(),
-        [this](std::uint64_t n) { advance(n, 0); });
+    sys::copy_file_exclusive(src, tmp, a, chunked ? FileOperation::kChunk : 0,
+                             chunked ? sys::Checkpoint([this] { check_cancel(); }) : sys::Checkpoint(),
+                             [this](std::uint64_t n) { advance(n, 0); });
     if (durable_copy) {
         flusher(tmp, src);
     }

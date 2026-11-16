@@ -8,12 +8,28 @@ namespace fileem::fixtures {
 
 namespace {
 
-void put16(Bytes& b, std::uint16_t v) { b.push_back(static_cast<std::uint8_t>(v >> 8)); b.push_back(static_cast<std::uint8_t>(v)); }
-void put32(Bytes& b, std::uint32_t v) { put16(b, static_cast<std::uint16_t>(v >> 16)); put16(b, static_cast<std::uint16_t>(v)); }
-void put16le(Bytes& b, std::uint16_t v) { b.push_back(static_cast<std::uint8_t>(v)); b.push_back(static_cast<std::uint8_t>(v >> 8)); }
-void put32le(Bytes& b, std::uint32_t v) { put16le(b, static_cast<std::uint16_t>(v)); put16le(b, static_cast<std::uint16_t>(v >> 16)); }
-void append(Bytes& a, const Bytes& b) { a.insert(a.end(), b.begin(), b.end()); }
-void append(Bytes& a, std::string_view s) { a.insert(a.end(), s.begin(), s.end()); }
+void put16(Bytes& b, std::uint16_t v) {
+    b.push_back(static_cast<std::uint8_t>(v >> 8));
+    b.push_back(static_cast<std::uint8_t>(v));
+}
+void put32(Bytes& b, std::uint32_t v) {
+    put16(b, static_cast<std::uint16_t>(v >> 16));
+    put16(b, static_cast<std::uint16_t>(v));
+}
+void put16le(Bytes& b, std::uint16_t v) {
+    b.push_back(static_cast<std::uint8_t>(v));
+    b.push_back(static_cast<std::uint8_t>(v >> 8));
+}
+void put32le(Bytes& b, std::uint32_t v) {
+    put16le(b, static_cast<std::uint16_t>(v));
+    put16le(b, static_cast<std::uint16_t>(v >> 16));
+}
+void append(Bytes& a, const Bytes& b) {
+    a.insert(a.end(), b.begin(), b.end());
+}
+void append(Bytes& a, std::string_view s) {
+    a.insert(a.end(), s.begin(), s.end());
+}
 
 /// The CRC-32 PNG chunks carry (bit by bit: only for test files).
 std::uint32_t crc32(const std::uint8_t* data, std::size_t n) {
@@ -53,7 +69,9 @@ Bytes hex(std::string_view s) {
 
 }  // namespace
 
-Bytes text(const std::string& s) { return Bytes(s.begin(), s.end()); }
+Bytes text(const std::string& s) {
+    return Bytes(s.begin(), s.end());
+}
 
 Bytes concat(const Bytes& a, const Bytes& b) {
     Bytes out = a;
@@ -70,7 +88,9 @@ Bytes png_claiming(std::uint32_t w, std::uint32_t h) {
     png_chunk(out, "IHDR", ihdr);
     // one scanline of the 1 x 1 picture (filter 0 + RGBA) as a stored deflate block
     const Bytes line = {0, 1, 2, 3, 255};
-    Bytes z = {0x78, 0x01, 0x01, static_cast<std::uint8_t>(line.size()), 0, static_cast<std::uint8_t>(~line.size() & 0xff), 0xff};
+    Bytes z = {
+        0x78, 0x01, 0x01, static_cast<std::uint8_t>(line.size()), 0, static_cast<std::uint8_t>(~line.size() & 0xff),
+        0xff};
     append(z, line);
     std::uint32_t a = 1;
     std::uint32_t b = 0;
@@ -186,8 +206,10 @@ Bytes tiff(bool big_endian, std::uint16_t magic, const std::vector<Ifd>& ifds) {
             u16(en.type);
             u32(en.count);
             std::uint32_t v = en.number;
-            if (en.kind == Ifd::Entry::Data) v = data_at[{i, e}];
-            if (en.kind == Ifd::Entry::Sub) v = at.at(en.index);
+            if (en.kind == Ifd::Entry::Data)
+                v = data_at[{i, e}];
+            if (en.kind == Ifd::Entry::Sub)
+                v = at.at(en.index);
             if (en.type == 3) {
                 u16(static_cast<std::uint16_t>(v));
                 u16(0);
@@ -217,8 +239,14 @@ Bytes raf(const Bytes& jpeg) {
     Bytes b(100, 0);
     std::memcpy(b.data(), "FUJIFILMCCD-RAW 0201FF383501", 28);
     const std::uint32_t len = static_cast<std::uint32_t>(jpeg.size());
-    const std::uint8_t head[8] = {0, 0, 0, 100, static_cast<std::uint8_t>(len >> 24), static_cast<std::uint8_t>(len >> 16),
-                                  static_cast<std::uint8_t>(len >> 8), static_cast<std::uint8_t>(len)};
+    const std::uint8_t head[8] = {0,
+                                  0,
+                                  0,
+                                  100,
+                                  static_cast<std::uint8_t>(len >> 24),
+                                  static_cast<std::uint8_t>(len >> 16),
+                                  static_cast<std::uint8_t>(len >> 8),
+                                  static_cast<std::uint8_t>(len)};
     std::memcpy(&b[84], head, 8);
     append(b, jpeg);
     return b;
@@ -261,11 +289,13 @@ Bytes pack_bits(const Bytes& row) {
             i += run;
         } else {
             const std::size_t start = i;
-            while (i < row.size() && i - start < 128 && !(i + 2 < row.size() && row[i] == row[i + 1] && row[i] == row[i + 2])) {
+            while (i < row.size() && i - start < 128 &&
+                   !(i + 2 < row.size() && row[i] == row[i + 1] && row[i] == row[i + 2])) {
                 ++i;
             }
             out.push_back(static_cast<std::uint8_t>(i - start - 1));
-            out.insert(out.end(), row.begin() + static_cast<std::ptrdiff_t>(start), row.begin() + static_cast<std::ptrdiff_t>(i));
+            out.insert(out.end(), row.begin() + static_cast<std::ptrdiff_t>(start),
+                       row.begin() + static_cast<std::ptrdiff_t>(i));
         }
     }
     return out;
@@ -293,20 +323,25 @@ Bytes psd(const Psd& d) {
     }
     put16(out, d.compression);
     if (d.compression == 0) {
-        for (const auto& p : d.planes) append(out, p);
+        for (const auto& p : d.planes)
+            append(out, p);
     } else if (d.compression == 1) {
         std::vector<Bytes> rows;
         for (const auto& p : d.planes) {
             for (std::size_t at = 0; at < p.size(); at += std::max<std::size_t>(row_bytes, 1)) {
                 const std::size_t end = std::min(p.size(), at + std::max<std::size_t>(row_bytes, 1));
-                rows.push_back(pack_bits(Bytes(p.begin() + static_cast<std::ptrdiff_t>(at), p.begin() + static_cast<std::ptrdiff_t>(end))));
+                rows.push_back(pack_bits(
+                    Bytes(p.begin() + static_cast<std::ptrdiff_t>(at), p.begin() + static_cast<std::ptrdiff_t>(end))));
             }
         }
         for (const auto& r : rows) {
-            if (d.version == 2) put32(out, static_cast<std::uint32_t>(r.size()));
-            else put16(out, static_cast<std::uint16_t>(r.size()));
+            if (d.version == 2)
+                put32(out, static_cast<std::uint32_t>(r.size()));
+            else
+                put16(out, static_cast<std::uint16_t>(r.size()));
         }
-        for (const auto& r : rows) append(out, r);
+        for (const auto& r : rows)
+            append(out, r);
     } else {
         append(out, Bytes{1, 2, 3, 4});  // pretend ZIP data
     }

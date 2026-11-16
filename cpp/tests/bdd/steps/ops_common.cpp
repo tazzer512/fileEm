@@ -1,9 +1,9 @@
 // Shared helpers of the file operation steps (see ops_state.h).
 #include <algorithm>
 #include <chrono>
-#include <set>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <stdexcept>
 #include <thread>
 
@@ -86,13 +86,13 @@ std::string names_in(const opsfs::path& dir) {
     return out;
 }
 
-
 /// Same names, bytes and modification times below `a` and `b` (within `tolerance_ms`).
 void expect_same_tree(const opsfs::path& a, const opsfs::path& b, long long tolerance_ms) {
     expect(opsfs::exists(a), a.string() + " does not exist");
     expect(opsfs::exists(b), b.string() + " does not exist");
     const auto close_enough = [&](const opsfs::path& x, const opsfs::path& y) {
-        const auto delta = std::chrono::duration_cast<std::chrono::milliseconds>(opsfs::last_write_time(x) - opsfs::last_write_time(y));
+        const auto delta = std::chrono::duration_cast<std::chrono::milliseconds>(opsfs::last_write_time(x) -
+                                                                                 opsfs::last_write_time(y));
         return std::abs(delta.count()) <= tolerance_ms;
     };
     expect(close_enough(a, b), "modification times of " + a.string() + " and " + b.string() + " differ");
@@ -113,7 +113,6 @@ void expect_same_tree(const opsfs::path& a, const opsfs::path& b, long long tole
         expect(read_all(a) == read_all(b), a.string() + " and " + b.string() + " differ in content");
     }
 }
-
 
 bool wait_until_true(const std::function<bool()>& condition, std::chrono::milliseconds timeout) {
     const auto end = std::chrono::steady_clock::now() + timeout;
@@ -138,11 +137,12 @@ std::shared_ptr<ops::ConflictHandler> answering(OpsState& s, const std::string& 
         fail("unknown answer \"" + answer + "\"");
     }
     OpsState* state = &s;
-    return std::make_shared<ops::FunctionConflictHandler>([state, r, for_all](const opsfs::path&, const opsfs::path& target) {
-        const std::lock_guard lock(state->mutex);
-        state->asked.push_back(fs_util::to_utf8(target.filename()));
-        return ops::Decision{r, for_all};
-    });
+    return std::make_shared<ops::FunctionConflictHandler>(
+        [state, r, for_all](const opsfs::path&, const opsfs::path& target) {
+            const std::lock_guard lock(state->mutex);
+            state->asked.push_back(fs_util::to_utf8(target.filename()));
+            return ops::Decision{r, for_all};
+        });
 }
 
 void prepare(World& w, ops::Kind kind, std::vector<opsfs::path> sources, const opsfs::path& target,

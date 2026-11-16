@@ -4,8 +4,8 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
-#include <windows.h>
 #include <shellapi.h>
+#include <windows.h>
 
 #include "core/fs_util.h"
 #include "platform/process.h"
@@ -43,8 +43,8 @@ public:
         PROCESS_INFORMATION pi{};
         const std::wstring dir = cwd.wstring();
         if (!::CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE,
-                              CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, nullptr,
-                              dir.empty() ? nullptr : dir.c_str(), &si, &pi)) {
+                              CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, nullptr, dir.empty() ? nullptr : dir.c_str(),
+                              &si, &pi)) {
             return last_error(argv[0]);
         }
         ::CloseHandle(pi.hThread);
@@ -74,8 +74,8 @@ public:
         si.hStdInput = ::GetStdHandle(STD_INPUT_HANDLE);
         PROCESS_INFORMATION pi{};
         std::wstring command = windows_command_line(argv);
-        const BOOL ok = ::CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
-                                         nullptr, nullptr, &si, &pi);
+        const BOOL ok = ::CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
+                                         nullptr, &si, &pi);
         ::CloseHandle(write_end);
         if (!ok) {
             result.error = last_error(argv[0]);
@@ -131,8 +131,8 @@ public:
     std::string open_file(const std::filesystem::path& p) override {
         // The path is the one "file" argument: no command line is built, so "a b&c.txt" stays whole.
         const std::wstring file = p.wstring();
-        const auto result = reinterpret_cast<INT_PTR>(
-            ::ShellExecuteW(nullptr, L"open", file.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+        const auto result =
+            reinterpret_cast<INT_PTR>(::ShellExecuteW(nullptr, L"open", file.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
         return result > 32 ? std::string() : "Windows could not open " + fs_util::to_utf8(p.filename());
     }
 };

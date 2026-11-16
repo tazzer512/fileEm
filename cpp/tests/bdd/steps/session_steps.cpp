@@ -9,8 +9,8 @@
 #ifdef _WIN32
 #include <stdlib.h>
 #endif
-#include <string>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "core/os.h"
@@ -61,27 +61,29 @@ bool flag(const std::string& word) {
     return word == "true";
 }
 
-const fileem::bdd::Step missing_file("a session file {string} that does not exist yet", [](World& w, const StepArgs& a) {
-    SessionWorld& s = sw(w);
-    s.file = w.path(a.str(0));
-    s.session = Session::load(s.file);
-});
+const fileem::bdd::Step missing_file("a session file {string} that does not exist yet",
+                                     [](World& w, const StepArgs& a) {
+                                         SessionWorld& s = sw(w);
+                                         s.file = w.path(a.str(0));
+                                         s.session = Session::load(s.file);
+                                     });
 
-const fileem::bdd::Step put_all(
-    "I put text {string}, int {int}, double {float} and bool {word} and save", [](World& w, const StepArgs& a) {
-        Session& s = sw(w).get_session(w);
-        s.put("text", a.str(0));
-        s.put_int("int", a.integer(1));
-        s.put_double("double", number(a.str(2)));
-        s.put_bool("bool", flag(a.str(3)));
-        s.save();
-    });
+const fileem::bdd::Step put_all("I put text {string}, int {int}, double {float} and bool {word} and save",
+                                [](World& w, const StepArgs& a) {
+                                    Session& s = sw(w).get_session(w);
+                                    s.put("text", a.str(0));
+                                    s.put_int("int", a.integer(1));
+                                    s.put_double("double", number(a.str(2)));
+                                    s.put_bool("bool", flag(a.str(3)));
+                                    s.save();
+                                });
 
-const fileem::bdd::Step file_exists_with_parents(
-    "the file exists, its missing parent folders created", [](World& w, const StepArgs&) {
-        SessionWorld& s = sw(w);
-        expect(fs::is_regular_file(s.session_file(w)), "no session file at " + s.session_file(w).string());
-    });
+const fileem::bdd::Step file_exists_with_parents("the file exists, its missing parent folders created",
+                                                 [](World& w, const StepArgs&) {
+                                                     SessionWorld& s = sw(w);
+                                                     expect(fs::is_regular_file(s.session_file(w)),
+                                                            "no session file at " + s.session_file(w).string());
+                                                 });
 
 const fileem::bdd::Step loading_gives_all(
     "loading it gives text {string}, int {int}, double {float} and bool {word}", [](World& w, const StepArgs& a) {
@@ -103,7 +105,8 @@ const fileem::bdd::Step int_default("int {string} with default {int} is {int}", 
     expect(got == a.integer(2), "got " + std::to_string(got));
 });
 
-const fileem::bdd::Step double_default("double {string} with default {float} is {float}", [](World& w, const StepArgs& a) {
+const fileem::bdd::Step double_default("double {string} with default {float} is {float}", [](World& w,
+                                                                                             const StepArgs& a) {
     const double got = sw(w).get_session(w).get_double(a.str(0), number(a.str(1)));
     expect(near(got, number(a.str(2))), "got " + std::to_string(got));
 });
@@ -117,17 +120,19 @@ const fileem::bdd::Step text_missing("text {string} with no default is missing",
     expect(!sw(w).get_session(w).get(a.str(0)).has_value(), a.str(0) + " has a value");
 });
 
-const fileem::bdd::Step text_default("text {string} with default {string} is {string}", [](World& w, const StepArgs& a) {
-    const std::string got = sw(w).get_session(w).get(a.str(0), a.str(1));
-    expect(got == a.str(2), "got \"" + got + "\"");
-});
+const fileem::bdd::Step text_default("text {string} with default {string} is {string}",
+                                     [](World& w, const StepArgs& a) {
+                                         const std::string got = sw(w).get_session(w).get(a.str(0), a.str(1));
+                                         expect(got == a.str(2), "got \"" + got + "\"");
+                                     });
 
-const fileem::bdd::Step prefix_keys("a session with {string}, {string} and {string} = {string}", [](World& w, const StepArgs& a) {
-    Session& s = sw(w).get_session(w);
-    s.put(a.str(0), "/a");
-    s.put(a.str(1), "/b");
-    s.put(a.str(2), a.str(3));
-});
+const fileem::bdd::Step prefix_keys("a session with {string}, {string} and {string} = {string}",
+                                    [](World& w, const StepArgs& a) {
+                                        Session& s = sw(w).get_session(w);
+                                        s.put(a.str(0), "/a");
+                                        s.put(a.str(1), "/b");
+                                        s.put(a.str(2), a.str(3));
+                                    });
 
 const fileem::bdd::Step remove_prefix("I remove the prefix {string}", [](World& w, const StepArgs& a) {
     sw(w).get_session(w).remove_prefix(a.str(0));
@@ -144,11 +149,12 @@ const fileem::bdd::Step still_there("{string} is still {int}", [](World& w, cons
     expect(got == a.integer(1), a.str(0) + " is " + std::to_string(got));
 });
 
-const fileem::bdd::Step corrupt_file(
-    "a session file containing invalid escapes and binary garbage", [](World& w, const StepArgs&) {
-        SessionWorld& s = sw(w);
-        write_bytes(s.session_file(w), std::string("k=\\uZZ\n\xff\xfe\x00\x80garbage\\u12\n", 22));
-    });
+const fileem::bdd::Step corrupt_file("a session file containing invalid escapes and binary garbage",
+                                     [](World& w, const StepArgs&) {
+                                         SessionWorld& s = sw(w);
+                                         write_bytes(s.session_file(w),
+                                                     std::string("k=\\uZZ\n\xff\xfe\x00\x80garbage\\u12\n", 22));
+                                     });
 
 const fileem::bdd::Step load_it("I load it", [](World& w, const StepArgs&) {
     SessionWorld& s = sw(w);
@@ -161,17 +167,19 @@ const fileem::bdd::Step saved_session("a saved session with {string} = {string}"
     s.save();
 });
 
-const fileem::bdd::Step delete_and_save("I delete the file and save again without changes", [](World& w, const StepArgs&) {
-    SessionWorld& s = sw(w);
-    fs::remove(s.session_file(w));
-    s.get_session(w).save();
-});
+const fileem::bdd::Step delete_and_save("I delete the file and save again without changes",
+                                        [](World& w, const StepArgs&) {
+                                            SessionWorld& s = sw(w);
+                                            fs::remove(s.session_file(w));
+                                            s.get_session(w).save();
+                                        });
 
 const fileem::bdd::Step not_written("the file is not written", [](World& w, const StepArgs&) {
     expect(!fs::exists(sw(w).session_file(w)), "the unchanged session was written again");
 });
 
-const fileem::bdd::Step nothing_in_background("a background save has nothing to write either", [](World& w, const StepArgs&) {
+const fileem::bdd::Step nothing_in_background("a background save has nothing to write either", [](World& w,
+                                                                                                  const StepArgs&) {
     expect(!sw(w).get_session(w).save_in_background().valid(), "a background write was queued");
 });
 
@@ -181,18 +189,20 @@ const fileem::bdd::Step put_and_save("I put {string} = {string} and save", [](Wo
     s.save();
 });
 
-const fileem::bdd::Step put_and_save_sync("I put {string} = {string} and save synchronously", [](World& w, const StepArgs& a) {
-    Session& s = sw(w).get_session(w);
-    s.put(a.str(0), a.str(1));
-    s.save();
-});
+const fileem::bdd::Step put_and_save_sync("I put {string} = {string} and save synchronously",
+                                          [](World& w, const StepArgs& a) {
+                                              Session& s = sw(w).get_session(w);
+                                              s.put(a.str(0), a.str(1));
+                                              s.save();
+                                          });
 
-const fileem::bdd::Step put_and_save_bg("I put {string} = {string} and save in the background", [](World& w, const StepArgs& a) {
-    SessionWorld& s = sw(w);
-    s.get_session(w).put(a.str(0), a.str(1));
-    s.pending = s.get_session(w).save_in_background();
-    expect(s.pending.valid(), "nothing was queued");
-});
+const fileem::bdd::Step put_and_save_bg("I put {string} = {string} and save in the background",
+                                        [](World& w, const StepArgs& a) {
+                                            SessionWorld& s = sw(w);
+                                            s.get_session(w).put(a.str(0), a.str(1));
+                                            s.pending = s.get_session(w).save_in_background();
+                                            expect(s.pending.valid(), "nothing was queued");
+                                        });
 
 const fileem::bdd::Step loading_gives_one("loading it gives {string} = {string}", [](World& w, const StepArgs& a) {
     SessionWorld& s = sw(w);
@@ -211,23 +221,25 @@ const fileem::bdd::Step folder_holds_only("the session's folder holds only {stri
     expect(names.size() == 1 && names[0] == a.str(0), "the folder holds " + std::to_string(names.size()) + " entries");
 });
 
-const fileem::bdd::Step held_save("a background save of {string} = {string} that is held before writing", [](World& w, const StepArgs& a) {
-    SessionWorld& s = sw(w);
-    Session& session = s.get_session(w);
-    s.held = std::make_shared<fileem::bdd::HeldWrite>();
-    auto held = s.held;
-    session.set_before_background_write([held] {
-        std::unique_lock lock(held->mutex);
-        held->reached = true;
-        held->cv.notify_all();
-        held->cv.wait(lock, [&] { return held->released; });
-    });
-    session.put(a.str(0), a.str(1));
-    s.pending = session.save_in_background();
-    expect(s.pending.valid(), "nothing was queued");
-    std::unique_lock lock(held->mutex);
-    expect(held->cv.wait_for(lock, 10s, [&] { return held->reached; }), "the writer never reached the hold");
-});
+const fileem::bdd::Step held_save("a background save of {string} = {string} that is held before writing",
+                                  [](World& w, const StepArgs& a) {
+                                      SessionWorld& s = sw(w);
+                                      Session& session = s.get_session(w);
+                                      s.held = std::make_shared<fileem::bdd::HeldWrite>();
+                                      auto held = s.held;
+                                      session.set_before_background_write([held] {
+                                          std::unique_lock lock(held->mutex);
+                                          held->reached = true;
+                                          held->cv.notify_all();
+                                          held->cv.wait(lock, [&] { return held->released; });
+                                      });
+                                      session.put(a.str(0), a.str(1));
+                                      s.pending = session.save_in_background();
+                                      expect(s.pending.valid(), "nothing was queued");
+                                      std::unique_lock lock(held->mutex);
+                                      expect(held->cv.wait_for(lock, 10s, [&] { return held->reached; }),
+                                             "the writer never reached the hold");
+                                  });
 
 const fileem::bdd::Step release_held("the held background save is released", [](World& w, const StepArgs&) {
     SessionWorld& s = sw(w);
@@ -248,11 +260,12 @@ const fileem::bdd::Step fails_quietly("the save fails without an error dialog", 
     expect(!fs::exists(sw(w).session_file(w)), "the save did not fail");
 });
 
-const fileem::bdd::Step unblock_and_save("the blocking file is removed and I save again without changes", [](World& w, const StepArgs&) {
-    SessionWorld& s = sw(w);
-    fs::remove(w.path("blocker"));
-    s.get_session(w).save();
-});
+const fileem::bdd::Step unblock_and_save("the blocking file is removed and I save again without changes",
+                                         [](World& w, const StepArgs&) {
+                                             SessionWorld& s = sw(w);
+                                             fs::remove(w.path("blocker"));
+                                             s.get_session(w).save();
+                                         });
 
 // "Then the session has ..." is the common step of the spec; the app's own session joins it with
 // the UI milestones.
@@ -305,7 +318,8 @@ void with_environment(const std::vector<std::pair<const char*, std::string>>& va
     restore();
 }
 
-const fileem::bdd::Step linux_config("on Linux the session lives in {string} (default {string})", [](World& w, const StepArgs&) {
+const fileem::bdd::Step linux_config("on Linux the session lives in {string} (default {string})", [](World& w,
+                                                                                                     const StepArgs&) {
     if (!fileem::os::is_linux()) {
         return;  // the other step checks this platform's rule
     }
@@ -315,7 +329,8 @@ const fileem::bdd::Step linux_config("on Linux the session lives in {string} (de
         expect(fileem::os::config_dir() == fs::path(xdg) / "fileem", "XDG_CONFIG_HOME is not honoured");
     });
     with_environment({{"HOME", home}}, [&] {
-        expect(fileem::os::config_dir() == fs::path(home) / ".config" / "fileem", "the default is not ~/.config/fileem");
+        expect(fileem::os::config_dir() == fs::path(home) / ".config" / "fileem",
+               "the default is not ~/.config/fileem");
     });
 });
 

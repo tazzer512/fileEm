@@ -2,7 +2,6 @@
 // has the same format. tests/data/java_session.properties was produced by running the real
 // com.fileem.Session class (see tests/data/README in CPP.md), not written by hand.
 #include <catch2/catch_test_macros.hpp>
-
 #include <filesystem>
 #include <fstream>
 #include <sstream>

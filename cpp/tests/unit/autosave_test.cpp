@@ -1,12 +1,12 @@
 // Autosave: the timer logic (no Java test exists; the scenarios do not cover it either).
-#include <catch2/catch_test_macros.hpp>
+#include "core/autosave.h"
 
 #include <atomic>
+#include <catch2/catch_test_macros.hpp>
 #include <chrono>
-#include <thread>
 #include <filesystem>
+#include <thread>
 
-#include "core/autosave.h"
 #include "temp_dir.h"
 
 using namespace fileem;
@@ -20,7 +20,8 @@ struct Fixture {
     ManualTicker ticker;
     int collected = 0;
     int value = 0;
-    Autosave autosave{*session, [this] {
+    Autosave autosave{*session,
+                      [this] {
                           ++collected;
                           session->put_int("v", value);
                       },

@@ -1,12 +1,12 @@
 #include "img/jpeg2000.h"
 
+#include <openjpeg.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
 #include <memory>
-
-#include <openjpeg.h>
 
 #include "core/image_extensions.h"
 
@@ -91,7 +91,8 @@ struct Decoder {
             return false;
         }
         src.read(0, head.size(), head.data());
-        static constexpr std::array<std::uint8_t, 12> jp2_signature = {0, 0, 0, 0x0c, 'j', 'P', ' ', ' ', 0x0d, 0x0a, 0x87, 0x0a};
+        static constexpr std::array<std::uint8_t, 12> jp2_signature = {0,   0,   0,    0x0c, 'j',  'P',
+                                                                       ' ', ' ', 0x0d, 0x0a, 0x87, 0x0a};
         OPJ_CODEC_FORMAT format;
         if (head == jp2_signature) {
             format = OPJ_CODEC_JP2;
@@ -135,7 +136,9 @@ struct Decoder {
         if (raw == nullptr) {
             return 0;
         }
-        const int n = raw->m_default_tile_info.tccp_info != nullptr ? static_cast<int>(raw->m_default_tile_info.tccp_info[0].numresolutions) - 1 : 0;
+        const int n = raw->m_default_tile_info.tccp_info != nullptr
+                          ? static_cast<int>(raw->m_default_tile_info.tccp_info[0].numresolutions) - 1
+                          : 0;
         opj_destroy_cstr_info(&raw);
         return std::clamp(n, 0, 32);
     }
@@ -153,7 +156,8 @@ std::uint8_t to8(std::int64_t v, unsigned prec, bool sgnd) {
         return 0;
     }
     const std::int64_t max = (static_cast<std::int64_t>(1) << prec) - 1;
-    return static_cast<std::uint8_t>(std::lround(static_cast<double>(std::clamp<std::int64_t>(v, 0, max)) * 255.0 / static_cast<double>(max)));
+    return static_cast<std::uint8_t>(
+        std::lround(static_cast<double>(std::clamp<std::int64_t>(v, 0, max)) * 255.0 / static_cast<double>(max)));
 }
 
 std::uint8_t clamp8(double v) {
@@ -226,7 +230,8 @@ std::optional<Image> to_image(const opj_image_t& img, int full_w, int full_h, co
             if (cmyk) {
                 const unsigned k = 255u - sample(colors[3], x, y);
                 for (int i = 0; i < 3; ++i) {
-                    o[i] = static_cast<std::uint8_t>((255u - sample(colors[static_cast<std::size_t>(i)], x, y)) * k / 255u);
+                    o[i] = static_cast<std::uint8_t>((255u - sample(colors[static_cast<std::size_t>(i)], x, y)) * k /
+                                                     255u);
                 }
             } else if (grey) {
                 o[0] = o[1] = o[2] = sample(colors[0], x, y);
@@ -298,7 +303,8 @@ std::optional<Image> read(Source& source, int max_side, const std::stop_token& s
     // halvings: as many as keep the longer side at least the limit
     const std::int64_t longer = std::max(full_w, full_h);
     unsigned skip = 0;
-    while (static_cast<int>(skip) < levels && (longer + (std::int64_t{2} << skip) - 1) / (std::int64_t{2} << skip) >= limit) {
+    while (static_cast<int>(skip) < levels &&
+           (longer + (std::int64_t{2} << skip) - 1) / (std::int64_t{2} << skip) >= limit) {
         ++skip;
     }
     Decoder d;
@@ -310,13 +316,16 @@ std::optional<Image> read(Source& source, int max_side, const std::stop_token& s
         return std::nullopt;
     }
     // the decoded size, from the header: nothing is allocated before it is known to be affordable
-    const std::uint64_t rw = ((static_cast<std::uint64_t>(im.x1) + (1ull << skip) - 1) >> skip) - ((static_cast<std::uint64_t>(im.x0) + (1ull << skip) - 1) >> skip);
-    const std::uint64_t rh = ((static_cast<std::uint64_t>(im.y1) + (1ull << skip) - 1) >> skip) - ((static_cast<std::uint64_t>(im.y0) + (1ull << skip) - 1) >> skip);
+    const std::uint64_t rw = ((static_cast<std::uint64_t>(im.x1) + (1ull << skip) - 1) >> skip) -
+                             ((static_cast<std::uint64_t>(im.x0) + (1ull << skip) - 1) >> skip);
+    const std::uint64_t rh = ((static_cast<std::uint64_t>(im.y1) + (1ull << skip) - 1) >> skip) -
+                             ((static_cast<std::uint64_t>(im.y0) + (1ull << skip) - 1) >> skip);
     if (rw == 0 || rh == 0 || rw * rh > MAX_DECODE_PIXELS) {
         return std::nullopt;
     }
     check(stop);
-    if (!opj_decode(d.codec.get(), d.stream.get(), d.image.get()) || !opj_end_decompress(d.codec.get(), d.stream.get())) {
+    if (!opj_decode(d.codec.get(), d.stream.get(), d.image.get()) ||
+        !opj_end_decompress(d.codec.get(), d.stream.get())) {
         return std::nullopt;
     }
     check(stop);

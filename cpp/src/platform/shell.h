@@ -45,9 +45,9 @@ public:
     /// The command that opens a terminal in `dir`, or nullopt when none is installed.
     /// `env_terminal` is $TERMINAL. The program is also started with `dir` as working directory,
     /// for terminals without a flag.
-    static std::optional<std::vector<std::string>> terminal_command(
-        const std::filesystem::path& dir, const std::string& env_terminal, const Installed& installed,
-        Os os = current_os());
+    static std::optional<std::vector<std::string>> terminal_command(const std::filesystem::path& dir,
+                                                                    const std::string& env_terminal,
+                                                                    const Installed& installed, Os os = current_os());
 
     /// Windows Terminal splits its command line into commands at every `;`, also inside quotes: a
     /// folder named `a;calc` would start `calc`. `\;` is its escape for a literal one.

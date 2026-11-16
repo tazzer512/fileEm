@@ -1,11 +1,10 @@
 // Port of EtaTest.
+#include "core/eta.h"
+
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
-
 #include <cmath>
 #include <cstdint>
-
-#include "core/eta.h"
 
 using fileem::Eta;
 
@@ -54,7 +53,7 @@ TEST_CASE("theEstimateFollowsAChangeInSpeed", "[eta]") {
 TEST_CASE("aResetForgetsThePauseSoWaitingDoesNotLookSlow", "[eta]") {
     Eta eta;
     const auto done = feed(eta, 0, 10 * MB, 0, 5);
-    eta.reset();  // paused from 5 s to 600 s
+    eta.reset();                              // paused from 5 s to 600 s
     CHECK(eta.seconds_left(200 * MB) == -1);  // measures afresh after resuming
     feed(eta, done + 10 * MB, 10 * MB, 600, 603);
     CHECK(eta.rate() == Catch::Approx(10.0 * MB).margin(1));  // the pause doesn't count as slow progress

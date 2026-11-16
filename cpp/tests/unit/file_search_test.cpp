@@ -72,7 +72,7 @@ using V = std::vector<std::string>;
 TEST_CASE("FileSearchTest.wildcardsAndPlainText", "[search]") {
     const auto jpg = *matcher("*.jpg");
     CHECK(jpg("a.jpg"));
-    CHECK(jpg("PHOTO.JPG"));  // case doesn't matter
+    CHECK(jpg("PHOTO.JPG"));   // case doesn't matter
     CHECK(!jpg("a.jpg.txt"));  // the whole name has to match
     CHECK(!jpg("ajpg"));
 
@@ -96,7 +96,7 @@ TEST_CASE("FileSearchTest.wildcardsAndPlainText", "[search]") {
     CHECK((*matcher("*"))("anything"));
     CHECK(!matcher(""));
     CHECK(!matcher("  ;  "));
-    CHECK((*matcher("*.jpg"))("\xc3\x84.jpg"));  // non-ASCII names are fine
+    CHECK((*matcher("*.jpg"))("\xc3\x84.jpg"));      // non-ASCII names are fine
     CHECK((*matcher("\xc3\xa4*"))("\xc3\x84rger"));  // and fold their case
 }
 
@@ -144,7 +144,8 @@ TEST_CASE("FileSearchTest.exclusionsApplyInEveryFolder", "[search]") {
 
 TEST_CASE("FileSearchTest.searchesEveryFolderBelowAndFindsFoldersToo", "[search]") {
     TempDir dir;
-    tree(dir.path(), {"top.jpg", "notes.txt", "a/b/c/deep.JPG", "a/b/other.png", "photos.jpg/", "photos.jpg/inside.txt"});
+    tree(dir.path(),
+         {"top.jpg", "notes.txt", "a/b/c/deep.JPG", "a/b/other.png", "photos.jpg/", "photos.jpg/inside.txt"});
     const auto r = search_in(dir.path(), "*.jpg", false);
     CHECK(r.found == V{"a/b/c/deep.JPG", "photos.jpg", "top.jpg"});
     CHECK(r.complete);
@@ -246,7 +247,10 @@ TEST_CASE("FileSearchTest.stopsWhenTheListenerHasEnoughOrTheThreadIsInterrupted"
         explicit StopAfterFirst(std::stop_source& s) : source(s) {}
         std::stop_source& source;
         int n = 0;
-        void found(const FileEntry&) override { ++n; source.request_stop(); }
+        void found(const FileEntry&) override {
+            ++n;
+            source.request_stop();
+        }
     };
     std::stop_source later;
     StopAfterFirst after(later);

@@ -1,11 +1,11 @@
 // The Trash code that can be tested without the real Trash: the freedesktop fallback into a temp
 // data home, the path encoding, and the real backend only for items that do not exist.
-#include <catch2/catch_test_macros.hpp>
+#include "ops/trash.h"
 
+#include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 
 #include "core/os.h"
-#include "ops/trash.h"
 #include "ops_support.h"
 
 using namespace fileem;

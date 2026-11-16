@@ -92,20 +92,19 @@ const fileem::bdd::Step mix_step("a mix of names with digits, case variants, lea
                                      }
                                  });
 
-const fileem::bdd::Step opposite_step("comparing any two names in both directions gives opposite signs",
-                                      [](World& w, const StepArgs&) {
-                                          const auto& samples = w.state<State>().samples;
-                                          for (const auto& a : samples) {
-                                              for (const auto& b : samples) {
-                                                  if (sign(natural_order::compare(a, b)) !=
-                                                      -sign(natural_order::compare(b, a))) {
-                                                      throw std::runtime_error("inconsistent: \"" + a + "\" vs \"" + b + "\"");
-                                                  }
-                                              }
-                                          }
-                                          auto sorted = samples;
-                                          std::sort(sorted.begin(), sorted.end(), natural_order::Less{});
-                                      });
+const fileem::bdd::Step opposite_step(
+    "comparing any two names in both directions gives opposite signs", [](World& w, const StepArgs&) {
+        const auto& samples = w.state<State>().samples;
+        for (const auto& a : samples) {
+            for (const auto& b : samples) {
+                if (sign(natural_order::compare(a, b)) != -sign(natural_order::compare(b, a))) {
+                    throw std::runtime_error("inconsistent: \"" + a + "\" vs \"" + b + "\"");
+                }
+            }
+        }
+        auto sorted = samples;
+        std::sort(sorted.begin(), sorted.end(), natural_order::Less{});
+    });
 
 const fileem::bdd::Step identical_step("only identical strings compare equal", [](World& w, const StepArgs&) {
     const auto& samples = w.state<State>().samples;
@@ -144,7 +143,8 @@ const fileem::bdd::Step no_date_step("a missing date is shown as {string}", [](W
 const fileem::bdd::Step epoch_step("the epoch is shown as a non-empty short date and a non-empty long date",
                                    [](World&, const StepArgs&) {
                                        const std::optional<fileem::FileTime> epoch = fileem::FileTime{};
-                                       if (fileem::formats::date(epoch).empty() || fileem::formats::date_long(epoch).empty()) {
+                                       if (fileem::formats::date(epoch).empty() ||
+                                           fileem::formats::date_long(epoch).empty()) {
                                            throw std::runtime_error("the epoch has no date");
                                        }
                                    });

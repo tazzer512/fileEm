@@ -5,8 +5,8 @@
 #include <mutex>
 
 #include "core/file_types.h"
-#include "core/image_extensions.h"
 #include "core/fs_util.h"
+#include "core/image_extensions.h"
 #include "img/jpeg2000.h"
 #include "img/netpbm.h"
 #include "img/psd.h"
@@ -30,7 +30,8 @@ std::string lower(std::string_view s) {
 }
 
 /// An embedded JPEG (raw files, Photoshop thumbnails): shrunk, then turned by `orientation`.
-std::optional<Image> decode_jpeg(const std::vector<std::uint8_t>& jpeg, int max_side, int orientation, const std::stop_token& stop) {
+std::optional<Image> decode_jpeg(const std::vector<std::uint8_t>& jpeg, int max_side, int orientation,
+                                 const std::stop_token& stop) {
     const auto decoder = common_decoder();
     if (!decoder) {
         return std::nullopt;
@@ -45,7 +46,8 @@ std::optional<Image> decode_jpeg(const std::vector<std::uint8_t>& jpeg, int max_
     return oriented(std::move(fitted), orientation, stop);
 }
 
-std::optional<Image> decode_any(Source& source, std::string_view ext, int max_side, const std::stop_token& stop, Stats* stats) {
+std::optional<Image> decode_any(Source& source, std::string_view ext, int max_side, const std::stop_token& stop,
+                                Stats* stats) {
     max_side = std::max(max_side, 1);
     check(stop);
     switch (format_of(ext).value_or(Format::Common)) {
@@ -94,10 +96,14 @@ std::optional<Format> format_of(std::string_view extension) {
     if (image_ext::is_common(ext)) {
         return Format::Common;
     }
-    if (psd::is_psd(ext)) return Format::Psd;
-    if (raw::is_raw(ext)) return Format::Raw;
-    if (jpeg2000::is_jpeg2000(ext)) return Format::Jpeg2000;
-    if (netpbm::is_netpbm(ext)) return Format::Netpbm;
+    if (psd::is_psd(ext))
+        return Format::Psd;
+    if (raw::is_raw(ext))
+        return Format::Raw;
+    if (jpeg2000::is_jpeg2000(ext))
+        return Format::Jpeg2000;
+    if (netpbm::is_netpbm(ext))
+        return Format::Netpbm;
     return std::nullopt;
 }
 
@@ -115,7 +121,8 @@ std::shared_ptr<CommonDecoder> common_decoder() {
     return g_decoder;
 }
 
-std::optional<Image> decode(Source& source, std::string_view extension, int max_side, const std::stop_token& stop, Stats* stats) {
+std::optional<Image> decode(Source& source, std::string_view extension, int max_side, const std::stop_token& stop,
+                            Stats* stats) {
     try {
         return decode_any(source, lower(extension), max_side, stop, stats);
     } catch (...) {
@@ -124,7 +131,8 @@ std::optional<Image> decode(Source& source, std::string_view extension, int max_
     }
 }
 
-std::optional<Image> decode(const std::filesystem::path& path, int max_side, const std::stop_token& stop, Stats* stats) {
+std::optional<Image> decode(const std::filesystem::path& path, int max_side, const std::stop_token& stop,
+                            Stats* stats) {
     try {
         const std::string name = fs_util::to_utf8(path.filename());
         const std::string ext = file_types::extension(name, false);

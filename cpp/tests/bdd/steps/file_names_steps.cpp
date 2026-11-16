@@ -36,13 +36,14 @@ const fileem::bdd::Step free_name_step("the free name for {string} is {string}",
 
 const fileem::bdd::Step free_folder_name_step("the free name for the folder {string} is {string}",
                                               [](World& w, const StepArgs& a) {
-                                                  check_path(fs_util::unique_name(w.path(a.str(0)), false), w.path(a.str(1)));
+                                                  check_path(fs_util::unique_name(w.path(a.str(0)), false),
+                                                             w.path(a.str(1)));
                                               });
 
-const fileem::bdd::Step free_copy_name_step("the free copy name for {string} is {string}",
-                                            [](World& w, const StepArgs& a) {
-                                                check_path(fs_util::unique_name(w.path(a.str(0)), true), w.path(a.str(1)));
-                                            });
+const fileem::bdd::Step free_copy_name_step("the free copy name for {string} is {string}", [](World& w,
+                                                                                              const StepArgs& a) {
+    check_path(fs_util::unique_name(w.path(a.str(0)), true), w.path(a.str(1)));
+});
 
 const fileem::bdd::Step refused_step("the name {string} is refused", [](World&, const StepArgs& a) {
     expect(fs_util::validate_name(a.str(0)).has_value(), "\"" + a.str(0) + "\" was accepted");
@@ -81,12 +82,12 @@ const fileem::bdd::Step empty_pattern_step("an empty or missing pattern matches 
     expect(fs_util::name_matcher("   ")("anything"), "a blank pattern does not match");
 });
 
-const fileem::bdd::Step wildcard_step("the pattern {string} matches {string} but not {string}",
-                                      [](World&, const StepArgs& a) {
-                                          const auto m = fs_util::name_matcher(a.str(0));
-                                          expect(m(a.str(1)), "\"" + a.str(0) + "\" does not match \"" + a.str(1) + "\"");
-                                          expect(!m(a.str(2)), "\"" + a.str(0) + "\" matches \"" + a.str(2) + "\"");
-                                      });
+const fileem::bdd::Step wildcard_step("the pattern {string} matches {string} but not {string}", [](World&,
+                                                                                                   const StepArgs& a) {
+    const auto m = fs_util::name_matcher(a.str(0));
+    expect(m(a.str(1)), "\"" + a.str(0) + "\" does not match \"" + a.str(1) + "\"");
+    expect(!m(a.str(2)), "\"" + a.str(0) + "\" matches \"" + a.str(2) + "\"");
+});
 
 const fileem::bdd::Step literal_step("the pattern {string} matches {string}", [](World&, const StepArgs& a) {
     expect(fs_util::name_matcher(a.str(0))(a.str(1)), "\"" + a.str(0) + "\" does not match \"" + a.str(1) + "\"");
@@ -102,14 +103,14 @@ const fileem::bdd::Step not_inside_step("{string} is not inside {string}", [](Wo
            "\"" + a.str(0) + "\" is inside \"" + a.str(1) + "\"");
 });
 
-const fileem::bdd::Step hidden_linux_step("{string} is hidden on Linux and {string} is not",
-                                          [](World& w, const StepArgs& a) {
-                                              if (fileem::os::is_windows()) {
-                                                  throw fileem::bdd::SkipScenario{"Linux rules"};
-                                              }
-                                              expect(fs_util::is_hidden(w.path(a.str(0))), "\"" + a.str(0) + "\" is not hidden");
-                                              expect(!fs_util::is_hidden(w.path(a.str(1))), "\"" + a.str(1) + "\" is hidden");
-                                          });
+const fileem::bdd::Step hidden_linux_step("{string} is hidden on Linux and {string} is not", [](World& w,
+                                                                                                const StepArgs& a) {
+    if (fileem::os::is_windows()) {
+        throw fileem::bdd::SkipScenario{"Linux rules"};
+    }
+    expect(fs_util::is_hidden(w.path(a.str(0))), "\"" + a.str(0) + "\" is not hidden");
+    expect(!fs_util::is_hidden(w.path(a.str(1))), "\"" + a.str(1) + "\" is hidden");
+});
 
 const fileem::bdd::Step no_junction_step("no folder in <tmp> is a junction on Linux", [](World& w, const StepArgs&) {
     if (fileem::os::is_windows()) {
@@ -125,7 +126,8 @@ const fileem::bdd::Step is_hidden_step("{string} is hidden", [](World& w, const 
     expect(fs_util::is_hidden(w.path(a.str(0))), "\"" + a.str(0) + "\" is not hidden");
 });
 
-const fileem::bdd::Step root_name_step("the display name of the file system root is its path", [](World& w, const StepArgs&) {
+const fileem::bdd::Step root_name_step("the display name of the file system root is its path", [](World& w,
+                                                                                                  const StepArgs&) {
     const fs::path root = w.tmp().root_path();
     expect(fs_util::display_name(root) == fs_util::to_utf8(root), "the root does not show its path");
 });

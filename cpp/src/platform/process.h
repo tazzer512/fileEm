@@ -11,11 +11,11 @@
 namespace fileem::platform {
 
 struct ProcessResult {
-    bool started = false;      // false: the program could not be started (see `error`)
-    bool timed_out = false;    // killed after the timeout
+    bool started = false;    // false: the program could not be started (see `error`)
+    bool timed_out = false;  // killed after the timeout
     int exit_code = -1;
-    std::string output;        // stdout and stderr together (capped at 1 MB)
-    std::string error;         // why it did not start
+    std::string output;  // stdout and stderr together (capped at 1 MB)
+    std::string error;   // why it did not start
 };
 
 class Launcher {

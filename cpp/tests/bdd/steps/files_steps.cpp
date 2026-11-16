@@ -39,7 +39,8 @@ std::string expand_content(const std::string& content) {
     if (!std::regex_match(content, m, pattern)) {
         return content;
     }
-    const std::size_t size = static_cast<std::size_t>(std::stoul(m[1].str())) * (m[2].str() == "MB" ? (1u << 20) : 1024u);
+    const std::size_t size =
+        static_cast<std::size_t>(std::stoul(m[1].str())) * (m[2].str() == "MB" ? (1u << 20) : 1024u);
     std::mt19937_64 rng(size);
     std::string out(size, '\0');
     for (std::size_t i = 0; i < size; ++i) {
@@ -78,25 +79,23 @@ void set_attribute(const fs::path& p, unsigned long flag) {
 #endif
 }
 
-const fileem::bdd::Step folder_step("a folder {string}", [](World& w, const StepArgs& a) {
-    make_folder(w.path(a.str(0)));
-});
+const fileem::bdd::Step folder_step("a folder {string}",
+                                    [](World& w, const StepArgs& a) { make_folder(w.path(a.str(0))); });
 
-const fileem::bdd::Step file_text_step("a file {string} containing {string}", [](World& w, const StepArgs& a) {
-    write_text(w.path(a.str(0)), a.str(1));
-});
+const fileem::bdd::Step file_text_step("a file {string} containing {string}",
+                                       [](World& w, const StepArgs& a) { write_text(w.path(a.str(0)), a.str(1)); });
 
 const fileem::bdd::Step file_size_step("a file {string} of {int} bytes", [](World& w, const StepArgs& a) {
     write_text(w.path(a.str(0)), std::string(static_cast<std::size_t>(a.integer(1)), 'x'));
 });
 
-const fileem::bdd::Step file_time_step(
-    "a file {string} of {int} bytes modified at {int} ms since the epoch", [](World& w, const StepArgs& a) {
-        const fs::path p = w.path(a.str(0));
-        write_text(p, std::string(static_cast<std::size_t>(a.integer(1)), 'x'));
-        const fileem::FileTime when{std::chrono::milliseconds(a.integer(2))};
-        fs::last_write_time(p, fs::file_time_type::clock::from_sys(when));
-    });
+const fileem::bdd::Step file_time_step("a file {string} of {int} bytes modified at {int} ms since the epoch",
+                                       [](World& w, const StepArgs& a) {
+                                           const fs::path p = w.path(a.str(0));
+                                           write_text(p, std::string(static_cast<std::size_t>(a.integer(1)), 'x'));
+                                           const fileem::FileTime when{std::chrono::milliseconds(a.integer(2))};
+                                           fs::last_write_time(p, fs::file_time_type::clock::from_sys(when));
+                                       });
 
 const fileem::bdd::Step files_step("the files:", [](World& w, const StepArgs& a) {
     if (a.table == nullptr || a.table->empty()) {
@@ -133,18 +132,18 @@ const fileem::bdd::Step link_step("a link {string} to {string}", [](World& w, co
     }
 });
 
-const fileem::bdd::Step hidden_file_step(
-    "a file {string} containing {string} with the hidden attribute", [](World& w, const StepArgs& a) {
-        const fs::path p = w.path(a.str(0));
-        write_text(p, a.str(1));
-        set_attribute(p, 0x2);  // FILE_ATTRIBUTE_HIDDEN
-    });
+const fileem::bdd::Step hidden_file_step("a file {string} containing {string} with the hidden attribute",
+                                         [](World& w, const StepArgs& a) {
+                                             const fs::path p = w.path(a.str(0));
+                                             write_text(p, a.str(1));
+                                             set_attribute(p, 0x2);  // FILE_ATTRIBUTE_HIDDEN
+                                         });
 
-const fileem::bdd::Step read_only_file_step(
-    "a file {string} containing {string} with the read-only attribute", [](World& w, const StepArgs& a) {
-        const fs::path p = w.path(a.str(0));
-        write_text(p, a.str(1));
-        set_attribute(p, 0x1);  // FILE_ATTRIBUTE_READONLY
-    });
+const fileem::bdd::Step read_only_file_step("a file {string} containing {string} with the read-only attribute",
+                                            [](World& w, const StepArgs& a) {
+                                                const fs::path p = w.path(a.str(0));
+                                                write_text(p, a.str(1));
+                                                set_attribute(p, 0x1);  // FILE_ATTRIBUTE_READONLY
+                                            });
 
 }  // namespace

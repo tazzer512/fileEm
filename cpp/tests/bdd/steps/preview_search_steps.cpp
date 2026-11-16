@@ -1,5 +1,7 @@
 // Steps of spec/features/core/preview_content.feature (PreviewTest) and core/file_search.feature
 // (FileSearchTest). Everything happens in <tmp>.
+#include <unistd.h>
+
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -8,8 +10,6 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-
-#include <unistd.h>
 
 #include "core/file_search.h"
 #include "core/fs_util.h"
@@ -83,13 +83,20 @@ const Step kind_step("a {word} with extension {string} previews as {string}", []
     const auto kind = preview::kind_of(a.str(1), folder);
     const std::string name = [&] {
         switch (kind) {
-            case preview::Kind::Folder: return "folder";
-            case preview::Kind::Image: return "image";
-            case preview::Kind::Psd: return "psd";
-            case preview::Kind::Raw: return "raw";
-            case preview::Kind::ImageIo: return "imageio";
-            case preview::Kind::Text: return "text";
-            case preview::Kind::Other: return "other";
+            case preview::Kind::Folder:
+                return "folder";
+            case preview::Kind::Image:
+                return "image";
+            case preview::Kind::Psd:
+                return "psd";
+            case preview::Kind::Raw:
+                return "raw";
+            case preview::Kind::ImageIo:
+                return "imageio";
+            case preview::Kind::Text:
+                return "text";
+            case preview::Kind::Other:
+                return "other";
         }
         return "?";
     }();
@@ -221,10 +228,12 @@ void expect_found(World& w, const SearchState& s, const std::string& wanted) {
 const Step find_in_tmp("searching <tmp> for {string} finds {string}", [](World& w, const StepArgs& a) {
     expect_found(w, run_search(w, w.tmp(), a.str(0), false), a.str(1));
 });
-const Step find_hidden("searching <tmp> for {string} with hidden items finds {string}", [](World& w, const StepArgs& a) {
-    expect_found(w, run_search(w, w.tmp(), a.str(0), true), a.str(1));
-});
-const Step find_except_jpgs("searching <tmp> for {string} finds every item except the jpgs", [](World& w, const StepArgs& a) {
+const Step find_hidden("searching <tmp> for {string} with hidden items finds {string}",
+                       [](World& w, const StepArgs& a) {
+                           expect_found(w, run_search(w, w.tmp(), a.str(0), true), a.str(1));
+                       });
+const Step find_except_jpgs("searching <tmp> for {string} finds every item except the jpgs", [](World& w,
+                                                                                                const StepArgs& a) {
     const auto& s = run_search(w, w.tmp(), a.str(0), false);
     std::vector<std::string> want;
     for (fs::recursive_directory_iterator it(w.tmp()), end; it != end; ++it) {
@@ -244,17 +253,19 @@ const Step find_except_jpgs("searching <tmp> for {string} finds every item excep
     const auto got = rel_sorted(w, s.result.paths);
     expect(!want.empty() && got == want, "found \"" + join(got, ", ") + "\", wanted \"" + join(want, ", ") + "\"");
 });
-const Step find_no_ending("searching <tmp> for {string} finds nothing ending in {string}", [](World& w, const StepArgs& a) {
-    const auto& s = run_search(w, w.tmp(), a.str(0), false);
-    expect(!s.result.paths.empty(), "nothing at all was found");
-    for (const auto& p : s.result.paths) {
-        expect(!fs_util::to_utf8(p).ends_with(a.str(1)), "found " + fs_util::to_utf8(p));
-    }
-});
+const Step find_no_ending("searching <tmp> for {string} finds nothing ending in {string}",
+                          [](World& w, const StepArgs& a) {
+                              const auto& s = run_search(w, w.tmp(), a.str(0), false);
+                              expect(!s.result.paths.empty(), "nothing at all was found");
+                              for (const auto& p : s.result.paths) {
+                                  expect(!fs_util::to_utf8(p).ends_with(a.str(1)), "found " + fs_util::to_utf8(p));
+                              }
+                          });
 const Step find_folder("searching <tmp> for {string} finds the folder {string}", [](World& w, const StepArgs& a) {
     const auto& s = run_search(w, w.tmp(), a.str(0), false);
     const auto got = rel_sorted(w, s.result.paths);
-    expect(std::find(got.begin(), got.end(), a.str(1)) != got.end(), "the folder was not found, only \"" + join(got, ", ") + "\"");
+    expect(std::find(got.begin(), got.end(), a.str(1)) != got.end(),
+           "the folder was not found, only \"" + join(got, ", ") + "\"");
     expect(fs::is_directory(w.path(a.str(1))), a.str(1) + " is no folder");
 });
 
@@ -271,17 +282,19 @@ const Step find_nothing("searching {string} for {string} finds nothing", [](Worl
 const Step find_in("searching {string} for {string} finds {string}", [](World& w, const StepArgs& a) {
     expect_found(w, run_search(w, w.path(a.str(0)), a.str(1), false), a.str(2));
 });
-const Step find_link_only("searching {string} for {string} finds {string} but nothing below it", [](World& w, const StepArgs& a) {
-    const fs::path root = w.path(a.str(0));
-    const auto& s = run_search(w, root, a.str(1), false);
-    const auto got = rel_sorted(w, s.result.paths);
-    expect(std::find(got.begin(), got.end(), a.str(2)) != got.end(), "the link was not found: \"" + join(got, ", ") + "\"");
-    for (const auto& g : got) {
-        expect(g.rfind(a.str(2) + "/", 0) != 0, "found " + g + " below the link");
-        expect(g.find("inside.jpg") == std::string::npos, "followed the link to " + g);
-    }
-    expect(s.complete, "the search did not finish (a loop?)");
-});
+const Step find_link_only("searching {string} for {string} finds {string} but nothing below it",
+                          [](World& w, const StepArgs& a) {
+                              const fs::path root = w.path(a.str(0));
+                              const auto& s = run_search(w, root, a.str(1), false);
+                              const auto got = rel_sorted(w, s.result.paths);
+                              expect(std::find(got.begin(), got.end(), a.str(2)) != got.end(),
+                                     "the link was not found: \"" + join(got, ", ") + "\"");
+                              for (const auto& g : got) {
+                                  expect(g.rfind(a.str(2) + "/", 0) != 0, "found " + g + " below the link");
+                                  expect(g.find("inside.jpg") == std::string::npos, "followed the link to " + g);
+                              }
+                              expect(s.complete, "the search did not finish (a loop?)");
+                          });
 
 const Step folder_unreadable("the folder {string} cannot be read", [](World& w, const StepArgs& a) {
 #ifdef _WIN32
@@ -297,9 +310,8 @@ const Step folder_unreadable("the folder {string} cannot be read", [](World& w, 
     w.state<SearchState>().locked.push_back(p);
 #endif
 });
-const Step search_tmp("I search <tmp> for {string}", [](World& w, const StepArgs& a) {
-    run_search(w, w.tmp(), a.str(0), false);
-});
+const Step search_tmp("I search <tmp> for {string}",
+                      [](World& w, const StepArgs& a) { run_search(w, w.tmp(), a.str(0), false); });
 const Step is_found("{string} is found", [](World& w, const StepArgs& a) {
     const auto got = rel_sorted(w, w.state<SearchState>().result.paths);
     expect(std::find(got.begin(), got.end(), a.str(0)) != got.end(), a.str(0) + " was not found");
@@ -326,10 +338,12 @@ const Step search_wants("I search {string} with a listener that wants {int} resu
 const Step stops_about("it stops after about {int} results", [](World& w, const StepArgs& a) {
     const auto& s = w.state<SearchState>();
     expect(!s.complete, "the search reports it finished");
-    expect(static_cast<long>(s.result.paths.size()) >= a.integer(0) && static_cast<long>(s.result.paths.size()) <= a.integer(0) + 1,
+    expect(static_cast<long>(s.result.paths.size()) >= a.integer(0) &&
+               static_cast<long>(s.result.paths.size()) <= a.integer(0) + 1,
            std::to_string(s.result.paths.size()) + " results");
 });
-const Step search_interrupt("I search {string} and interrupt the thread after the first result", [](World& w, const StepArgs& a) {
+const Step search_interrupt("I search {string} and interrupt the thread after the first result", [](World& w,
+                                                                                                    const StepArgs& a) {
     auto& s = w.state<SearchState>();
     s.result = Found{};
     std::stop_source stop;
@@ -339,7 +353,8 @@ const Step search_interrupt("I search {string} and interrupt the thread after th
 });
 const Step stops_quiet("it stops without reporting the rest", [](World& w, const StepArgs&) {
     const auto& s = w.state<SearchState>();
-    expect(!s.complete && s.result.paths.size() == 1, std::to_string(s.result.paths.size()) + " results, complete: " + std::to_string(s.complete));
+    expect(!s.complete && s.result.paths.size() == 1,
+           std::to_string(s.result.paths.size()) + " results, complete: " + std::to_string(s.complete));
 });
 
 const Step search_fails("searching {string} for {string} fails", [](World& w, const StepArgs& a) {

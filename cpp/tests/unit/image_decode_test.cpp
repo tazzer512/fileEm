@@ -1,8 +1,7 @@
 // img::decode end to end: the Qt adapter, the formats' glue, limits, orientation, stop and the
 // "a decoder crash costs one picture" rule (tests of the Rust images/mod.rs and psd/raw glue).
-#include <catch2/catch_test_macros.hpp>
-
 #include <QImage>
+#include <catch2/catch_test_macros.hpp>
 
 #include "fixtures_qt.h"
 #include "img/decode.h"
@@ -81,7 +80,8 @@ TEST_CASE("every EXIF orientation turns a JPEG upright", "[img][decode][qt]") {
     TempDir dir;
     for (int o = 1; o <= 8; ++o) {
         INFO("orientation " << o);
-        const auto f = write_bytes(dir.path(), "o" + std::to_string(o) + ".jpg", with_exif_orientation(jpeg(60, 40), static_cast<std::uint16_t>(o)));
+        const auto f = write_bytes(dir.path(), "o" + std::to_string(o) + ".jpg",
+                                   with_exif_orientation(jpeg(60, 40), static_cast<std::uint16_t>(o)));
         const auto p = img::decode(f, 200);
         REQUIRE(p.has_value());
         const bool swapped = o >= 5;
@@ -90,7 +90,9 @@ TEST_CASE("every EXIF orientation turns a JPEG upright", "[img][decode][qt]") {
     }
     // orientation 6: the red left half ends up on top; 8: at the bottom; 3: on the right
     const auto up = [&](int o) {
-        return *img::decode(write_bytes(dir.path(), "r" + std::to_string(o) + ".jpg", with_exif_orientation(jpeg(60, 40), static_cast<std::uint16_t>(o))), 200);
+        return *img::decode(write_bytes(dir.path(), "r" + std::to_string(o) + ".jpg",
+                                        with_exif_orientation(jpeg(60, 40), static_cast<std::uint16_t>(o))),
+                            200);
     };
     CHECK(up(6).pixel(20, 5)[0] > 200);
     CHECK(up(6).pixel(20, 55)[0] < 60);
@@ -119,7 +121,8 @@ TEST_CASE("raw files decode upright and shrunk", "[img][decode][qt]") {
     CHECK(cr->pixel(60, 150)[0] > 200);
     CHECK(cr->pixel(60, 10)[0] < 50);
     // RAF: the orientation of the embedded JPEG's own EXIF
-    const auto raf_img = img::decode(write_bytes(dir.path(), "a.raf", raf(with_exif_orientation(jpeg(90, 60), 6))), 200);
+    const auto raf_img =
+        img::decode(write_bytes(dir.path(), "a.raf", raf(with_exif_orientation(jpeg(90, 60), 6))), 200);
     REQUIRE(raf_img.has_value());
     CHECK(raf_img->width == 60);
     CHECK(raf_img->height == 90);
@@ -129,7 +132,9 @@ TEST_CASE("a Photoshop file without a composite decodes its embedded JPEG thumbn
     with_qt();
     TempDir dir;
     Psd zip;
-    zip.width = 2; zip.height = 2; zip.compression = 2;
+    zip.width = 2;
+    zip.height = 2;
+    zip.compression = 2;
     zip.planes = {Bytes(4, 0), Bytes(4, 0), Bytes(4, 0)};
     zip.resources = psd_jpeg_thumbnail(jpeg(16, 8));
     const auto p = img::decode(write_bytes(dir.path(), "zip.psd", psd(zip)), 64);
@@ -139,11 +144,15 @@ TEST_CASE("a Photoshop file without a composite decodes its embedded JPEG thumbn
     CHECK(p->pixel(2, 4)[0] > 200);
 }
 
-TEST_CASE("a Photoshop file claiming 300000 x 300000 px decodes to nothing without allocating it", "[img][decode][qt]") {
+TEST_CASE("a Photoshop file claiming 300000 x 300000 px decodes to nothing without allocating it",
+          "[img][decode][qt]") {
     with_qt();
     TempDir dir;
     Psd d;
-    d.version = 2; d.width = 300000; d.height = 300000; d.compression = 1;
+    d.version = 2;
+    d.width = 300000;
+    d.height = 300000;
+    d.compression = 1;
     d.planes = {Bytes{1}, Bytes{1}, Bytes{1}};
     CHECK(!img::decode(write_bytes(dir.path(), "claim.psb", psd(d)), 100));
     CHECK(!img::decode(write_bytes(dir.path(), "claim2.psb", psd(d)), 1'000'000));  // and no limit tricks

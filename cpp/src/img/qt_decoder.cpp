@@ -1,11 +1,10 @@
 #include "img/qt_decoder.h"
 
 #include <QBuffer>
+#include <QIODevice>
 #include <QImage>
 #include <QImageIOHandler>
 #include <QImageReader>
-#include <QIODevice>
-
 #include <cstring>
 
 namespace fileem::img {
@@ -47,14 +46,22 @@ private:
 
 /// Qt's transformation flags back to the EXIF value they came from.
 int exif_of(QImageIOHandler::Transformations t) {
-    if (t == QImageIOHandler::TransformationNone) return 1;
-    if (t == QImageIOHandler::TransformationMirror) return 2;
-    if (t == QImageIOHandler::TransformationRotate180) return 3;
-    if (t == QImageIOHandler::TransformationFlip) return 4;
-    if (t == QImageIOHandler::TransformationFlipAndRotate90) return 5;
-    if (t == QImageIOHandler::TransformationRotate90) return 6;
-    if (t == QImageIOHandler::TransformationMirrorAndRotate90) return 7;
-    if (t == QImageIOHandler::TransformationRotate270) return 8;
+    if (t == QImageIOHandler::TransformationNone)
+        return 1;
+    if (t == QImageIOHandler::TransformationMirror)
+        return 2;
+    if (t == QImageIOHandler::TransformationRotate180)
+        return 3;
+    if (t == QImageIOHandler::TransformationFlip)
+        return 4;
+    if (t == QImageIOHandler::TransformationFlipAndRotate90)
+        return 5;
+    if (t == QImageIOHandler::TransformationRotate90)
+        return 6;
+    if (t == QImageIOHandler::TransformationMirrorAndRotate90)
+        return 7;
+    if (t == QImageIOHandler::TransformationRotate270)
+        return 8;
     return 1;
 }
 
@@ -65,7 +72,7 @@ public:
         if (!device.open(QIODevice::ReadOnly)) {
             return std::nullopt;
         }
-        QImageReader reader(&device);  // the format comes from the content, not from a name
+        QImageReader reader(&device);    // the format comes from the content, not from a name
         reader.setAutoTransform(false);  // img applies the orientation itself (and swaps full sizes)
         const QSize size = reader.size();
         if (size.isValid() && rgba_bytes(size.width(), size.height()) == 0) {
@@ -84,7 +91,8 @@ public:
         const int h = qimage.height();
         std::vector<std::uint8_t> rgba(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
         for (int y = 0; y < h; ++y) {
-            std::memcpy(&rgba[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 4], qimage.constScanLine(y), static_cast<std::size_t>(w) * 4);
+            std::memcpy(&rgba[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 4], qimage.constScanLine(y),
+                        static_cast<std::size_t>(w) * 4);
         }
         CommonDecoded out;
         out.image = Image(std::move(rgba), w, h);

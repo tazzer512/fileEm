@@ -1,7 +1,8 @@
 // Port of VolumesTest, plus the poller, the size lookup with its timeout and the ejector.
-#include <catch2/catch_test_macros.hpp>
+#include "platform/volumes.h"
 
 #include <atomic>
+#include <catch2/catch_test_macros.hpp>
 #include <condition_variable>
 #include <mutex>
 #include <regex>
@@ -11,7 +12,6 @@
 #include "core/jobs.h"
 #include "core/os.h"
 #include "core/text.h"
-#include "platform/volumes.h"
 #include "temp_dir.h"
 
 using namespace fileem;
@@ -37,9 +37,13 @@ public:
         cv_.wait(lock, [this] { return open_; });
     }
     void open() {
-        { const std::lock_guard lock(m_); open_ = true; }
+        {
+            const std::lock_guard lock(m_);
+            open_ = true;
+        }
         cv_.notify_all();
     }
+
 private:
     std::mutex m_;
     std::condition_variable cv_;
@@ -98,19 +102,20 @@ TEST_CASE("linuxEjectUnmountsEveryPartitionThenPowersOffTheDisk", "[platform][vo
 }
 
 TEST_CASE("sameDriveFindsTheOtherMountedPartitionsOfTheDisk", "[platform][volumes]") {
-    const std::vector<std::string> mounts{"/dev/nvme0n1p2 / ext4 rw 0 0",
-                                          "/dev/sdc1 /media/me/photos exfat rw 0 0",
+    const std::vector<std::string> mounts{"/dev/nvme0n1p2 / ext4 rw 0 0", "/dev/sdc1 /media/me/photos exfat rw 0 0",
                                           "/dev/sdd1 /media/me/other exfat rw 0 0",
                                           "/dev/sdc2 /media/me/storage exfat rw 0 0",
                                           "tmpfs /media/me/storage/cache tmpfs rw 0 0"};
     using Paths = std::vector<fs::path>;
-    CHECK(same_drive_mounts(mounts, "/media/me/storage", strip_digits) == Paths{"/media/me/storage", "/media/me/photos"});
+    CHECK(same_drive_mounts(mounts, "/media/me/storage", strip_digits) ==
+          Paths{"/media/me/storage", "/media/me/photos"});
     CHECK(same_drive_mounts(mounts, "/media/me/other", strip_digits) == Paths{"/media/me/other"});
     CHECK(same_drive_mounts(mounts, "/media/me/gone", strip_digits) == Paths{"/media/me/gone"});
 }
 
 TEST_CASE("deviceForReadsEscapedMountPointsAndTakesTheTopMount", "[platform][volumes]") {
-    const std::vector<std::string> mounts{"/dev/nvme0n1p2 / ext4 rw 0 0", "/dev/sdb1 /media/me/MY\\040STICK vfat rw 0 0",
+    const std::vector<std::string> mounts{"/dev/nvme0n1p2 / ext4 rw 0 0",
+                                          "/dev/sdb1 /media/me/MY\\040STICK vfat rw 0 0",
                                           "/dev/sdc1 /mnt/x ext4 rw 0 0", "/dev/sdd1 /mnt/x ext4 rw 0 0"};
     CHECK(device_for(mounts, "/media/me/MY STICK") == "/dev/sdb1");
     CHECK(device_for(mounts, "/mnt/x") == "/dev/sdd1");  // the last mount is the visible one
@@ -136,12 +141,16 @@ TEST_CASE("onlyRemovableVolumesAreEjectableByDefault", "[platform][volumes]") {
 }
 
 TEST_CASE("theMountTableDecidesWhatIsListedAndEjectable", "[platform][volumes]") {
-    const std::vector<std::string> mounts{
-        "/dev/nvme0n1p2 / ext4 rw 0 0",         "/dev/nvme0n1p1 /boot/efi vfat rw 0 0",
-        "/dev/loop3 /snap/x/1 squashfs ro 0 0", "/dev/sdb1 /media/me/USB exfat rw 0 0",
-        "/dev/sdc1 /run/media/me/DESK exfat rw 0 0", "/dev/sdd1 /mnt/data ext4 rw 0 0",
-        "/dev/sde1 /srv/cam ext4 rw 0 0",       "server:/x /net/x nfs4 rw 0 0",
-        "tmpfs /run/user/1000 tmpfs rw 0 0",    "/dev/sdb1 /media/me/USB exfat rw 0 0"};
+    const std::vector<std::string> mounts{"/dev/nvme0n1p2 / ext4 rw 0 0",
+                                          "/dev/nvme0n1p1 /boot/efi vfat rw 0 0",
+                                          "/dev/loop3 /snap/x/1 squashfs ro 0 0",
+                                          "/dev/sdb1 /media/me/USB exfat rw 0 0",
+                                          "/dev/sdc1 /run/media/me/DESK exfat rw 0 0",
+                                          "/dev/sdd1 /mnt/data ext4 rw 0 0",
+                                          "/dev/sde1 /srv/cam ext4 rw 0 0",
+                                          "server:/x /net/x nfs4 rw 0 0",
+                                          "tmpfs /run/user/1000 tmpfs rw 0 0",
+                                          "/dev/sdb1 /media/me/USB exfat rw 0 0"};
     const auto hotplug = [](const std::string& d) { return d == "/dev/sdb1" || d == "/dev/sde1"; };
     const auto m = linux_mounts(mounts, hotplug);
     std::map<std::string, MountInfo> by;
@@ -152,10 +161,10 @@ TEST_CASE("theMountTableDecidesWhatIsListedAndEjectable", "[platform][volumes]")
     CHECK(m[0].mount_point == "/");
     CHECK(m[0].kind == VolumeKind::System);
     CHECK(by["/media/me/USB"].ejectable);
-    CHECK(by["/run/media/me/DESK"].ejectable);   // mounted by the desktop
-    CHECK(!by["/mnt/data"].ejectable);           // an internal disk
+    CHECK(by["/run/media/me/DESK"].ejectable);  // mounted by the desktop
+    CHECK(!by["/mnt/data"].ejectable);          // an internal disk
     CHECK(by["/mnt/data"].kind == VolumeKind::Removable);
-    CHECK(by["/srv/cam"].ejectable);             // on a USB bus, wherever it is mounted
+    CHECK(by["/srv/cam"].ejectable);  // on a USB bus, wherever it is mounted
     CHECK(by["/net/x"].kind == VolumeKind::Network);
     CHECK(!by["/net/x"].ejectable);
     CHECK(sys_path_is_hotplug("/sys/devices/pci0000:00/usb2/2-1/block/sdb/sdb1"));
@@ -220,9 +229,7 @@ TEST_CASE("theMonitorPollsReportsChangesAndPollsOnRequest", "[platform][volumes]
         Jobs jobs(ui);
         VolumeMonitor monitor(
             jobs, ui,
-            [&] {
-                return std::vector<Volume>{Volume("/", "File System", VolumeKind::System, generation, 100)};
-            },
+            [&] { return std::vector<Volume>{Volume("/", "File System", VolumeKind::System, generation, 100)}; },
             10min);  // only poll_now() polls again
         monitor.start([&](const std::vector<Volume>&) { ++reports; });
         REQUIRE(ui.run_until([&] { return reports == 1; }, 10s));
@@ -242,7 +249,8 @@ TEST_CASE("theMonitorPollsReportsChangesAndPollsOnRequest", "[platform][volumes]
 TEST_CASE("theMonitorKeepsPollingOnItsInterval", "[platform][volumes]") {
     QueueDispatcher ui;
     Jobs jobs(ui);
-    VolumeMonitor monitor(jobs, ui, [] { return std::vector<Volume>{Volume("/", "x", VolumeKind::System, 1, 2)}; }, 20ms);
+    VolumeMonitor monitor(
+        jobs, ui, [] { return std::vector<Volume>{Volume("/", "x", VolumeKind::System, 1, 2)}; }, 20ms);
     monitor.start(nullptr);
     CHECK(ui.run_until([&] { return monitor.polls() >= 4; }, 10s));
 }
@@ -259,7 +267,8 @@ TEST_CASE("theLinuxEjectorRunsTheCommandsAndExplainsFailures", "[platform][volum
     FakeLauncher launcher;
     make_linux_ejector(launcher, env)->eject(roots);
     REQUIRE(launcher.commands.size() == 3);
-    CHECK(launcher.commands[2] == std::vector<std::string>{"udisksctl", "power-off", "--no-user-interaction", "-b", "/dev/sdb"});
+    CHECK(launcher.commands[2] ==
+          std::vector<std::string>{"udisksctl", "power-off", "--no-user-interaction", "-b", "/dev/sdb"});
 
     // a failed power-off still counts: everything is unmounted, the data is safe
     FakeLauncher power_fails;

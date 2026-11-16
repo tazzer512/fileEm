@@ -1,13 +1,12 @@
 // Tests of listing (the Rust crate's listing.rs tests; Java's FileTable comparator).
-#include <catch2/catch_test_macros.hpp>
+#include "core/listing.h"
 
 #include <algorithm>
-
+#include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <string>
 #include <vector>
 
-#include "core/listing.h"
 #include "temp_dir.h"
 
 using namespace fileem;
@@ -53,7 +52,8 @@ TEST_CASE("lists everything and sorts folders first naturally", "[listing]") {
     sort_by(result.entries, listing::SortKey::Name, true);
     CHECK(names(result.entries) == Names{"alpha", "zeta", ".hidden", "A.txt", "b2.txt", "b10.txt"});
     sort_by(result.entries, listing::SortKey::Name, false);
-    CHECK(names(result.entries) == Names{"zeta", "alpha", "b10.txt", "b2.txt", "A.txt", ".hidden"});  // folders stay first
+    CHECK(names(result.entries) ==
+          Names{"zeta", "alpha", "b10.txt", "b2.txt", "A.txt", ".hidden"});  // folders stay first
 }
 
 TEST_CASE("sorting by extension keeps folders first", "[listing]") {

@@ -10,27 +10,20 @@ namespace fileem::file_types {
 
 const CategoryInfo& info(Category c) {
     static const CategoryInfo table[] = {
-        {"mdi2f-folder", "icon-folder", "Folder"},
-        {"mdi2f-file-outline", "icon-file", "File"},
-        {"mdi2f-file-image", "icon-image", "Image"},
-        {"mdi2f-file-music", "icon-audio", "Audio"},
-        {"mdi2f-file-video", "icon-video", "Video"},
-        {"mdi2z-zip-box", "icon-archive", "Archive"},
-        {"mdi2f-file-pdf-box", "icon-pdf", "Document"},
-        {"mdi2f-file-word", "icon-word", "Document"},
-        {"mdi2f-file-excel", "icon-excel", "Spreadsheet"},
-        {"mdi2f-file-powerpoint", "icon-ppt", "Presentation"},
-        {"mdi2f-file-code", "icon-code", "Source File"},
-        {"mdi2f-file-document", "icon-text", "Text Document"},
-        {"mdi2a-application", "icon-exe", "Application"},
-        {"mdi2f-file-link", "icon-file", "Shortcut"},
+        {"mdi2f-folder", "icon-folder", "Folder"},         {"mdi2f-file-outline", "icon-file", "File"},
+        {"mdi2f-file-image", "icon-image", "Image"},       {"mdi2f-file-music", "icon-audio", "Audio"},
+        {"mdi2f-file-video", "icon-video", "Video"},       {"mdi2z-zip-box", "icon-archive", "Archive"},
+        {"mdi2f-file-pdf-box", "icon-pdf", "Document"},    {"mdi2f-file-word", "icon-word", "Document"},
+        {"mdi2f-file-excel", "icon-excel", "Spreadsheet"}, {"mdi2f-file-powerpoint", "icon-ppt", "Presentation"},
+        {"mdi2f-file-code", "icon-code", "Source File"},   {"mdi2f-file-document", "icon-text", "Text Document"},
+        {"mdi2a-application", "icon-exe", "Application"},  {"mdi2f-file-link", "icon-file", "Shortcut"},
     };
     return table[static_cast<int>(c)];
 }
 
 const char* id(Category c) {
-    static const char* const ids[] = {"folder", "file",        "image", "audio", "video",      "archive", "pdf",
-                                      "word",   "spreadsheet", "presentation", "code", "text", "executable", "link"};
+    static const char* const ids[] = {"folder", "file",        "image",        "audio", "video", "archive",    "pdf",
+                                      "word",   "spreadsheet", "presentation", "code",  "text",  "executable", "link"};
     return ids[static_cast<int>(c)];
 }
 

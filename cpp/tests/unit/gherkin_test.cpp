@@ -1,10 +1,9 @@
-#include <catch2/catch_test_macros.hpp>
+#include "gherkin.h"
 
+#include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
 #include <set>
-
-#include "gherkin.h"
 
 using namespace fileem::gherkin;
 
@@ -62,7 +61,9 @@ Feature: Tags
 }
 
 TEST_CASE("doc strings and bad files", "[gherkin]") {
-    const Feature f = parse_feature(write_feature("doc.feature", "@M0\nFeature: Doc\n  Scenario: S\n    Given text:\n      \"\"\"\n      line 1\n        line 2\n      \"\"\"\n"));
+    const Feature f = parse_feature(write_feature("doc.feature",
+                                                  "@M0\nFeature: Doc\n  Scenario: S\n    Given text:\n      \"\"\"\n   "
+                                                  "   line 1\n        line 2\n      \"\"\"\n"));
     REQUIRE(f.scenarios.size() == 1);
     CHECK(f.scenarios[0].steps[0].doc_string == "line 1\n  line 2");
 

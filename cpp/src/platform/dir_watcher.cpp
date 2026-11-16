@@ -131,7 +131,8 @@ struct DirWatcher::Impl final : WatchSink {
         entries.erase(it);
         // the OS gives one watch per folder: another path to it (a bind mount) may share it
         const int id = entry->id;
-        const bool shared = id < 0 || std::any_of(entries.begin(), entries.end(), [id](const auto& kv) { return kv.second->id == id; });
+        const bool shared =
+            id < 0 || std::any_of(entries.begin(), entries.end(), [id](const auto& kv) { return kv.second->id == id; });
         if (!shared && backend) {
             backend->remove(id);
         }
@@ -219,9 +220,8 @@ WatchHandle DirWatcher::watch(const fs::path& asked, std::function<void()> on_ch
         const int old_id = slot ? slot->id : -1;
         const auto id = impl_->backend->add(dir);
         if (old_id >= 0 && (!id || *id != old_id)) {
-            const bool used = std::any_of(impl_->entries.begin(), impl_->entries.end(), [&](const auto& kv) {
-                return kv.second != slot && kv.second->id == old_id;
-            });
+            const bool used = std::any_of(impl_->entries.begin(), impl_->entries.end(),
+                                          [&](const auto& kv) { return kv.second != slot && kv.second->id == old_id; });
             if (!used) {
                 impl_->backend->remove(old_id);  // the folder was replaced, not deleted
             }

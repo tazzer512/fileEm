@@ -80,11 +80,20 @@ bool convert(const Chars& in, std::size_t from, std::size_t to, std::string& out
         }
         flush_lone();
         switch (c) {
-        case 't': c = '\t'; break;
-        case 'r': c = '\r'; break;
-        case 'n': c = '\n'; break;
-        case 'f': c = '\f'; break;
-        default: break;
+            case 't':
+                c = '\t';
+                break;
+            case 'r':
+                c = '\r';
+                break;
+            case 'n':
+                c = '\n';
+                break;
+            case 'f':
+                c = '\f';
+                break;
+            default:
+                break;
         }
         text::append(out, c);
     }
@@ -191,47 +200,57 @@ void escape(std::string& out, std::string_view value, bool is_key, bool escape_u
             c = 0xFFFD;  // not valid UTF-8: keep the file readable instead of copying the byte
         }
         switch (c) {
-        case ' ':
-            if (first || is_key) {
+            case ' ':
+                if (first || is_key) {
+                    out += '\\';
+                }
+                out += ' ';
+                break;
+            case '\\':
+                out += "\\\\";
+                break;
+            case '\t':
+                out += "\\t";
+                break;
+            case '\n':
+                out += "\\n";
+                break;
+            case '\r':
+                out += "\\r";
+                break;
+            case '\f':
+                out += "\\f";
+                break;
+            case '=':
+            case ':':
+            case '#':
+            case '!':
                 out += '\\';
-            }
-            out += ' ';
-            break;
-        case '\\': out += "\\\\"; break;
-        case '\t': out += "\\t"; break;
-        case '\n': out += "\\n"; break;
-        case '\r': out += "\\r"; break;
-        case '\f': out += "\\f"; break;
-        case '=':
-        case ':':
-        case '#':
-        case '!':
-            out += '\\';
-            out += static_cast<char>(c);
-            break;
-        default:
-            if (c < 0x20 || c > 0x7e) {
-                if (escape_unicode) {
-                    static const char* kHex = "0123456789ABCDEF";
-                    const auto unit = [&](char32_t u) {
-                        out += "\\u";
-                        for (int shift = 12; shift >= 0; shift -= 4) {
-                            out += kHex[(u >> shift) & 0xF];
+                out += static_cast<char>(c);
+                break;
+            default:
+                if (c < 0x20 || c > 0x7e) {
+                    if (escape_unicode) {
+                        static const char* kHex = "0123456789ABCDEF";
+                        const auto unit = [&](char32_t u) {
+                            out += "\\u";
+                            for (int shift = 12; shift >= 0; shift -= 4) {
+                                out += kHex[(u >> shift) & 0xF];
+                            }
+                        };
+                        if (c > 0xFFFF) {
+                            const char32_t v = c - 0x10000;
+                            unit(0xD800 + (v >> 10));
+                            unit(0xDC00 + (v & 0x3FF));
+                        } else {
+                            unit(c);
                         }
-                    };
-                    if (c > 0xFFFF) {
-                        const char32_t v = c - 0x10000;
-                        unit(0xD800 + (v >> 10));
-                        unit(0xDC00 + (v & 0x3FF));
                     } else {
-                        unit(c);
+                        text::append(out, c);
                     }
                 } else {
-                    text::append(out, c);
+                    out += static_cast<char>(c);
                 }
-            } else {
-                out += static_cast<char>(c);
-            }
         }
         first = false;
     }

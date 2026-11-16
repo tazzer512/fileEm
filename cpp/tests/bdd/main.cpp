@@ -7,7 +7,6 @@
 //   --scenario <text>         only scenarios whose name contains <text>
 //   -v                        one line per scenario
 #include <QApplication>
-
 #include <cstdlib>
 #include <iostream>
 #include <string>

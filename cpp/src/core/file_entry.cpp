@@ -114,8 +114,8 @@ bool stat_path(const fs::path& p, bool follow, Stat& out) {
     out.size = static_cast<std::int64_t>(sx.stx_size);
     out.modified = from_timespec(sx.stx_mtime.tv_sec, sx.stx_mtime.tv_nsec);
     out.accessed = from_timespec(sx.stx_atime.tv_sec, sx.stx_atime.tv_nsec);
-    out.created = (sx.stx_mask & STATX_BTIME) != 0 ? from_timespec(sx.stx_btime.tv_sec, sx.stx_btime.tv_nsec)
-                                                   : out.modified;
+    out.created =
+        (sx.stx_mask & STATX_BTIME) != 0 ? from_timespec(sx.stx_btime.tv_sec, sx.stx_btime.tv_nsec) : out.modified;
 #else
     struct stat st {};
     if ((follow ? ::stat(p.c_str(), &st) : ::lstat(p.c_str(), &st)) != 0) {
@@ -220,11 +220,16 @@ const std::string& FileEntry::attributes() const {
             return;
         }
 #ifdef _WIN32
-        if ((flags_ & 0x1) != 0) s += 'R';
-        if ((flags_ & 0x2) != 0) s += 'H';
-        if ((flags_ & 0x4) != 0) s += 'S';
-        if ((flags_ & 0x20) != 0) s += 'A';
-        if (symlink_) s += 'L';
+        if ((flags_ & 0x1) != 0)
+            s += 'R';
+        if ((flags_ & 0x2) != 0)
+            s += 'H';
+        if ((flags_ & 0x4) != 0)
+            s += 'S';
+        if ((flags_ & 0x20) != 0)
+            s += 'A';
+        if (symlink_)
+            s += 'L';
 #else
         s += symlink_ ? 'l' : directory_ ? 'd' : '-';
         static const std::uint32_t bits[] = {0400, 0200, 0100, 040, 020, 010, 04, 02, 01};

@@ -130,8 +130,8 @@ std::string windows_label(const std::string& letter, const std::optional<StoreIn
 namespace {
 
 const std::set<std::string>& network_types() {
-    static const std::set<std::string> types = {"nfs",    "nfs4",   "cifs",       "smb3",  "smbfs",     "afpfs",
-                                                "webdav", "davfs",  "fuse.sshfs", "sshfs", "fuse.rclone"};
+    static const std::set<std::string> types = {"nfs",    "nfs4",  "cifs",       "smb3",  "smbfs",      "afpfs",
+                                                "webdav", "davfs", "fuse.sshfs", "sshfs", "fuse.rclone"};
     return types;
 }
 
@@ -155,9 +155,9 @@ bool starts_with(const std::string& s, const char* prefix) {
 
 bool ignored_mount(const std::string& mp) {
     return starts_with(mp, "/boot") || starts_with(mp, "/efi") || starts_with(mp, "/snap") ||
-           starts_with(mp, "/var/") || starts_with(mp, "/sys") || starts_with(mp, "/proc") ||
-           starts_with(mp, "/dev") || starts_with(mp, "/tmp") ||
-           (starts_with(mp, "/run/") && !starts_with(mp, "/run/media/")) || starts_with(mp, "/usr");
+           starts_with(mp, "/var/") || starts_with(mp, "/sys") || starts_with(mp, "/proc") || starts_with(mp, "/dev") ||
+           starts_with(mp, "/tmp") || (starts_with(mp, "/run/") && !starts_with(mp, "/run/media/")) ||
+           starts_with(mp, "/usr");
 }
 
 }  // namespace
@@ -165,9 +165,8 @@ bool ignored_mount(const std::string& mp) {
 std::string unescape_mount_field(const std::string& s) {
     std::string out;
     for (std::size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '\\' && i + 3 < s.size() &&
-            s[i + 1] >= '0' && s[i + 1] <= '7' && s[i + 2] >= '0' && s[i + 2] <= '7' && s[i + 3] >= '0' &&
-            s[i + 3] <= '7') {
+        if (s[i] == '\\' && i + 3 < s.size() && s[i + 1] >= '0' && s[i + 1] <= '7' && s[i + 2] >= '0' &&
+            s[i + 2] <= '7' && s[i + 3] >= '0' && s[i + 3] <= '7') {
             out.push_back(static_cast<char>(((s[i + 1] - '0') << 6) | ((s[i + 2] - '0') << 3) | (s[i + 3] - '0')));
             i += 3;
         } else {
@@ -197,15 +196,16 @@ std::vector<MountInfo> linux_mounts(const std::vector<std::string>& mount_lines,
         const std::string mp = unescape_mount_field(f[1]);
         const std::string& type = f[2];
         const bool network = network_types().count(type) != 0;
-        const bool block = starts_with(dev, "/dev/") && !starts_with(dev, "/dev/loop") && !starts_with(dev, "/dev/zram");
+        const bool block =
+            starts_with(dev, "/dev/") && !starts_with(dev, "/dev/loop") && !starts_with(dev, "/dev/zram");
         if ((!network && !block) || mp == "/" || ignored_mount(mp)) {
             continue;
         }
         const bool hotplug = block && is_hotplug(dev);
         const bool media = starts_with(mp, "/media/") || starts_with(mp, "/run/media/");
-        const VolumeKind kind = network ? VolumeKind::Network
+        const VolumeKind kind = network                                          ? VolumeKind::Network
                                 : (hotplug || media || starts_with(mp, "/mnt/")) ? VolumeKind::Removable
-                                                                                  : VolumeKind::Local;
+                                                                                 : VolumeKind::Local;
         // what the desktop mounts for plugged-in drives, or a drive on a hot-pluggable bus; not
         // internal disks mounted below /mnt
         const bool ejectable = block && (hotplug || media);
@@ -242,7 +242,8 @@ std::vector<fs::path> same_drive_mounts(const std::vector<std::string>& mount_li
         }
         const fs::path mp = fs_util::from_utf8(unescape_mount_field(f[1]));
         const std::string dev = unescape_mount_field(f[0]);
-        if (std::find(out.begin(), out.end(), mp) == out.end() && disk_of(dev) == disk && device_for(mount_lines, mp) == dev) {
+        if (std::find(out.begin(), out.end(), mp) == out.end() && disk_of(dev) == disk &&
+            device_for(mount_lines, mp) == dev) {
             out.push_back(mp);
         }
     }
@@ -251,11 +252,13 @@ std::vector<fs::path> same_drive_mounts(const std::vector<std::string>& mount_li
 
 // ---- eject ----
 
-std::vector<std::vector<std::string>> linux_eject_commands(const fs::path& root, const std::vector<std::string>& devices,
+std::vector<std::vector<std::string>> linux_eject_commands(const fs::path& root,
+                                                           const std::vector<std::string>& devices,
                                                            const std::string& disk,
                                                            const std::function<bool(const std::string&)>& installed) {
-    const bool all_devices = !devices.empty() &&
-                             std::all_of(devices.begin(), devices.end(), [](const std::string& d) { return starts_with(d, "/dev/"); });
+    const bool all_devices = !devices.empty() && std::all_of(devices.begin(), devices.end(), [](const std::string& d) {
+        return starts_with(d, "/dev/");
+    });
     if (all_devices && installed("udisksctl")) {
         std::vector<std::vector<std::string>> steps;
         for (const auto& d : devices) {
@@ -374,7 +377,8 @@ void VolumeMonitor::start(ChangeCallback on_change) {
     started_ = true;
     on_change_ = std::move(on_change);
     job_ = jobs_.io(
-        [shared = shared_, lister = lister_, interval = interval_, dispatcher = &dispatcher_, this](std::stop_token token) {
+        [shared = shared_, lister = lister_, interval = interval_, dispatcher = &dispatcher_,
+         this](std::stop_token token) {
             while (!token.stop_requested()) {
                 std::vector<Volume> list;
                 try {

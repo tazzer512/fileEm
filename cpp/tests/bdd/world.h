@@ -29,8 +29,8 @@ public:
     /// The app driver; the first call starts the main window (offscreen when no platform is set).
     Driver& app();
 
-    /// Per-scenario state of a step file: one default-constructed `T` per scenario (not copied, so `T` may own threads and files), created on
-    /// first use (e.g. the entry just read, the names just sorted). Gone with the world.
+    /// Per-scenario state of a step file: one default-constructed `T` per scenario (not copied, so `T` may own threads
+    /// and files), created on first use (e.g. the entry just read, the names just sorted). Gone with the world.
     template <class T>
     T& state() {
         auto& slot = state_[std::type_index(typeid(T))];

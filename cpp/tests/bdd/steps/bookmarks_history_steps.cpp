@@ -75,7 +75,8 @@ const fileem::bdd::Step refused_again("bookmarking {string} again is refused", [
     expect(!sw(w).get_bookmarks(w).add(w.path(a.str(0))), "the same folder was bookmarked twice");
 });
 
-const fileem::bdd::Step refused_same("bookmarking {string} is refused as the same folder", [](World& w, const StepArgs& a) {
+const fileem::bdd::Step refused_same("bookmarking {string} is refused as the same folder", [](World& w,
+                                                                                              const StepArgs& a) {
     expect(!sw(w).get_bookmarks(w).add(w.path(a.str(0))), "another spelling of the same folder was accepted");
 });
 
@@ -90,18 +91,20 @@ const fileem::bdd::Step given_plain("the bookmarks {string}", [](World& w, const
     }
 });
 
-const fileem::bdd::Step given_named_second("the bookmarks {string} named {string} and {string}", [](World& w, const StepArgs& a) {
-    Bookmarks& b = sw(w).get_bookmarks(w);
-    b.add(w.path(a.str(0)), a.str(1));
-    b.add(w.path(a.str(2)));
-});
+const fileem::bdd::Step given_named_second("the bookmarks {string} named {string} and {string}",
+                                           [](World& w, const StepArgs& a) {
+                                               Bookmarks& b = sw(w).get_bookmarks(w);
+                                               b.add(w.path(a.str(0)), a.str(1));
+                                               b.add(w.path(a.str(2)));
+                                           });
 
-const fileem::bdd::Step given_named_middle("the bookmarks {string}, {string} named {string} and {string}", [](World& w, const StepArgs& a) {
-    Bookmarks& b = sw(w).get_bookmarks(w);
-    b.add(w.path(a.str(0)));
-    b.add(w.path(a.str(1)), a.str(2));
-    b.add(w.path(a.str(3)));
-});
+const fileem::bdd::Step given_named_middle("the bookmarks {string}, {string} named {string} and {string}",
+                                           [](World& w, const StepArgs& a) {
+                                               Bookmarks& b = sw(w).get_bookmarks(w);
+                                               b.add(w.path(a.str(0)));
+                                               b.add(w.path(a.str(1)), a.str(2));
+                                               b.add(w.path(a.str(3)));
+                                           });
 
 const fileem::bdd::Step rename_it("I rename the bookmark {string} to {string}", [](World& w, const StepArgs& a) {
     sw(w).get_bookmarks(w).rename(w.path(a.str(0)), a.str(1));
@@ -125,26 +128,31 @@ const fileem::bdd::Step remove_one("I remove {string}", [](World& w, const StepA
     sw(w).get_bookmarks(w).remove(w.path(a.str(0)));
 });
 
-const fileem::bdd::Step written_without_save("the session file was written without an explicit save", [](World& w, const StepArgs&) {
-    expect(fs::is_regular_file(sw(w).session_file(w)), "no session file after changing the bookmarks");
-});
+const fileem::bdd::Step written_without_save("the session file was written without an explicit save",
+                                             [](World& w, const StepArgs&) {
+                                                 expect(fs::is_regular_file(sw(w).session_file(w)),
+                                                        "no session file after changing the bookmarks");
+                                             });
 
-const fileem::bdd::Step move_up_and_load("I move {string} up by {int} and load the bookmarks from the file", [](World& w, const StepArgs& a) {
-    SessionWorld& s = sw(w);
-    s.get_bookmarks(w).move(w.path(a.str(0)), -static_cast<int>(a.integer(1)));
-    s.reload(w);
-});
+const fileem::bdd::Step move_up_and_load("I move {string} up by {int} and load the bookmarks from the file",
+                                         [](World& w, const StepArgs& a) {
+                                             SessionWorld& s = sw(w);
+                                             s.get_bookmarks(w).move(w.path(a.str(0)), -static_cast<int>(a.integer(1)));
+                                             s.reload(w);
+                                         });
 
-const fileem::bdd::Step remove_and_load("I remove {string} and load the bookmarks from the file", [](World& w, const StepArgs& a) {
-    SessionWorld& s = sw(w);
-    s.get_bookmarks(w).remove(w.path(a.str(0)));
-    s.reload(w);
-});
+const fileem::bdd::Step remove_and_load("I remove {string} and load the bookmarks from the file",
+                                        [](World& w, const StepArgs& a) {
+                                            SessionWorld& s = sw(w);
+                                            s.get_bookmarks(w).remove(w.path(a.str(0)));
+                                            s.reload(w);
+                                        });
 
 // The feature says "without a path, with an empty path and one valid"; the entries of the Java
 // test (a duplicate of the valid one, a path text Java's Path.of rejects) come along.
 const fileem::bdd::Step broken_entries(
-    "a session with bookmark entries without a path, with an empty path and one valid {string}", [](World& w, const StepArgs& a) {
+    "a session with bookmark entries without a path, with an empty path and one valid {string}",
+    [](World& w, const StepArgs& a) {
         Session& s = sw(w).get_session(w);
         const std::string ok = fileem::fs_util::to_utf8(w.path(a.str(0)));
         s.put_int("bookmarks.count", 6);
@@ -181,12 +189,13 @@ const fileem::bdd::Step no_longer("{string} is no longer bookmarked", [](World& 
 
 // --- search history ---
 
-const fileem::bdd::Step search_three("I search for {string}, then {string}, then {string}", [](World& w, const StepArgs& a) {
-    auto& h = sw(w).get_history(w);
-    h.add(a.str(0));
-    h.add(a.str(1));
-    h.add(a.str(2));
-});
+const fileem::bdd::Step search_three("I search for {string}, then {string}, then {string}",
+                                     [](World& w, const StepArgs& a) {
+                                         auto& h = sw(w).get_history(w);
+                                         h.add(a.str(0));
+                                         h.add(a.str(1));
+                                         h.add(a.str(2));
+                                     });
 
 const fileem::bdd::Step search_two("I search for {string} then {string}", [](World& w, const StepArgs& a) {
     auto& h = sw(w).get_history(w);

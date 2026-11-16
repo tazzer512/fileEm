@@ -15,14 +15,15 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
-#include <shobjidl.h>
 #include <shlobj.h>
+#include <shobjidl.h>
+#include <windows.h>
 #else
 #include <fcntl.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
 #include <cerrno>
 extern char** environ;
 #endif

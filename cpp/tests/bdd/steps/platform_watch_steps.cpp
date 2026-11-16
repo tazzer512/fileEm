@@ -17,10 +17,10 @@
 namespace {
 
 namespace fs = std::filesystem;
-using fileem::platform::DirWatcher;
-using fileem::platform::WatchHandle;
 using fileem::bdd::StepArgs;
 using fileem::bdd::World;
+using fileem::platform::DirWatcher;
+using fileem::platform::WatchHandle;
 using namespace std::chrono_literals;
 
 void expect(bool condition, const std::string& message) {
@@ -37,7 +37,7 @@ struct Watched {
 struct State {
     fileem::QueueDispatcher ui;
     fileem::Jobs jobs{ui};
-    DirWatcher watcher{jobs, ui};  // the app's own 400 ms debounce
+    DirWatcher watcher{jobs, ui};                             // the app's own 400 ms debounce
     std::map<std::string, std::unique_ptr<Watched>> watches;  // by the name the scenario uses
     int snapshot = 0;
     std::string last;
@@ -74,12 +74,14 @@ const fileem::bdd::Step s_watch("I watch the folder {string}", [](World& w, cons
     st(w).watch(w, a.str(0), a.str(0));
 });
 
-const fileem::bdd::Step s_created("a file {string} is created", [](World& w, const StepArgs& a) { write(w.path(a.str(0))); });
+const fileem::bdd::Step s_created("a file {string} is created",
+                                  [](World& w, const StepArgs& a) { write(w.path(a.str(0))); });
 
 const fileem::bdd::Step s_reported("a change of {string} is reported within {int} s", [](World& w, const StepArgs& a) {
     auto& s = st(w);
     auto& watched = *s.watches.at(a.str(0));
-    expect(s.ui.run_until([&] { return watched.changes > 0; }, std::chrono::seconds(a.integer(1))), "no change was reported");
+    expect(s.ui.run_until([&] { return watched.changes > 0; }, std::chrono::seconds(a.integer(1))),
+           "no change was reported");
 });
 
 const fileem::bdd::Step s_close_create("I close the watch and create {string}", [](World& w, const StepArgs& a) {
@@ -107,7 +109,8 @@ const fileem::bdd::Step s_recreated("{string} is deleted and created again", [](
     s.watch(w, a.str(0), "new folder");
 });
 
-const fileem::bdd::Step s_new_folder("a change of {string} is reported for the new folder", [](World& w, const StepArgs&) {
+const fileem::bdd::Step s_new_folder("a change of {string} is reported for the new folder", [](World& w,
+                                                                                               const StepArgs&) {
     auto& s = st(w);
     auto& watched = *s.watches.at("new folder");
     expect(s.ui.run_until([&] { return watched.changes > 0; }, 15s), "the new folder was not watched");
@@ -122,18 +125,19 @@ const fileem::bdd::Step s_watch_both("I watch {string} and {string}", [](World& 
 
 const fileem::bdd::Step s_both_report("both watches report a change", [](World& w, const StepArgs&) {
     auto& s = st(w);
-    expect(s.ui.run_until([&] {
-        return s.watches.at("via l")->changes > 0 && s.watches.at("direct w")->changes > 0;
-    }, 15s), "not both watches reported");
+    expect(s.ui.run_until([&] { return s.watches.at("via l")->changes > 0 && s.watches.at("direct w")->changes > 0; },
+                          15s),
+           "not both watches reported");
 });
 
-const fileem::bdd::Step s_close_link("I close the watch through {string} and create {string}", [](World& w, const StepArgs& a) {
-    auto& s = st(w);
-    s.pump(800ms);
-    s.watches.at("via " + a.str(0))->handle.close();
-    s.snapshot = s.watches.at("direct w")->changes;
-    write(w.path(a.str(1)));
-});
+const fileem::bdd::Step s_close_link("I close the watch through {string} and create {string}",
+                                     [](World& w, const StepArgs& a) {
+                                         auto& s = st(w);
+                                         s.pump(800ms);
+                                         s.watches.at("via " + a.str(0))->handle.close();
+                                         s.snapshot = s.watches.at("direct w")->changes;
+                                         write(w.path(a.str(1)));
+                                     });
 
 const fileem::bdd::Step s_direct("the direct watch still reports a change", [](World& w, const StepArgs&) {
     auto& s = st(w);
@@ -189,15 +193,15 @@ const fileem::bdd::Step s_two("I watch the folders {string} and {string}", [](Wo
     }
 });
 
-const fileem::bdd::Step s_dropped("the OS reports that events were dropped", [](World& w, const StepArgs&) {
-    st(w).watcher.report_dropped_events();
-});
+const fileem::bdd::Step s_dropped("the OS reports that events were dropped",
+                                  [](World& w, const StepArgs&) { st(w).watcher.report_dropped_events(); });
 
-const fileem::bdd::Step s_both_changed("both {string} and {string} are reported as changed", [](World& w, const StepArgs& a) {
+const fileem::bdd::Step s_both_changed("both {string} and {string} are reported as changed", [](World& w,
+                                                                                                const StepArgs& a) {
     auto& s = st(w);
-    expect(s.ui.run_until([&] {
-        return s.watches.at(a.str(0))->changes > 0 && s.watches.at(a.str(1))->changes > 0;
-    }, 15s), "not both folders were reported");
+    expect(
+        s.ui.run_until([&] { return s.watches.at(a.str(0))->changes > 0 && s.watches.at(a.str(1))->changes > 0; }, 15s),
+        "not both folders were reported");
 });
 
 const fileem::bdd::Step s_rename("I rename {string} to {string}", [](World& w, const StepArgs& a) {

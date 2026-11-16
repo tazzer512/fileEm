@@ -7,7 +7,8 @@
 namespace fileem::img {
 
 std::array<std::uint8_t, 4> Image::pixel(int x, int y) const {
-    const std::size_t i = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 4;
+    const std::size_t i =
+        (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 4;
     return {rgba.at(i), rgba.at(i + 1), rgba.at(i + 2), rgba.at(i + 3)};
 }
 
@@ -91,16 +92,39 @@ Image oriented(Image image, int orientation, const std::stop_token& stop) {
             int nx = 0;
             int ny = 0;
             switch (orientation) {
-                case 2: nx = w - 1 - x; ny = y; break;          // mirrored
-                case 3: nx = w - 1 - x; ny = h - 1 - y; break;  // upside down
-                case 4: nx = x; ny = h - 1 - y; break;          // mirrored vertically
-                case 5: nx = y; ny = x; break;                  // transposed
-                case 6: nx = h - 1 - y; ny = x; break;          // turn 90 degrees clockwise
-                case 7: nx = h - 1 - y; ny = w - 1 - x; break;  // transversed
-                default: nx = y; ny = w - 1 - x; break;         // 8: turn 90 degrees counter-clockwise
+                case 2:
+                    nx = w - 1 - x;
+                    ny = y;
+                    break;  // mirrored
+                case 3:
+                    nx = w - 1 - x;
+                    ny = h - 1 - y;
+                    break;  // upside down
+                case 4:
+                    nx = x;
+                    ny = h - 1 - y;
+                    break;  // mirrored vertically
+                case 5:
+                    nx = y;
+                    ny = x;
+                    break;  // transposed
+                case 6:
+                    nx = h - 1 - y;
+                    ny = x;
+                    break;  // turn 90 degrees clockwise
+                case 7:
+                    nx = h - 1 - y;
+                    ny = w - 1 - x;
+                    break;  // transversed
+                default:
+                    nx = y;
+                    ny = w - 1 - x;
+                    break;  // 8: turn 90 degrees counter-clockwise
             }
-            const auto from = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4;
-            const auto to = (static_cast<std::size_t>(ny) * static_cast<std::size_t>(ow) + static_cast<std::size_t>(nx)) * 4;
+            const auto from =
+                (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4;
+            const auto to =
+                (static_cast<std::size_t>(ny) * static_cast<std::size_t>(ow) + static_cast<std::size_t>(nx)) * 4;
             std::copy_n(&image.rgba[from], 4, &out.rgba[to]);
         }
     }

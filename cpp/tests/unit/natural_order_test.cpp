@@ -1,12 +1,11 @@
 // Port of NaturalOrderTest.
-#include <catch2/catch_test_macros.hpp>
+#include "core/natural_order.h"
 
 #include <algorithm>
+#include <catch2/catch_test_macros.hpp>
 #include <random>
 #include <string>
 #include <vector>
-
-#include "core/natural_order.h"
 
 using fileem::natural_order::compare;
 
@@ -73,7 +72,10 @@ TEST_CASE("isAConsistentComparator", "[natural_order]") {
 
 TEST_CASE("non-ASCII letters fold and undecodable bytes keep a total order", "[natural_order]") {
     CHECK(compare("\xC3\x89t\xC3\xA9", "\xC3\xA9t\xC3\xA9") != 0);  // "Été" vs "été": different strings
-    CHECK(compare("\xC3\xA9" "a", "\xC3\x89" "b") < 0);              // é a  before  É b: case ignored
+    CHECK(compare("\xC3\xA9"
+                  "a",
+                  "\xC3\x89"
+                  "b") < 0);  // é a  before  É b: case ignored
     CHECK(compare("\xD0\x96", "\xD0\xB6") != 0);
     const std::string raw1 = "a\xFF";
     const std::string raw2 = "a\xFE";

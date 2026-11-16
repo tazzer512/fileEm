@@ -22,8 +22,8 @@ constexpr std::int64_t kMb = std::int64_t{1} << 20;
 // The fake clock of the scenario: seconds since the start, and what was done so far.
 struct State {
     Eta eta;
-    std::int64_t now = 0;       // s
-    std::int64_t done = 0;      // bytes
+    std::int64_t now = 0;        // s
+    std::int64_t done = 0;       // bytes
     std::int64_t last_step = 0;  // bytes per second of the last feeding
 };
 
@@ -81,9 +81,10 @@ const fileem::bdd::Step done_after_step("{int} MB are done after {int} s", [](Wo
     sample(s);
 });
 
-const fileem::bdd::Step every_second_step("{int} MB are done every second for {int} s", [](World& w, const StepArgs& a) {
-    feed(w.state<State>(), a.integer(0), a.integer(1));
-});
+const fileem::bdd::Step every_second_step("{int} MB are done every second for {int} s",
+                                          [](World& w, const StepArgs& a) {
+                                              feed(w.state<State>(), a.integer(0), a.integer(1));
+                                          });
 
 const fileem::bdd::Step no_time_step("there is no time left for a {int} MB job", [](World& w, const StepArgs& a) {
     const auto left = w.state<State>().eta.seconds_left(a.integer(0) * kMb);
@@ -174,7 +175,7 @@ const fileem::bdd::Step detail_step(
             throw std::runtime_error("unknown state " + a.str(4));
         }
         const auto text = fileem::progress_line::detail_text(parse_double(a.str(0)), a.integer(1), a.integer(2), bytes,
-                                                              paused, a.str(5));
+                                                             paused, a.str(5));
         expect(text == a.str(6), "\"" + text + "\" instead of \"" + a.str(6) + "\"");
     });
 

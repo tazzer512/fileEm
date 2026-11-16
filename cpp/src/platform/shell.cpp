@@ -84,8 +84,8 @@ void Shell::open_terminal(const fs::path& dir, ErrorCallback on_error) {
     }
     run_job(
         [launcher = &launcher_, dir] {
-            const auto command = terminal_command(
-                dir, os::env("TERMINAL"), [](const std::string& program) { return os::on_path(program); });
+            const auto command = terminal_command(dir, os::env("TERMINAL"),
+                                                  [](const std::string& program) { return os::on_path(program); });
             if (!command) {
                 throw std::runtime_error("No terminal application was found. Set the TERMINAL environment variable.");
             }

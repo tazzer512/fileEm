@@ -148,7 +148,8 @@ bool search(const std::filesystem::path& root, const Matcher& match, bool includ
             }
             // the entry's own type: links are reported, never followed
             std::error_code type_error;
-            const bool folder = it->is_directory(type_error) && !it->is_symlink(type_error) && !fs_util::is_junction(path);
+            const bool folder =
+                it->is_directory(type_error) && !it->is_symlink(type_error) && !fs_util::is_junction(path);
             if (match(fs_util::to_utf8(path.filename()))) {
                 listener.found(FileEntry::read(shown(path)));
             }

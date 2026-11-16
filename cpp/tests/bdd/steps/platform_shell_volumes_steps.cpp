@@ -144,16 +144,19 @@ std::function<bool(const std::string&)> installed_fn(const std::set<std::string>
 
 // ---- terminals and show in file manager ----
 
-const fileem::bdd::Step s_show_items("the FileManager1 ShowItems argument for {string} is {string}", [](World&, const StepArgs& a) {
-    const std::string actual = Shell::show_items_argument(fileem::fs_util::from_utf8(a.str(0)));
-    expect(actual == a.str(1), "got " + actual);
-});
+const fileem::bdd::Step s_show_items("the FileManager1 ShowItems argument for {string} is {string}",
+                                     [](World&, const StepArgs& a) {
+                                         const std::string actual =
+                                             Shell::show_items_argument(fileem::fs_util::from_utf8(a.str(0)));
+                                         expect(actual == a.str(1), "got " + actual);
+                                     });
 
-const fileem::bdd::Step s_env("$TERMINAL is {string} and {string} and {string} are installed", [](World& w, const StepArgs& a) {
-    auto& s = st(w);
-    s.env_terminal = a.str(0);
-    s.installed_terminals = {a.str(1), a.str(2)};
-});
+const fileem::bdd::Step s_env("$TERMINAL is {string} and {string} and {string} are installed",
+                              [](World& w, const StepArgs& a) {
+                                  auto& s = st(w);
+                                  s.env_terminal = a.str(0);
+                                  s.installed_terminals = {a.str(1), a.str(2)};
+                              });
 
 const fileem::bdd::Step s_only("only {string} is installed", [](World& w, const StepArgs& a) {
     auto& s = st(w);
@@ -169,7 +172,8 @@ const fileem::bdd::Step s_none("no known terminal is installed and $TERMINAL is 
 
 const fileem::bdd::Step s_term_is("the terminal command for {string} is {string}", [](World& w, const StepArgs& a) {
     auto& s = st(w);
-    s.terminal = Shell::terminal_command(fileem::fs_util::from_utf8(a.str(0)), s.env_terminal, installed_fn(s.installed_terminals));
+    s.terminal = Shell::terminal_command(fileem::fs_util::from_utf8(a.str(0)), s.env_terminal,
+                                         installed_fn(s.installed_terminals));
     expect(s.terminal.has_value(), "no terminal command");
     expect(join(*s.terminal, " ") == a.str(1), "got \"" + join(*s.terminal, " ") + "\"");
 });
@@ -185,13 +189,15 @@ const fileem::bdd::Step s_wt("the Windows Terminal folder for {string} is {strin
     expect(actual == a.str(1), "got " + actual);
 });
 
-const fileem::bdd::Step s_win_term("the terminal command on Windows is Windows Terminal when installed, else {string}",
-                                   [](World&, const StepArgs& a) {
-    const auto with = Shell::terminal_command("C:\\work", "", [](const std::string& p) { return p == "wt.exe"; }, Os::Windows);
-    const auto without = Shell::terminal_command("C:\\work", "", [](const std::string&) { return false; }, Os::Windows);
-    expect(with && (*with)[0] == "wt.exe", "Windows Terminal not chosen when installed");
-    expect(without && (*without)[0] == a.str(0), "no fallback to " + a.str(0));
-});
+const fileem::bdd::Step s_win_term(
+    "the terminal command on Windows is Windows Terminal when installed, else {string}", [](World&, const StepArgs& a) {
+        const auto with =
+            Shell::terminal_command("C:\\work", "", [](const std::string& p) { return p == "wt.exe"; }, Os::Windows);
+        const auto without =
+            Shell::terminal_command("C:\\work", "", [](const std::string&) { return false; }, Os::Windows);
+        expect(with && (*with)[0] == "wt.exe", "Windows Terminal not chosen when installed");
+        expect(without && (*without)[0] == a.str(0), "no fallback to " + a.str(0));
+    });
 
 const fileem::bdd::Step s_open_real("fileEm opens {string} for real", [](World& w, const StepArgs& a) {
     // "for real" through the launcher seam: the path reaches the OS call, but no program starts.
@@ -201,13 +207,17 @@ const fileem::bdd::Step s_open_real("fileEm opens {string} for real", [](World& 
     s.launching_switched = true;
     Shell shell(*s.jobs, s.launcher);
     shell.open(w.path(a.str(0)), nullptr);
-    expect(s.ui.run_until([&] {
-        const std::lock_guard lock(s.launcher.mutex);
-        return !s.launcher.opened.empty();
-    }, 10s), "nothing was opened");
+    expect(s.ui.run_until(
+               [&] {
+                   const std::lock_guard lock(s.launcher.mutex);
+                   return !s.launcher.opened.empty();
+               },
+               10s),
+           "nothing was opened");
 });
 
-const fileem::bdd::Step s_shell_execute("it calls ShellExecuteW with the path as one argument", [](World& w, const StepArgs&) {
+const fileem::bdd::Step s_shell_execute("it calls ShellExecuteW with the path as one argument", [](World& w,
+                                                                                                   const StepArgs&) {
     auto& s = st(w);
     expect(s.launcher.opened.size() == 1, "not exactly one open call");
     expect(s.launcher.opened[0].filename() == fs::path("a b&c.txt"), "the name was split or changed");
@@ -217,43 +227,47 @@ const fileem::bdd::Step s_shell_execute("it calls ShellExecuteW with the path as
 
 const fileem::bdd::Step s_listed("the drives are listed", [](World& w, const StepArgs&) { st(w).drives = list(); });
 
-const fileem::bdd::Step s_unique("there is at least one drive and no root appears twice", [](World& w, const StepArgs&) {
-    const auto& d = st(w).drives;
-    expect(!d.empty(), "no drives");
-    std::set<fs::path> roots;
-    for (const auto& v : d) {
-        expect(roots.insert(v.root).second, "twice: " + v.root.string());
-    }
-});
+const fileem::bdd::Step s_unique("there is at least one drive and no root appears twice",
+                                 [](World& w, const StepArgs&) {
+                                     const auto& d = st(w).drives;
+                                     expect(!d.empty(), "no drives");
+                                     std::set<fs::path> roots;
+                                     for (const auto& v : d) {
+                                         expect(roots.insert(v.root).second, "twice: " + v.root.string());
+                                     }
+                                 });
 
-const fileem::bdd::Step s_labels("every drive has an absolute root and a non-blank label", [](World& w, const StepArgs&) {
-    for (const auto& v : st(w).drives) {
-        expect(v.root.is_absolute(), "not absolute: " + v.root.string());
-        expect(!fileem::text::is_blank(v.label), "blank label for " + v.root.string());
-    }
-});
+const fileem::bdd::Step s_labels("every drive has an absolute root and a non-blank label",
+                                 [](World& w, const StepArgs&) {
+                                     for (const auto& v : st(w).drives) {
+                                         expect(v.root.is_absolute(), "not absolute: " + v.root.string());
+                                         expect(!fileem::text::is_blank(v.label), "blank label for " + v.root.string());
+                                     }
+                                 });
 
-const fileem::bdd::Step s_first("the first is {string} on Linux or the system drive on Windows, an existing folder with a total size above 0",
-                                [](World& w, const StepArgs& a) {
-    const auto& first = st(w).drives.at(0);
-    if (fileem::os::is_windows()) {
-        expect(first.kind == VolumeKind::System, "the first drive is not the system drive");
-    } else {
-        expect(first.root == fs::path(a.str(0)), "first is " + first.root.string());
-    }
-    expect(fs::is_directory(first.root), "not a folder");
-    expect(first.total > 0, "no space reported");
-});
+const fileem::bdd::Step s_first(
+    "the first is {string} on Linux or the system drive on Windows, an existing folder with a total size above 0",
+    [](World& w, const StepArgs& a) {
+        const auto& first = st(w).drives.at(0);
+        if (fileem::os::is_windows()) {
+            expect(first.kind == VolumeKind::System, "the first drive is not the system drive");
+        } else {
+            expect(first.root == fs::path(a.str(0)), "first is " + first.root.string());
+        }
+        expect(fs::is_directory(first.root), "not a folder");
+        expect(first.total > 0, "no space reported");
+    });
 
 // ---- eject commands ----
 
-const fileem::bdd::Step s_eject_drive("the drive {string} is {string} on disk {string} with a second partition {string} at {string}",
-                                      [](World& w, const StepArgs& a) {
-    auto& s = st(w);
-    s.eject_root = a.str(0);
-    s.devices = {a.str(1), a.str(3)};
-    s.disk = a.str(2);
-});
+const fileem::bdd::Step s_eject_drive(
+    "the drive {string} is {string} on disk {string} with a second partition {string} at {string}",
+    [](World& w, const StepArgs& a) {
+        auto& s = st(w);
+        s.eject_root = a.str(0);
+        s.devices = {a.str(1), a.str(3)};
+        s.disk = a.str(2);
+    });
 
 std::vector<std::vector<std::string>> eject_commands(State& s, const std::set<std::string>& tools) {
     s.installed_tools = tools;
@@ -264,8 +278,10 @@ std::vector<std::vector<std::string>> eject_commands(State& s, const std::set<st
 const fileem::bdd::Step s_udisks("udisksctl is installed", [](World& w, const StepArgs&) {
     eject_commands(st(w), {"udisksctl", "gio", "umount"});
 });
-const fileem::bdd::Step s_gio("only gio is installed", [](World& w, const StepArgs&) { eject_commands(st(w), {"gio"}); });
-const fileem::bdd::Step s_neither("neither is installed", [](World& w, const StepArgs&) { eject_commands(st(w), {"umount"}); });
+const fileem::bdd::Step s_gio("only gio is installed",
+                              [](World& w, const StepArgs&) { eject_commands(st(w), {"gio"}); });
+const fileem::bdd::Step s_neither("neither is installed",
+                                  [](World& w, const StepArgs&) { eject_commands(st(w), {"umount"}); });
 
 // The scenario writes the commands without udisks' "--no-user-interaction" flag.
 const fileem::bdd::Step s_ejecting("ejecting runs {}", [](World& w, const StepArgs& a) {
@@ -294,14 +310,16 @@ const fileem::bdd::Step s_no_device("a drive without a device gives no commands"
 
 // ---- the whole drive ----
 
-const fileem::bdd::Step s_mounts("mounts {string} and {string} on disk {string} and {string} on disk {string}", [](World& w, const StepArgs& a) {
-    auto& s = st(w);
-    // photos and other first, storage last, like the Java test's table; partition numbers tell them apart
-    s.mount_lines = {"/dev/nvme0n1p2 / ext4 rw 0 0",
-                     "/dev/" + a.str(2) + "1 " + a.str(1) + " exfat rw 0 0",
-                     "/dev/" + a.str(4) + "1 " + a.str(3) + " exfat rw 0 0",
-                     "/dev/" + a.str(2) + "2 " + a.str(0) + " exfat rw 0 0"};
-});
+const fileem::bdd::Step s_mounts("mounts {string} and {string} on disk {string} and {string} on disk {string}",
+                                 [](World& w, const StepArgs& a) {
+                                     auto& s = st(w);
+                                     // photos and other first, storage last, like the Java test's table; partition
+                                     // numbers tell them apart
+                                     s.mount_lines = {"/dev/nvme0n1p2 / ext4 rw 0 0",
+                                                      "/dev/" + a.str(2) + "1 " + a.str(1) + " exfat rw 0 0",
+                                                      "/dev/" + a.str(4) + "1 " + a.str(3) + " exfat rw 0 0",
+                                                      "/dev/" + a.str(2) + "2 " + a.str(0) + " exfat rw 0 0"};
+                                 });
 
 const fileem::bdd::Step s_drive_of("the drive of {string} is {string}", [](World& w, const StepArgs& a) {
     auto& s = st(w);
@@ -312,20 +330,23 @@ const fileem::bdd::Step s_drive_of("the drive of {string} is {string}", [](World
     expect(join(names, ", ") == a.str(1), "got " + join(names, ", "));
 });
 
-const fileem::bdd::Step s_drive_unknown("the drive of an unknown mount {string} is just {string}", [](World& w, const StepArgs& a) {
-    auto& s = st(w);
-    const auto got = same_drive_mounts(s.mount_lines, a.str(0), s.disk_of);
-    expect(got.size() == 1 && got[0] == fs::path(a.str(1)), "more than the mount itself");
-});
+const fileem::bdd::Step s_drive_unknown("the drive of an unknown mount {string} is just {string}",
+                                        [](World& w, const StepArgs& a) {
+                                            auto& s = st(w);
+                                            const auto got = same_drive_mounts(s.mount_lines, a.str(0), s.disk_of);
+                                            expect(got.size() == 1 && got[0] == fs::path(a.str(1)),
+                                                   "more than the mount itself");
+                                        });
 
 // ---- mount table ----
 
-const fileem::bdd::Step s_table("^a mount table with \"([^\"]*)\" on \"([^\"]*)\" and \"([^\"]*)\" then \"([^\"]*)\" on \"([^\"]*)\"$",
-                                [](World& w, const StepArgs& a) {
-    auto& s = st(w);
-    s.mount_lines = {"/dev/nvme0n1p2 / ext4 rw 0 0", a.str(0) + " " + a.str(1) + " vfat rw 0 0",
-                     a.str(2) + " " + a.str(4) + " ext4 rw 0 0", a.str(3) + " " + a.str(4) + " ext4 rw 0 0"};
-});
+const fileem::bdd::Step s_table(
+    "^a mount table with \"([^\"]*)\" on \"([^\"]*)\" and \"([^\"]*)\" then \"([^\"]*)\" on \"([^\"]*)\"$",
+    [](World& w, const StepArgs& a) {
+        auto& s = st(w);
+        s.mount_lines = {"/dev/nvme0n1p2 / ext4 rw 0 0", a.str(0) + " " + a.str(1) + " vfat rw 0 0",
+                         a.str(2) + " " + a.str(4) + " ext4 rw 0 0", a.str(3) + " " + a.str(4) + " ext4 rw 0 0"};
+    });
 
 const fileem::bdd::Step s_device_of("the device of {string} is {string}", [](World& w, const StepArgs& a) {
     const auto dev = device_for(st(w).mount_lines, a.str(0));
@@ -338,10 +359,11 @@ const fileem::bdd::Step s_no_dev("{string} has no device", [](World& w, const St
 
 // ---- eject errors ----
 
-const fileem::bdd::Step s_err("the eject error {string} is explained as containing {string}", [](World&, const StepArgs& a) {
-    const std::string msg = eject_error(a.str(0));
-    expect(msg.find(a.str(1)) != std::string::npos, "got \"" + msg + "\"");
-});
+const fileem::bdd::Step s_err("the eject error {string} is explained as containing {string}",
+                              [](World&, const StepArgs& a) {
+                                  const std::string msg = eject_error(a.str(0));
+                                  expect(msg.find(a.str(1)) != std::string::npos, "got \"" + msg + "\"");
+                              });
 
 const fileem::bdd::Step s_err_empty("an empty eject error gives a non-blank explanation", [](World&, const StepArgs&) {
     expect(!fileem::text::is_blank(eject_error("")), "blank");
@@ -369,19 +391,22 @@ const fileem::bdd::Step s_network("a network drive is not ejectable", [](World&,
 const auto no_hotplug = [](const std::string&) { return false; };
 
 const fileem::bdd::Step s_bus("a drive on a USB or MMC bus is removable", [](World&, const StepArgs&) {
-    const auto mounts = linux_mounts({"/dev/sdb1 /srv/cam ext4 rw 0 0"}, [](const std::string& d) { return d == "/dev/sdb1"; });
+    const auto mounts =
+        linux_mounts({"/dev/sdb1 /srv/cam ext4 rw 0 0"}, [](const std::string& d) { return d == "/dev/sdb1"; });
     expect(mounts.size() == 2 && mounts[1].ejectable && mounts[1].kind == VolumeKind::Removable, "not removable");
     expect(sys_path_is_hotplug("/sys/devices/pci0000:00/usb2/2-1/block/sdb/sdb1"), "USB path not recognised");
     expect(sys_path_is_hotplug("/sys/devices/pci0000:00/mmc_host/mmc0/block/mmcblk0"), "MMC path not recognised");
     expect(!sys_path_is_hotplug("/sys/devices/pci0000:00/nvme/nvme0/nvme0n1"), "an NVMe disk counts as pluggable");
 });
 
-const fileem::bdd::Step s_desktop("a drive mounted by the desktop under {string} or {string} is removable", [](World&, const StepArgs& a) {
-    for (const std::string& base : {a.str(0), a.str(1)}) {
-        const auto mounts = linux_mounts({"/dev/sdx1 " + base + "/me/DISK ext4 rw 0 0"}, no_hotplug);
-        expect(mounts.size() == 2 && mounts[1].ejectable, base + " is not removable");
-    }
-});
+const fileem::bdd::Step s_desktop("a drive mounted by the desktop under {string} or {string} is removable",
+                                  [](World&, const StepArgs& a) {
+                                      for (const std::string& base : {a.str(0), a.str(1)}) {
+                                          const auto mounts =
+                                              linux_mounts({"/dev/sdx1 " + base + "/me/DISK ext4 rw 0 0"}, no_hotplug);
+                                          expect(mounts.size() == 2 && mounts[1].ejectable, base + " is not removable");
+                                      }
+                                  });
 
 const fileem::bdd::Step s_internal("an internal disk under {string} is not", [](World&, const StepArgs& a) {
     const auto mounts = linux_mounts({"/dev/sdx1 " + a.str(0) + "/data ext4 rw 0 0"}, no_hotplug);
@@ -428,7 +453,8 @@ const fileem::bdd::Step s_poll("the drives are polled every 5 s for 20 s", [](Wo
                 const auto info = s.lookup->info(root);
                 out.emplace_back(root, root, VolumeKind::Local, info ? info->free : -1, info ? info->total : -1);
             }
-            const long ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+            const long ms =
+                std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
             long old = s.longest_poll_ms;
             while (ms > old && !s.longest_poll_ms.compare_exchange_weak(old, ms)) {
             }

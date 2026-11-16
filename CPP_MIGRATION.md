@@ -572,6 +572,10 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   fires on `w.path(..)` temporaries passed into reference-returning functions: bind a local.
 - M5: POSIX-only test code (`unistd.h`, permissions) needs `#ifndef _WIN32` guards and a SKIP on
   Windows, or the MSVC build breaks; the agent missed one, caught in review.
+- After M5: Clang 18 and clang-format 18 are installed locally. The `linux-clang-debug` build is
+  warning free (286/286). All sources were formatted once with `.clang-format`; run
+  `git ls-files 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h' | xargs clang-format -i` in `cpp/`
+  before committing a milestone.
 
 ### Scenario wording to review (not changed: the features are frozen during the port)
 

@@ -2,7 +2,6 @@
 
 #include <QCoreApplication>
 #include <QThread>
-
 #include <stdexcept>
 
 #include "ui/main_window.h"

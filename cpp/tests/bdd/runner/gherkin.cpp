@@ -86,9 +86,8 @@ bool Scenario::has_tag(const std::string& tag) const {
 int Scenario::milestone() const {
     int highest = -1;
     for (const auto& t : tags) {
-        if (t.size() > 2 && t[0] == '@' && t[1] == 'M' && std::all_of(t.begin() + 2, t.end(), [](unsigned char c) {
-                return c >= '0' && c <= '9';
-            })) {
+        if (t.size() > 2 && t[0] == '@' && t[1] == 'M' &&
+            std::all_of(t.begin() + 2, t.end(), [](unsigned char c) { return c >= '0' && c <= '9'; })) {
             highest = std::max(highest, std::stoi(t.substr(2)));
         }
     }

@@ -1,10 +1,9 @@
 // Port of FormatsTest (the digit group separator is fixed to the US one).
-#include <catch2/catch_test_macros.hpp>
+#include "core/formats.h"
 
+#include <catch2/catch_test_macros.hpp>
 #include <cstdint>
 #include <limits>
-
-#include "core/formats.h"
 
 using namespace fileem;
 
@@ -23,7 +22,7 @@ TEST_CASE("sizesUseBinaryUnitsWithThreeSignificantDigits", "[formats]") {
 }
 
 TEST_CASE("sizes round half up like Java's String.format", "[formats]") {
-    CHECK(formats::size(1152) == "1.13 KB");   // 1.125 exactly
+    CHECK(formats::size(1152) == "1.13 KB");  // 1.125 exactly
     CHECK(formats::size(10 * 1024 + 51) == "10.0 KB");
     CHECK(formats::size(102 * 1024 - 1) == "102 KB");  // 101.999 rounds up to 102
 }

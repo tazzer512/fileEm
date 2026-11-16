@@ -1,8 +1,9 @@
 // Port of BgTest (the threading guarantees the UI relies on: parallel, never blocked behind other
 // work, cancellable), plus the generation helper and the error path.
-#include <catch2/catch_test_macros.hpp>
+#include "core/jobs.h"
 
 #include <atomic>
+#include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
@@ -11,7 +12,6 @@
 #include <vector>
 
 #include "core/dispatcher.h"
-#include "core/jobs.h"
 
 using namespace fileem;
 using namespace std::chrono_literals;

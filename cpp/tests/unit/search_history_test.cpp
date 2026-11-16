@@ -1,11 +1,11 @@
 // Port of SearchHistoryTest.
-#include <catch2/catch_test_macros.hpp>
+#include "core/search_history.h"
 
+#include <catch2/catch_test_macros.hpp>
 #include <fstream>
 #include <string>
 #include <vector>
 
-#include "core/search_history.h"
 #include "temp_dir.h"
 
 using namespace fileem;

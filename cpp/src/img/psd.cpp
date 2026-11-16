@@ -145,21 +145,26 @@ private:
         std::vector<std::size_t> used;
         switch (mode_) {
             case 3:
-                if (ch >= 4) used = {0, 1, 2, 3};
-                else if (ch >= 3) used = {0, 1, 2};
+                if (ch >= 4)
+                    used = {0, 1, 2, 3};
+                else if (ch >= 3)
+                    used = {0, 1, 2};
                 break;
             case 1:
             case 8:
                 used = ch >= 2 ? std::vector<std::size_t>{0, 1} : std::vector<std::size_t>{0};
                 break;
             case 2:
-                if (!palette_.empty()) used = {0};
+                if (!palette_.empty())
+                    used = {0};
                 break;
             case 4:
-                if (ch >= 4) used = {0, 1, 2, 3};
+                if (ch >= 4)
+                    used = {0, 1, 2, 3};
                 break;
             case 0:
-                if (depth_ == 1) used = {0};
+                if (depth_ == 1)
+                    used = {0};
                 break;
             default:
                 break;  // Lab, multichannel
@@ -169,9 +174,12 @@ private:
         }
         const std::size_t w = width_;
         const std::size_t h = height_;
-        const double scale = std::min(static_cast<double>(max_side) / static_cast<double>(std::max(width_, height_)), 1.0);
-        const std::size_t ow = std::max<std::size_t>(1, static_cast<std::size_t>(std::llround(static_cast<double>(w) * scale)));
-        const std::size_t oh = std::max<std::size_t>(1, static_cast<std::size_t>(std::llround(static_cast<double>(h) * scale)));
+        const double scale =
+            std::min(static_cast<double>(max_side) / static_cast<double>(std::max(width_, height_)), 1.0);
+        const std::size_t ow =
+            std::max<std::size_t>(1, static_cast<std::size_t>(std::llround(static_cast<double>(w) * scale)));
+        const std::size_t oh =
+            std::max<std::size_t>(1, static_cast<std::size_t>(std::llround(static_cast<double>(h) * scale)));
         if (rgba_bytes(static_cast<std::int64_t>(ow), static_cast<std::int64_t>(oh)) == 0) {
             return std::nullopt;
         }
@@ -194,7 +202,9 @@ private:
         }
         std::vector<std::size_t> src_cols(ow);
         for (std::size_t x = 0; x < ow; ++x) {
-            src_cols[x] = std::min(static_cast<std::size_t>((static_cast<double>(x) + 0.5) * static_cast<double>(w) / static_cast<double>(ow)), w - 1);
+            src_cols[x] = std::min(static_cast<std::size_t>((static_cast<double>(x) + 0.5) * static_cast<double>(w) /
+                                                            static_cast<double>(ow)),
+                                   w - 1);
         }
         Image out;
         out.rgba.reserve(ow * oh * 4);
@@ -202,7 +212,9 @@ private:
         std::vector<std::uint8_t> row(row_bytes);
         for (std::size_t y = 0; y < oh; ++y) {
             check(stop_);
-            const std::size_t sy = std::min(static_cast<std::size_t>((static_cast<double>(y) + 0.5) * static_cast<double>(h) / static_cast<double>(oh)), h - 1);
+            const std::size_t sy = std::min(static_cast<std::size_t>((static_cast<double>(y) + 0.5) *
+                                                                     static_cast<double>(h) / static_cast<double>(oh)),
+                                            h - 1);
             for (std::size_t c = 0; c < used.size(); ++c) {
                 const std::size_t index = used[c] * h + sy;
                 if (compression == 1) {
@@ -232,13 +244,17 @@ private:
     /// The 8-bit value of column `x` in a decoded row.
     std::uint8_t sample(const std::vector<std::uint8_t>& row, std::size_t x) const {
         switch (depth_) {
-            case 1: return ((row[x >> 3] >> (7 - (x & 7))) & 1) == 1 ? 0 : 255;  // bitmap: 1 is black
-            case 16: return row[x * 2];  // big-endian: the high byte
-            default: return row[x];
+            case 1:
+                return ((row[x >> 3] >> (7 - (x & 7))) & 1) == 1 ? 0 : 255;  // bitmap: 1 is black
+            case 16:
+                return row[x * 2];  // big-endian: the high byte
+            default:
+                return row[x];
         }
     }
 
-    void push_rgba(std::vector<std::uint8_t>& out, const std::vector<std::vector<std::uint8_t>>& comp, std::size_t x) const {
+    void push_rgba(std::vector<std::uint8_t>& out, const std::vector<std::vector<std::uint8_t>>& comp,
+                   std::size_t x) const {
         const auto v = [&](std::size_t c) { return comp[c][x]; };
         switch (mode_) {
             case 3:
@@ -247,7 +263,9 @@ private:
             case 4: {
                 // Photoshop stores CMYK inverted: 255 means no ink
                 const unsigned k = v(3);
-                const auto ink = [&](std::size_t c) { return static_cast<std::uint8_t>(static_cast<unsigned>(v(c)) * k / 255); };
+                const auto ink = [&](std::size_t c) {
+                    return static_cast<std::uint8_t>(static_cast<unsigned>(v(c)) * k / 255);
+                };
                 out.insert(out.end(), {ink(0), ink(1), ink(2), std::uint8_t{255}});
                 break;
             }
@@ -327,7 +345,8 @@ std::optional<Preview> read(Source& source, int max_side, const std::stop_token&
     return Parser(source, stop, stats).read(std::max(1, max_side));
 }
 
-std::optional<Preview> read(const std::filesystem::path& path, int max_side, const std::stop_token& stop, Stats* stats) {
+std::optional<Preview> read(const std::filesystem::path& path, int max_side, const std::stop_token& stop,
+                            Stats* stats) {
     FileSource source(path);
     return read(source, max_side, stop, stats);
 }

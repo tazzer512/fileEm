@@ -216,8 +216,8 @@ const fileem::bdd::Step operations_start(
 const fileem::bdd::Step all_started("all of them start within {int} s", [](World& w, const StepArgs& a) {
     State& s = state(w);
     std::unique_lock lock(s.mutex);
-    const bool ok = s.all_started.wait_for(lock, std::chrono::seconds(a.integer(0)),
-                                           [&s] { return s.started == s.expected; });
+    const bool ok =
+        s.all_started.wait_for(lock, std::chrono::seconds(a.integer(0)), [&s] { return s.started == s.expected; });
     expect(ok, "only " + std::to_string(s.started) + " of " + std::to_string(s.expected) + " operations started");
 });
 

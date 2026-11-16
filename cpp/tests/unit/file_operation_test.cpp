@@ -1,8 +1,7 @@
 // Port of FileOperationTest (42 tests, the same names) plus the cases the C++ engine adds: the
 // seams, progress, the root guard, links resolved on both sides, restore of a displaced folder.
-#include <catch2/catch_test_macros.hpp>
-
 #include <atomic>
+#include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
@@ -197,7 +196,8 @@ TEST_CASE("foldersMergeAndOnlyConflictingFilesAsk", "[ops][conflicts]") {
     write_file(f.dst / "d/same.txt", "dst");
     write_file(f.dst / "d/keep.txt", "k");
     std::vector<fs::path> asked;
-    f.run(Kind::Copy, {f.src / "d"}, f.dst, std::make_shared<FunctionConflictHandler>([&](const fs::path&, const fs::path& t) {
+    f.run(Kind::Copy, {f.src / "d"}, f.dst,
+          std::make_shared<FunctionConflictHandler>([&](const fs::path&, const fs::path& t) {
               asked.push_back(t);
               return Decision{Resolution::Skip, false};
           }));
@@ -406,7 +406,8 @@ fs::path many_small_files(OpFixture& f, int folders, int per_folder) {
         const fs::path dir = many / ("sub" + std::to_string(d));
         fs::create_directory(dir);
         for (int i = 0; i < per_folder; ++i) {
-            write_file(dir / ("f" + std::to_string(i) + ".txt"), "content " + std::to_string(d) + "/" + std::to_string(i));
+            write_file(dir / ("f" + std::to_string(i) + ".txt"),
+                       "content " + std::to_string(d) + "/" + std::to_string(i));
         }
     }
     return many;
@@ -638,8 +639,8 @@ TEST_CASE("compressAndExtractRoundTripsContentAndTimes", "[ops][archives]") {
     CHECK(*unzip.result() == out);
     CHECK(tree(out) == "d,d/inner,d/inner/data.bin,d/inner/empty,top.txt");
     CHECK(read_file(out / "d/inner/data.bin") == data);
-    const auto delta = std::chrono::duration_cast<std::chrono::milliseconds>(
-        fs::last_write_time(out / "top.txt") - fs::last_write_time(f.src / "top.txt"));
+    const auto delta = std::chrono::duration_cast<std::chrono::milliseconds>(fs::last_write_time(out / "top.txt") -
+                                                                             fs::last_write_time(f.src / "top.txt"));
     CHECK(std::abs(delta.count()) <= 2000);  // the zip has 2 s precision
     f.check_no_temp_files();
 }
@@ -683,7 +684,8 @@ TEST_CASE("extractingToAFolderAlwaysNestsAndNeverOverwrites", "[ops][archives]")
 
 TEST_CASE("extractRefusesEntriesThatEscapeTheTarget", "[ops][archives]") {
     OpFixture f;
-    const std::string zip = build_zip({{"../escaped.txt", "x"}, {"a/../../escaped2.txt", "x"}, {"/abs-escaped.txt", "x"}, {"ok.txt", "x"}});
+    const std::string zip =
+        build_zip({{"../escaped.txt", "x"}, {"a/../../escaped2.txt", "x"}, {"/abs-escaped.txt", "x"}, {"ok.txt", "x"}});
     write_file(f.dst / "evil.zip", zip);
     const Handle h = f.run(Kind::Extract, {f.dst / "evil.zip"}, f.dst);
     CHECK(h.errors().size() == 3);
@@ -823,7 +825,8 @@ TEST_CASE("pausingStopsBetweenItemsAndResumeContinuesWithTheNextOne", "[ops][pau
     Running r;
     auto holder = std::make_shared<Handle>();
     // The conflict on b.txt pauses the operation, as a click on Pause would at that moment.
-    FileOperation op(Kind::Copy, files, f.dst, std::make_shared<FunctionConflictHandler>([holder](const fs::path&, const fs::path&) {
+    FileOperation op(Kind::Copy, files, f.dst,
+                     std::make_shared<FunctionConflictHandler>([holder](const fs::path&, const fs::path&) {
                          holder->pause();
                          return Decision{Resolution::Skip, false};
                      }));
@@ -856,7 +859,7 @@ TEST_CASE("cancellingAPausedOperationStopsItAndLeavesNoPartialFiles", "[ops][pau
     h.cancel();
     REQUIRE(h.await_stopped(10s));
     CHECK(h.state() == State::Cancelled);
-    CHECK(names(f.dst / "sub").empty());  // nothing moved, no .part files
+    CHECK(names(f.dst / "sub").empty());            // nothing moved, no .part files
     CHECK((fs::exists(big) && fs::exists(small)));  // sources intact
 }
 
@@ -942,7 +945,8 @@ TEST_CASE("rootsAreRefusedForCopyMoveDeleteAndTrash", "[ops][integrity]") {
     fs::create_directories(f.src / "fakeroot/inner");
     write_file(f.src / "fakeroot/inner/keep.txt", "keep");
     for (const Kind kind : {Kind::Copy, Kind::Move, Kind::Delete, Kind::Trash}) {
-        FileOperation op(kind, {f.src / "fakeroot"}, kind == Kind::Delete || kind == Kind::Trash ? fs::path() : f.dst, f.fail);
+        FileOperation op(kind, {f.src / "fakeroot"}, kind == Kind::Delete || kind == Kind::Trash ? fs::path() : f.dst,
+                         f.fail);
         op.set_root_check([&](const fs::path& p) { return p == f.src / "fakeroot"; });
         op.run();
         const auto errors = op.handle().errors();

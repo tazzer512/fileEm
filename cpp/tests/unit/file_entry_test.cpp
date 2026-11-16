@@ -1,11 +1,11 @@
 // Port of FileEntryTest.
-#include <catch2/catch_test_macros.hpp>
+#include "core/file_entry.h"
 
+#include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <filesystem>
 #include <regex>
 
-#include "core/file_entry.h"
 #include "core/os.h"
 #include "temp_dir.h"
 
@@ -105,7 +105,9 @@ TEST_CASE("file names with raw bytes survive", "[file_entry]") {
         SKIP("Linux names are bytes");
     }
     TempDir dir;
-    const std::string raw = "bad\xFF" "name.txt";
+    const std::string raw =
+        "bad\xFF"
+        "name.txt";
     write_file(dir.path() / raw, "x");
     const FileEntry e = FileEntry::read(dir.path() / raw);
     CHECK(e.name() == raw);

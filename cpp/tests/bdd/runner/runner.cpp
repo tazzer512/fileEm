@@ -72,7 +72,8 @@ Result run_scenario(const gherkin::Scenario& scenario, bool undefined_fails) {
             return {Outcome::Failed, "line " + std::to_string(step.line) + ": " + step.keyword + " " + step.text +
                                          "\n      " + e.what()};
         } catch (...) {
-            return {Outcome::Failed, "line " + std::to_string(step.line) + ": " + step.text + "\n      unknown exception"};
+            return {Outcome::Failed,
+                    "line " + std::to_string(step.line) + ": " + step.text + "\n      unknown exception"};
         }
     }
     if (!undefined.empty()) {
@@ -131,10 +132,18 @@ int run(const Options& options) {
                 r = run_scenario(scenario, /*undefined_fails=*/options.select == Select::Finished);
             }
             switch (r.outcome) {
-                case Outcome::Passed: ++passed; break;
-                case Outcome::Failed: ++failed; break;
-                case Outcome::Pending: ++pending; break;
-                case Outcome::Skipped: ++skipped; break;
+                case Outcome::Passed:
+                    ++passed;
+                    break;
+                case Outcome::Failed:
+                    ++failed;
+                    break;
+                case Outcome::Pending:
+                    ++pending;
+                    break;
+                case Outcome::Skipped:
+                    ++skipped;
+                    break;
             }
             static const char* const labels[] = {"PASSED ", "FAILED ", "PENDING", "SKIPPED"};
             const std::string where = scenario.file + ":" + std::to_string(scenario.line) + " " + scenario.name;
@@ -154,9 +163,9 @@ int run(const Options& options) {
     const char* mode = options.select == Select::Finished ? "finished milestones (blocking)"
                        : options.select == Select::Open   ? "open milestones (report only)"
                                                           : "all";
-    std::cout << "\nBDD " << mode << ": milestone <= " << options.milestone << ", " << features.size()
-              << " features, " << total << " scenarios: " << passed << " passed, " << failed << " failed, "
-              << pending << " pending, " << skipped << " skipped";
+    std::cout << "\nBDD " << mode << ": milestone <= " << options.milestone << ", " << features.size() << " features, "
+              << total << " scenarios: " << passed << " passed, " << failed << " failed, " << pending << " pending, "
+              << skipped << " skipped";
     if (parse_errors > 0) {
         std::cout << ", " << parse_errors << " files with parse errors";
     }

@@ -18,8 +18,8 @@
 #include "core/dispatcher.h"
 #include "core/jobs.h"
 #include "ops/durable.h"
-#include "ops/io_error.h"
 #include "ops/file_operation.h"
+#include "ops/io_error.h"
 #include "ops/trash.h"
 #include "steps.h"
 #include "world.h"
@@ -102,9 +102,9 @@ struct OpsState {
     // the operation under way or just finished
     std::optional<ops::FileOperation> op;  // set up, maybe not started yet
     ops::Handle handle;
-    std::mutex mutex;  // asked, progress
-    std::vector<std::string> asked;  // file names of the targets the handler was asked about
-    std::vector<double> fractions;   // every progress report of the last run
+    std::mutex mutex;                                // asked, progress
+    std::vector<std::string> asked;                  // file names of the targets the handler was asked about
+    std::vector<double> fractions;                   // every progress report of the last run
     std::function<void(const ops::Progress&)> hook;  // extra work in the progress listener (set before the start)
     std::vector<opsfs::path> restore_dirs;
     std::vector<std::pair<opsfs::path, opsfs::perms>> restore;
@@ -197,6 +197,7 @@ std::string names_in(const opsfs::path& dir);
 /// Fails unless both folders / files hold the same names, bytes and modification times (within `tolerance_ms`).
 void expect_same_tree(const opsfs::path& a, const opsfs::path& b, long long tolerance_ms);
 
-bool wait_until_true(const std::function<bool()>& condition, std::chrono::milliseconds timeout = std::chrono::seconds(10));
+bool wait_until_true(const std::function<bool()>& condition,
+                     std::chrono::milliseconds timeout = std::chrono::seconds(10));
 
 }  // namespace fileem::bdd

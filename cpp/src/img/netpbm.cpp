@@ -108,7 +108,8 @@ std::optional<Image> decode(Input& in, int max_side, const std::stop_token& stop
     const std::size_t bytes_per_sample = maxval > 255 ? 2 : 1;
 
     const std::uint32_t limit = static_cast<std::uint32_t>(std::max(max_side, 1));
-    const std::uint32_t step = std::max<std::uint32_t>(std::max(w, h) / limit, 1);  // the result stays at least the limit, then shrinks
+    const std::uint32_t step =
+        std::max<std::uint32_t>(std::max(w, h) / limit, 1);  // the result stays at least the limit, then shrinks
     const std::uint32_t ow = (w + step - 1) / step;
     const std::uint32_t oh = (h + step - 1) / step;
     if (rgba_bytes(ow, oh) == 0) {
@@ -122,7 +123,8 @@ std::optional<Image> decode(Input& in, int max_side, const std::stop_token& stop
         if (maxval == 255) {
             return static_cast<std::uint8_t>(std::min<std::uint32_t>(v, 255));
         }
-        return static_cast<std::uint8_t>(std::lround(static_cast<double>(std::min(v, maxval)) * 255.0 / static_cast<double>(maxval)));
+        return static_cast<std::uint8_t>(
+            std::lround(static_cast<double>(std::min(v, maxval)) * 255.0 / static_cast<double>(maxval)));
     };
     for (std::uint32_t y = 0; y < h; ++y) {
         check(stop);
@@ -143,7 +145,8 @@ std::optional<Image> decode(Input& in, int max_side, const std::stop_token& stop
             } else {
                 for (std::size_t c = 0; c < channels; ++c) {
                     const std::size_t at = (static_cast<std::size_t>(x) * channels + c) * bytes_per_sample;
-                    samples[c] = bytes_per_sample == 2 ? static_cast<std::uint32_t>(row[at]) << 8 | row[at + 1] : row[at];
+                    samples[c] =
+                        bytes_per_sample == 2 ? static_cast<std::uint32_t>(row[at]) << 8 | row[at + 1] : row[at];
                 }
             }
             if (!keep || x % step != 0) {

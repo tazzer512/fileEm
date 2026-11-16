@@ -15,7 +15,7 @@ namespace fileem::bdd {
 class World;
 
 struct StepArgs {
-    std::vector<std::string> args;  // the captured parameters, in order
+    std::vector<std::string> args;          // the captured parameters, in order
     const gherkin::Table* table = nullptr;  // header row included; null without a table
     const std::string* doc_string = nullptr;
 
@@ -31,7 +31,8 @@ struct StepDefinition {
     StepFn fn;
 };
 
-/// Registers at static-initialisation time: `static fileem::bdd::Step s("a file {string}", [](World& w, const StepArgs& a) {...});`
+/// Registers at static-initialisation time: `static fileem::bdd::Step s("a file {string}", [](World& w, const StepArgs&
+/// a) {...});`
 class Step {
 public:
     Step(const std::string& pattern, StepFn fn);

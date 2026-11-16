@@ -1,11 +1,11 @@
 // Port of FsUtilTest. The Windows-only Java tests run here through validate_name's explicit
 // `windows_rules` argument, so the Windows rules are tested on every OS.
-#include <catch2/catch_test_macros.hpp>
+#include "core/fs_util.h"
 
+#include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <string>
 
-#include "core/fs_util.h"
 #include "core/os.h"
 #include "temp_dir.h"
 

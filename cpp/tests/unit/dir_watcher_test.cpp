@@ -1,14 +1,14 @@
 // Port of DirWatcherTest (real inotify / ReadDirectoryChangesW on temp folders) plus the dropped
 // events, reads-are-no-changes and close rules.
-#include <catch2/catch_test_macros.hpp>
+#include "platform/dir_watcher.h"
 
 #include <atomic>
+#include <catch2/catch_test_macros.hpp>
 #include <fstream>
 
 #include "core/dispatcher.h"
 #include "core/jobs.h"
 #include "core/os.h"
-#include "platform/dir_watcher.h"
 #include "temp_dir.h"
 
 using namespace fileem;
