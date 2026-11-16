@@ -4,8 +4,12 @@
 #include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
+#include <QPlainTextEdit>
 #include <QPoint>
+#include <QPushButton>
 #include <QThread>
 #include <QWindow>
 #include <QtTest/QTest>
@@ -15,6 +19,7 @@
 
 #include "core/os.h"
 #include "core/text.h"
+#include "ops/trash.h"
 #include "platform/shell.h"
 #include "ui/file_tab.h"
 #include "ui/folder_tree.h"
@@ -66,12 +71,101 @@ void Driver::edit_session(const fs::path& config_dir, const std::function<void(S
     session->save();
 }
 
+namespace {
+
+/// The Trash of a system without one: Delete then asks to delete permanently.
+class NoTrash final : public ops::trash::Backend {
+public:
+    bool supported() const override { return false; }
+    bool move_all(const std::vector<fs::path>&) override { return false; }
+    void move_one(const fs::path&) override { throw std::runtime_error("no Trash in tests"); }
+};
+
+}  // namespace
+
+void Driver::set_trash(std::shared_ptr<ops::trash::Backend> backend) {
+    main_window().services().trash = std::move(backend);
+}
+
+QDialog* Driver::dialog() {
+    for (QWidget* w : QApplication::topLevelWidgets()) {
+        auto* d = qobject_cast<QDialog*>(w);
+        if (d != nullptr && d->isVisible() && d->objectName() == QStringLiteral("dialog")) {
+            return d;
+        }
+    }
+    return nullptr;
+}
+
+QDialog& Driver::wait_dialog() {
+    wait_until([this] { return dialog() != nullptr; });
+    QDialog* d = dialog();
+    if (d == nullptr) {
+        throw std::runtime_error("no dialog opened");
+    }
+    return *d;
+}
+
+void Driver::answer_dialog(const std::string& text) {
+    QDialog& d = wait_dialog();
+    auto* editor = d.findChild<QLineEdit*>(QStringLiteral("dialog-editor"));
+    if (editor == nullptr) {
+        throw std::runtime_error("the dialog has no name field");
+    }
+    const QString old = editor->text();
+    const int start = editor->hasSelectedText() ? static_cast<int>(editor->selectionStart()) : 0;
+    const int length =
+        editor->hasSelectedText() ? static_cast<int>(editor->selectedText().size()) : static_cast<int>(old.size());
+    editor->setText(old.left(start) + ui::qstr(text) + old.mid(start + length));
+    click_dialog_button("OK");
+}
+
+void Driver::click_dialog_button(const std::string& text) {
+    QDialog& d = wait_dialog();
+    for (QPushButton* b : d.findChildren<QPushButton*>()) {
+        if (b->text() == ui::qstr(text)) {
+            b->click();
+            QCoreApplication::processEvents();
+            wait_operations();
+            return;
+        }
+    }
+    throw std::runtime_error("the dialog has no button \"" + text + "\"");
+}
+
+std::string Driver::dialog_error() {
+    QDialog* d = dialog();
+    auto* l = d != nullptr ? d->findChild<QLabel*>(QStringLiteral("dialog-error")) : nullptr;
+    return l != nullptr && !l->isHidden() ? ui::utf8(l->text()) : std::string();
+}
+
+std::string Driver::dialog_text() {
+    QDialog* d = dialog();
+    if (d == nullptr) {
+        return {};
+    }
+    QString all;
+    for (QLabel* l : d->findChildren<QLabel*>()) {
+        all += l->text() + QLatin1Char('\n');
+    }
+    for (QPlainTextEdit* e : d->findChildren<QPlainTextEdit*>()) {
+        all += e->toPlainText() + QLatin1Char('\n');
+    }
+    return ui::utf8(all);
+}
+
+void Driver::wait_operations() {
+    wait_until([this] { return window_ == nullptr || !window_->operations_running(); });
+    wait_idle();
+}
+
 void Driver::start_main_window() {
     if (QCoreApplication::instance() == nullptr) {
         throw std::runtime_error("the driver needs a QApplication");
     }
     platform::Shell::clear_launched();
     window_ = std::make_unique<MainWindow>();
+    window_->services().trash = std::make_shared<NoTrash>();
     shown_.clear();
     connect_window();
     window_->show();

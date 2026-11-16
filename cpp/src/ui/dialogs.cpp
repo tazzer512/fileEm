@@ -1,0 +1,158 @@
+#include "ui/dialogs.h"
+
+#include <QApplication>
+#include <QDialogButtonBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QPointer>
+#include <QPushButton>
+#include <QVBoxLayout>
+
+#include "core/fs_util.h"
+#include "ui/qt_text.h"
+
+namespace fileem::ui::dialogs {
+
+namespace {
+
+QDialog* make(QWidget* owner, const std::string& title) {
+    auto* d = new QDialog(owner);
+    d->setObjectName(QStringLiteral("dialog"));
+    d->setWindowTitle(qstr(title));
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    d->setWindowModality(Qt::WindowModal);
+    // the focus goes back to where it was when the dialog closes (keys keep working afterwards)
+    QPointer<QWidget> before = QApplication::focusWidget();
+    QObject::connect(d, &QDialog::finished, d, [before, owner] {
+        if (owner != nullptr) {
+            owner->activateWindow();
+        }
+        if (before) {
+            before->setFocus();
+        }
+    });
+    return d;
+}
+
+QLabel* text_label(const std::string& text, QWidget* parent) {
+    auto* l = new QLabel(qstr(text), parent);
+    l->setTextFormat(Qt::PlainText);  // file names are never markup
+    l->setWordWrap(true);
+    l->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    return l;
+}
+
+QPushButton* add_button(QDialogButtonBox* box, const QString& text, const char* name,
+                        QDialogButtonBox::ButtonRole role) {
+    QPushButton* b = box->addButton(text, role);
+    b->setObjectName(QString::fromLatin1(name));
+    return b;
+}
+
+}  // namespace
+
+QDialog* ask_name(QWidget* owner, const std::string& title, const std::string& prompt, const std::string& initial,
+                  NameValidator validator, std::function<void(const std::string&)> on_accept) {
+    QDialog* d = make(owner, title);
+    auto* layout = new QVBoxLayout(d);
+    layout->addWidget(text_label(prompt, d));
+    auto* editor = new QLineEdit(qstr(initial), d);
+    editor->setObjectName(QStringLiteral("dialog-editor"));
+    editor->setMinimumWidth(360);
+    layout->addWidget(editor);
+    auto* error = new QLabel(d);
+    error->setObjectName(QStringLiteral("dialog-error"));
+    error->setTextFormat(Qt::PlainText);
+    error->setWordWrap(true);
+    error->setStyleSheet(QStringLiteral("color: #c0392b;"));
+    error->hide();
+    layout->addWidget(error);
+    auto* box = new QDialogButtonBox(d);
+    QPushButton* ok = add_button(box, QStringLiteral("OK"), "dialog-ok", QDialogButtonBox::AcceptRole);
+    ok->setDefault(true);
+    QPushButton* cancel = add_button(box, QStringLiteral("Cancel"), "dialog-cancel", QDialogButtonBox::RejectRole);
+    layout->addWidget(box);
+    QObject::connect(cancel, &QPushButton::clicked, d, &QDialog::reject);
+    QObject::connect(ok, &QPushButton::clicked, d,
+                     [d, editor, error, validator = std::move(validator), on_accept = std::move(on_accept)] {
+                         const std::string name = utf8(editor->text().trimmed());
+                         std::optional<std::string> message = fs_util::validate_name(name);
+                         if (!message && validator) {
+                             message = validator(name);
+                         }
+                         if (message) {
+                             error->setText(qstr(*message));
+                             error->show();
+                             return;  // stays open
+                         }
+                         d->accept();
+                         on_accept(name);
+                     });
+    d->open();
+    // only the base name is selected, so typing keeps the extension
+    const QString initial_text = qstr(initial);
+    const int dot = static_cast<int>(initial_text.lastIndexOf(QLatin1Char('.')));
+    editor->setFocus();
+    editor->setSelection(0, dot > 0 ? dot : static_cast<int>(initial_text.size()));
+    return d;
+}
+
+QDialog* confirm(QWidget* owner, const std::string& title, const std::string& message, const std::string& accept_text,
+                 std::function<void()> on_accept) {
+    QDialog* d = make(owner, title);
+    auto* layout = new QVBoxLayout(d);
+    layout->addWidget(text_label(message, d));
+    auto* box = new QDialogButtonBox(d);
+    QPushButton* ok = add_button(box, qstr(accept_text), "dialog-ok", QDialogButtonBox::AcceptRole);
+    ok->setDefault(true);
+    QPushButton* cancel = add_button(box, QStringLiteral("Cancel"), "dialog-cancel", QDialogButtonBox::RejectRole);
+    layout->addWidget(box);
+    QObject::connect(cancel, &QPushButton::clicked, d, &QDialog::reject);
+    QObject::connect(ok, &QPushButton::clicked, d, [d, on_accept = std::move(on_accept)] {
+        d->accept();
+        on_accept();
+    });
+    d->open();
+    return d;
+}
+
+QDialog* error(QWidget* owner, const std::string& title, const std::string& message) {
+    QDialog* d = make(owner, title);
+    auto* layout = new QVBoxLayout(d);
+    layout->addWidget(text_label(message, d));
+    auto* box = new QDialogButtonBox(d);
+    QPushButton* ok = add_button(box, QStringLiteral("OK"), "dialog-ok", QDialogButtonBox::AcceptRole);
+    ok->setDefault(true);
+    layout->addWidget(box);
+    QObject::connect(ok, &QPushButton::clicked, d, &QDialog::accept);
+    d->open();
+    return d;
+}
+
+QDialog* error_list(QWidget* owner, const std::string& title, const std::string& header,
+                    const std::vector<std::string>& lines) {
+    QDialog* d = make(owner, title);
+    auto* layout = new QVBoxLayout(d);
+    layout->addWidget(text_label(header, d));
+    auto* area = new QPlainTextEdit(d);
+    area->setObjectName(QStringLiteral("dialog-list"));
+    area->setReadOnly(true);
+    area->setLineWrapMode(QPlainTextEdit::NoWrap);
+    std::string joined;
+    for (const std::string& l : lines) {
+        joined += (joined.empty() ? "" : "\n") + l;
+    }
+    area->setPlainText(qstr(joined));
+    area->setMinimumSize(480, 160);
+    layout->addWidget(area);
+    auto* box = new QDialogButtonBox(d);
+    QPushButton* ok = add_button(box, QStringLiteral("OK"), "dialog-ok", QDialogButtonBox::AcceptRole);
+    ok->setDefault(true);
+    layout->addWidget(box);
+    QObject::connect(ok, &QPushButton::clicked, d, &QDialog::accept);
+    d->open();
+    return d;
+}
+
+}  // namespace fileem::ui::dialogs

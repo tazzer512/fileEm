@@ -5,6 +5,7 @@
 // reads what the widgets show, and owns the fakes the scenarios need (listing gates, ...).
 // Waiting pumps the event loop and never sleeps for a fixed time.
 
+#include <QDialog>
 #include <QPoint>
 #include <QWidget>
 #include <chrono>
@@ -18,6 +19,10 @@
 
 #include "core/columns.h"
 #include "core/session.h"
+
+namespace fileem::ops::trash {
+class Backend;
+}
 
 namespace fileem::ui {
 class MainWindow;
@@ -97,7 +102,25 @@ public:
     /// Selects exactly these names (like clicking them).
     void select_names(const std::vector<std::string>& names);
 
+    // ---- dialogs (they open window-modal and never block: see ui/dialogs.h) ----
+    /// The open dialog, or null.
+    QDialog* dialog();
+    /// Waits for a dialog to open; throws when none does.
+    QDialog& wait_dialog();
+    /// Replaces the name field's selection with `text` (the extension stays) and clicks OK.
+    void answer_dialog(const std::string& text);
+    void click_dialog_button(const std::string& text);
+    /// The error line of a name dialog, empty when none shows.
+    std::string dialog_error();
+    /// All the text a dialog shows (labels, lists, fields).
+    std::string dialog_text();
+    /// Waits until no file operation is running (a long-held one makes this time out).
+    void wait_operations();
+
     // ---- fakes ----
+    /// Where Trash operations go; the default is a Trash this system "doesn't have" (so Delete asks
+    /// to delete permanently): nothing ever reaches the real Trash.
+    void set_trash(std::shared_ptr<fileem::ops::trash::Backend> backend);
     std::shared_ptr<ListingGate> hold_listing(const std::filesystem::path& dir);
     /// Counts the selection changes of the active table from now on.
     void count_selection_changes();

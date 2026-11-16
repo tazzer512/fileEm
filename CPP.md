@@ -263,8 +263,7 @@ M5 run (2026-11-16, clang 18, 300 s per target, libFuzzer, ASan + UBSan, seed co
 
 `fileem` shows one side: the folder tree, and next to it the tab (address bar, filter box, the Details list, status
 line); the toolbar has Back, Forward, Up, Refresh and the hidden-files toggle. Two sides, preview, theme and About are
-disabled placeholders in the toolbar. **What the C++ app still lacks** (open milestones): every file operation and
-dialog from the UI (M7), tabs and the second side, F-key bar and the session's tabs (M8; M6 keeps only the selected
+disabled placeholders in the toolbar. **What the C++ app still lacks** (open milestones): the progress window rows, conflict questions and Properties (M7b), tabs and the second side, F-key bar and the session's tabs (M8; M6 keeps only the selected
 tab's folder and leaves the other tabs' session keys alone), context menus beyond the tree's two placeholder entries
 (M9), drag & drop and the rubber band (M10), view modes other than Details and thumbnails (M11), the preview (M12),
 search window (M13), bookmarks and the eject flow (M14), themes, icons (the Qt style's stock icons stand in) and About
@@ -305,6 +304,32 @@ search window (M13), bookmarks and the eject flow (M14), themes, icons (the Qt s
   World keeps its config folder next to `<tmp>` (`<tmp>-config`), not inside it.
 - Not compiled yet (Windows CI is the first check): the whole UI is portable Qt, but `ui_browsing_steps.cpp`'s hidden
   attribute (`SetFileAttributesW`) and every MSVC `/W4 /WX` diagnostic are unchecked.
+
+## File commands, dialogs and clipboard (M7a)
+
+Done: F7 / Ctrl+Shift+N new folder, F2 rename (only the base name preselected, a case-only rename goes through a
+temporary name, tabs inside a renamed folder follow), Delete / F8 to the Trash and Shift+Delete permanently (both
+ask first; the buttons read "Move to Trash" / "Delete"), Ctrl+C / Ctrl+X / Ctrl+V through the OS clipboard (a pasted
+cut moves once, then clears), and the refresh of the tab and tree showing a folder an operation touched. Path-taking
+versions exist for M9's menus: `new_file_in`, `duplicate`, `delete_paths`, `rename(path)`, `paste_into`.
+**Still missing (M7b)**: the progress window's real rows (Pause/Resume, Cancel, detail line, Escape), inline conflict
+questions (until then a name conflict **cancels** the operation and overwrites nothing), quitting with operations
+running, and the Properties window. The window shows a bare stand-in (`ProgressWindow`: a title and a bar) for
+operations still running after 350 ms.
+
+- `ui/dialogs`: never blocking. Each dialog opens window-modal with `QDialog::open()` and reports through a callback
+  (no nested event loop in a key handler). All are a `QDialog` named `dialog`; buttons `dialog-ok` / `dialog-cancel`,
+  name field `dialog-editor`, validation line `dialog-error`. The name dialog checks `validate_name` and the caller's
+  validator on OK and stays open with the message. Focus returns to the widget that had it.
+- `ui/operation_ui`: `OperationUi::run(kind, sources, target, on_done)` starts the operation on its own thread and
+  registers it; a 30 ms timer polls the handles (finished: folders touched = target + the sources' parents go to
+  `on_done`, then failures and per-item errors show as dialogs; 350 ms old: a row). `rows_shown()` says whether any
+  operation ever got a row. `MainWindow::busy()` includes running operations, so the driver's `wait_idle` waits for them.
+- `Services` holds the Trash `Backend` (default `system_backend()`) and the OS clipboard + `FileClipboard`. The driver
+  replaces the Trash with one the system "doesn't have" (Delete then asks to delete permanently) and scenarios put in
+  a `TestTrash` with `Given a test trash`; the clipboard is Qt's offscreen one in tests.
+- Tests: `ui_dialogs_test` (dialog and `OperationUi` behaviour), 12 scenarios of `ui/file_commands` and
+  `ui/clipboard_and_progress` (`steps/ui_commands_steps.cpp`); `qt_app()` is a `QApplication` now (widgets).
 
 ## CI
 

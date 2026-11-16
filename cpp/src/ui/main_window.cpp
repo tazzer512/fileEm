@@ -10,8 +10,12 @@
 #include <QScreen>
 #include <QStyle>
 #include <QTextEdit>
+#include <fstream>
+#include <system_error>
 
+#include "core/fs_util.h"
 #include "core/os.h"
+#include "ui/dialogs.h"
 #include "ui/qt_text.h"
 
 namespace fileem::ui {
@@ -48,6 +52,7 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
         move(static_cast<int>(s.get_double("window.x", 0)), static_cast<int>(s.get_double("window.y", 0)));
     }
 
+    operations_ = new OperationUi(*services_, this);
     left_ = new ExplorerSide(*services_, [this] { return show_hidden_; }, "left");
     setCentralWidget(left_);
     build_toolbar();
@@ -207,8 +212,202 @@ void MainWindow::select_all() {
     tab()->select_all();
 }
 
+// ---- file commands ----
+
+namespace {
+
+namespace fs = std::filesystem;
+
+std::string describe(const std::vector<fs::path>& paths) {
+    return paths.size() == 1 ? "\"" + fs_util::display_name(paths[0]) + "\"" : std::to_string(paths.size()) + " items";
+}
+
+bool exists_nofollow(const fs::path& p) {
+    std::error_code ec;
+    return fs::symlink_status(p, ec).type() != fs::file_type::not_found && !ec;
+}
+
+}  // namespace
+
+ops::Handle MainWindow::run_operation(ops::Kind kind, const std::vector<fs::path>& sources, const fs::path& target) {
+    if (sources.empty()) {
+        return {};
+    }
+    return operations_->run(kind, sources, target, [this](const std::set<fs::path>& dirs) { refresh_dirs(dirs); });
+}
+
+void MainWindow::refresh_dirs(const std::set<fs::path>& dirs) {
+    FileTab* t = tab();
+    if (t != nullptr && !t->current_dir().empty() && dirs.count(t->current_dir()) > 0) {
+        t->refresh();
+    }
+    for (const fs::path& d : dirs) {
+        left_->tree().refresh_dir(d);
+    }
+}
+
+void MainWindow::show_created(const fs::path& dir, const fs::path& item) {
+    FileTab* t = tab();
+    if (t != nullptr && t->current_dir() == dir) {
+        t->refresh(item);
+    }
+    left_->tree().refresh_dir(dir);
+}
+
+void MainWindow::new_folder() {
+    new_folder_in(tab()->current_dir());
+}
+
+void MainWindow::new_folder_in(const fs::path& dir) {
+    create_in(dir, true);
+}
+
+void MainWindow::new_file_in(const fs::path& dir) {
+    create_in(dir, false);
+}
+
+void MainWindow::create_in(const fs::path& dir, bool folder) {
+    if (dir.empty()) {
+        return;
+    }
+    const std::string title = folder ? "New folder" : "New text file";
+    const std::string initial = fs_util::display_name(
+        fs_util::unique_name(dir / fs_util::from_utf8(folder ? "New folder" : "New text file.txt"), false));
+    dialogs::ask_name(
+        this, title, folder ? "Folder name:" : "File name:", initial,
+        [dir](const std::string& name) -> std::optional<std::string> {
+            if (exists_nofollow(dir / fs_util::from_utf8(name))) {
+                return "An item named \"" + name + "\" already exists.";
+            }
+            return std::nullopt;
+        },
+        [this, dir, folder, title](const std::string& name) {
+            const fs::path created = dir / fs_util::from_utf8(name);
+            std::error_code ec;
+            bool ok = false;
+            if (folder) {
+                ok = fs::create_directory(created, ec);
+            } else {
+                std::ofstream out(created, std::ios::binary | std::ios::app);
+                ok = static_cast<bool>(out);
+                if (!ok) {
+                    ec = std::make_error_code(std::errc::permission_denied);
+                }
+            }
+            if (ok) {
+                show_created(dir, created);
+            } else {
+                dialogs::error(this, title, "Cannot create \"" + name + "\":\n" + (ec ? ec.message() : "it exists"));
+            }
+        });
+}
+
+void MainWindow::rename_selection() {
+    const std::vector<fs::path> sel = tab()->selected_paths();
+    if (sel.size() == 1) {
+        rename(sel[0]);
+    }
+}
+
+void MainWindow::rename(const fs::path& src, std::function<void(const fs::path&, const fs::path&)> on_renamed) {
+    const std::string old_name = fs_util::display_name(src);
+    dialogs::ask_name(
+        this, "Rename", "New name:", old_name,
+        [src, old_name](const std::string& name) -> std::optional<std::string> {
+            const fs::path target = src.parent_path() / fs_util::from_utf8(name);
+            std::error_code ec;
+            if (name != old_name && exists_nofollow(target) && !fs::equivalent(src, target, ec)) {
+                return "An item named \"" + name + "\" already exists.";
+            }
+            return std::nullopt;
+        },
+        [this, src, old_name, on_renamed = std::move(on_renamed)](const std::string& name) {
+            if (name == old_name) {
+                return;
+            }
+            const fs::path target = src.parent_path() / fs_util::from_utf8(name);
+            std::error_code ec;
+            if (exists_nofollow(target) && fs::equivalent(src, target, ec)) {
+                // a case-only rename on a case-insensitive file system: through a free name
+                const fs::path tmp =
+                    fs_util::unique_name(src.parent_path() / fs_util::from_utf8(name + ".renaming"), false);
+                fs::rename(src, tmp, ec);
+                if (!ec) {
+                    fs::rename(tmp, target, ec);
+                }
+            } else if (exists_nofollow(target)) {
+                dialogs::error(this, "Rename", "An item named \"" + name + "\" already exists.");
+                return;
+            } else {
+                fs::rename(src, target, ec);
+            }
+            if (ec) {
+                dialogs::error(this, "Rename", "Cannot rename \"" + old_name + "\":\n" + ec.message());
+                return;
+            }
+            // tabs inside a renamed folder follow it
+            FileTab* t = tab();
+            const fs::path cur = t->current_dir();
+            if (!cur.empty() && fs_util::is_same_or_inside(cur, src)) {
+                t->navigate_to(target / cur.lexically_relative(src));
+            }
+            show_created(src.parent_path(), target);
+            if (on_renamed) {
+                on_renamed(src, target);
+            }
+        });
+}
+
+void MainWindow::delete_selection(bool permanent) {
+    delete_paths(tab()->selected_paths(), permanent);
+}
+
+void MainWindow::delete_paths(const std::vector<fs::path>& paths, bool permanent) {
+    if (paths.empty()) {
+        return;
+    }
+    const bool trash = !permanent && services_->trash && services_->trash->supported();
+    const std::string what = describe(paths);
+    const std::string question =
+        trash ? "Move " + what + " to the Trash?" : "Permanently delete " + what + "?\n\nThis cannot be undone.";
+    dialogs::confirm(this, trash ? "Move to Trash" : "Delete permanently", question, trash ? "Move to Trash" : "Delete",
+                     [this, paths, trash] { run_operation(trash ? ops::Kind::Trash : ops::Kind::Delete, paths, {}); });
+}
+
+void MainWindow::clipboard_put(bool cut) {
+    clipboard_put(tab()->selected_paths(), cut);
+}
+
+void MainWindow::clipboard_put(const std::vector<fs::path>& paths, bool cut) {
+    if (!paths.empty()) {
+        services_->clipboard.put(paths, cut);
+    }
+}
+
+void MainWindow::paste() {
+    paste_into(tab()->current_dir());
+}
+
+void MainWindow::paste_into(const fs::path& target) {
+    const std::vector<fs::path> files = services_->clipboard.files();
+    if (files.empty() || target.empty()) {
+        return;
+    }
+    const bool move = services_->clipboard.is_cut();
+    run_operation(move ? ops::Kind::Move : ops::Kind::Copy, files, target);
+    if (move) {
+        services_->clipboard.clear_after_move();
+    }
+}
+
+void MainWindow::duplicate(const std::vector<fs::path>& paths) {
+    if (!paths.empty() && paths[0].has_parent_path()) {
+        run_operation(ops::Kind::Copy, paths, paths[0].parent_path());
+    }
+}
+
 bool MainWindow::busy() const {
-    return left_->active_tab()->busy() || left_->tree().busy();
+    return left_->active_tab()->busy() || left_->tree().busy() || operations_running();
 }
 
 // ---- session ----
@@ -253,7 +452,6 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
     const bool typing = is_text_input(focus);
     const bool in_list = !typing && inside(focus, tab()->table());
     const bool in_tree = !typing && inside(focus, &left_->tree());
-    static_cast<void>(in_tree);
     const int key = e->key();
     const auto mods = e->modifiers();
     const bool shortcut = mods & Qt::ControlModifier;
@@ -282,6 +480,18 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
             action = [this] { tab()->up(); };
         } else if (in_list && shortcut && !alt && key == Qt::Key_A) {
             action = [this] { select_all(); };
+        } else if (in_list && !shortcut && !alt && (key == Qt::Key_Delete || key == Qt::Key_F8)) {
+            action = [this, shift] { delete_selection(shift); };
+        } else if (in_list && key == Qt::Key_F2 && !shortcut && !alt) {
+            action = [this] { rename_selection(); };
+        } else if ((key == Qt::Key_F7 && !shortcut && !alt) || (shortcut && shift && !alt && key == Qt::Key_N)) {
+            action = [this] { new_folder(); };
+        } else if (in_list && shortcut && !alt && key == Qt::Key_C) {
+            action = [this] { clipboard_put(false); };
+        } else if (in_list && shortcut && !alt && key == Qt::Key_X) {
+            action = [this] { clipboard_put(true); };
+        } else if ((in_list || in_tree) && shortcut && !alt && key == Qt::Key_V) {
+            action = [this] { paste(); };
         }
     }
     if (!action) {

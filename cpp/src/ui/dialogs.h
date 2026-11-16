@@ -1,0 +1,38 @@
+#pragma once
+// The app's dialogs (port of ui/Dialogs). They never block: each one opens window-modal over its
+// owner with `QDialog::open()` and reports through a callback, so no nested event loop runs inside
+// a key handler or an operation flow (and tests can answer them: every dialog is a QDialog named
+// "dialog", its buttons are named "dialog-ok" / "dialog-cancel", the name field "dialog-editor",
+// the validation message "dialog-error").
+
+#include <QDialog>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+class QWidget;
+
+namespace fileem::ui::dialogs {
+
+/// An error message for a name, or nullopt when it is fine (checked after validate_name).
+using NameValidator = std::function<std::optional<std::string>(const std::string&)>;
+
+/// Asks for a file name. Only the base name (up to the last dot) is preselected, so typing keeps the
+/// extension. OK is refused while the name is invalid (`fs_util::validate_name`) or `validator`
+/// objects: the message shows in the dialog and it stays open. `on_accept` gets the trimmed name.
+QDialog* ask_name(QWidget* owner, const std::string& title, const std::string& prompt, const std::string& initial,
+                  NameValidator validator, std::function<void(const std::string&)> on_accept);
+
+/// A question with `accept_text` and Cancel; `on_accept` runs only for the first.
+QDialog* confirm(QWidget* owner, const std::string& title, const std::string& message, const std::string& accept_text,
+                 std::function<void()> on_accept);
+
+/// A message with OK.
+QDialog* error(QWidget* owner, const std::string& title, const std::string& message);
+
+/// A header and a read-only list of lines (the items an operation could not process).
+QDialog* error_list(QWidget* owner, const std::string& title, const std::string& header,
+                    const std::vector<std::string>& lines);
+
+}  // namespace fileem::ui::dialogs

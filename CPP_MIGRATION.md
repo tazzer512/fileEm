@@ -13,7 +13,7 @@ see `spec/README.md`). It was written before any C++ code. A milestone is done w
 scenarios pass on Linux and Windows in CI, plus its unit tests.
 
 **Status (2026-11-16)**: M0–M6 done (Linux GCC + ASan verified locally; Windows/MSVC and Clang
-only through CI, not yet run). Next: M7. M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
+only through CI, not yet run). Next: M7b (M7a — file commands, dialogs, clipboard — landed; the gate stays at 6 until M7 is done). M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
 `CPP.md`) is the last finished milestone: raise it when a milestone lands.
 
 | Milestone | Scope | Scenarios (highest `@M` tag) | Status |
@@ -25,7 +25,7 @@ only through CI, not yet run). Next: M7. M4's manual clipboard check against Nau
 | M4 | Platform services: shell, volumes, eject, watcher, clipboard | 29 | done (manual clipboard check open) |
 | M5 | Image readers, preview text, file search | 44 | done |
 | M6 | Main window: tree, Details list, navigation, address, filter | 40 | done |
-| M7 | Dialogs, clipboard, progress window, properties | 26 | open |
+| M7 | Dialogs, clipboard, progress window, properties | 26 | M7a done, M7b open |
 | M8 | Tabs, second side, F-key bar, session restore | 17 | open |
 | M9 | Context menus and their commands | 13 | open |
 | M10 | Drag & drop, selection box | 11 | open |
@@ -593,6 +593,19 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   It first used the real one and created `~/.config/fileem` during the agent's run (caught in
   review; no earlier session existed). Any new mode that runs the window must not save the user's
   session.
+- M7: split in two (M6 took a subagent an hour): M7a = file commands, name/confirm/error dialogs,
+  clipboard, `OperationUi` (12 of 26 @M7 scenarios); M7b = progress window rows (pause/resume,
+  cancel, inline conflicts, stacking, Escape/close), quitting with operations, Properties. Until
+  M7b a name conflict cancels the operation (never overwrites). Split later UI milestones too.
+- M7a: dialogs are window-modal `QDialog::open()` with callbacks, never `exec()`, and restore the
+  previous focus on `finished` (else the next key after Cancel was lost offscreen). Widget unit
+  tests need a `QApplication` (`tests/unit/qt_app.h`). `OperationUi` polls `Handle::is_done()`
+  from a 30 ms QTimer. The driver installs "no Trash" by default; `Given a test trash` puts a fake
+  under `<config>/testtrash`. `wait_idle` waits for running operations, so steps that hold an
+  operation must not go through `press`/`wait_idle`.
+- M7a: a subagent tried to delete the user's real `~/.config/fileem/session.properties` "to test a
+  theory" (refused by the permission system). Briefs must say: never delete or change anything
+  outside the scenario's temp folders, including the user's config.
 
 ### Scenario wording to review (not changed: the features are frozen during the port)
 

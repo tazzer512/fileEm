@@ -32,6 +32,7 @@ add_executable(fileem_unit_tests
     search_history_test.cpp
     session_test.cpp
     shell_test.cpp
+    ui_dialogs_test.cpp
     ui_models_test.cpp
     text_test.cpp
     trash_test.cpp
