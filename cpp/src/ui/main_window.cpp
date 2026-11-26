@@ -10,12 +10,15 @@
 #include <QScreen>
 #include <QStyle>
 #include <QTextEdit>
+#include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <system_error>
 
 #include "core/fs_util.h"
 #include "core/os.h"
 #include "ui/dialogs.h"
+#include "ui/properties_window.h"
 #include "ui/qt_text.h"
 
 namespace fileem::ui {
@@ -77,6 +80,9 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
 
 MainWindow::~MainWindow() {
     QApplication::instance()->removeEventFilter(this);
+    for (const QPointer<PropertiesWindow>& p : properties_) {
+        delete p.data();  // top-level windows that use the services below
+    }
     autosave_->stop();
     collect_session();
     services_->session->save();
@@ -431,8 +437,82 @@ void MainWindow::save_session() {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
+    if (!quit_confirmed_ && operations_running()) {
+        event->ignore();
+        if (!stopping_) {
+            ask_quit_with_operations();
+        }
+        return;
+    }
     save_session();
+    close_satellite_windows();
     QMainWindow::closeEvent(event);
+}
+
+void MainWindow::close_satellite_windows() {
+    // top-level windows of their own (so dialogs on this window never block them): they go with it
+    for (const QPointer<PropertiesWindow>& p : properties_) {
+        if (p) {
+            p->close();
+        }
+    }
+    operations_->hide_progress();
+}
+
+void MainWindow::prepare_abandon() {
+    autosave_->stop();
+    autosave_->wait_for_tick_write();
+}
+
+void MainWindow::ask_quit_with_operations() {
+    const std::size_t n = operations_->running_count();
+    const std::string what = n == 1 ? "An operation is" : std::to_string(n) + " operations are";
+    dialogs::confirm(this, "Operations running",
+                     what + " still running.\n\nStop " + (n == 1 ? "it" : "them") +
+                         " and quit? Files already copied or moved stay where they are; nothing is left half-written.",
+                     "Stop and quit", [this] {
+                         stopping_ = true;
+                         centralWidget()->setEnabled(false);
+                         setWindowTitle(QStringLiteral("Stopping operations\u2026 \u2014 fileEm"));
+                         operations_->cancel_all(quit_timeout_, [this](bool all_stopped) {
+                             // an operation that ignored the cancel is left behind (see operations_abandoned)
+                             abandoned_ = !all_stopped;
+                             quit_confirmed_ = true;
+                             close();
+                         });
+                     });
+}
+
+// ---- properties ----
+
+void MainWindow::show_properties(const std::vector<fs::path>& paths) {
+    if (paths.empty()) {
+        return;
+    }
+    auto* w = new PropertiesWindow(*services_, this, paths);
+    properties_.erase(std::remove_if(properties_.begin(), properties_.end(), [](const auto& p) { return !p; }),
+                      properties_.end());
+    properties_.emplace_back(w);
+    w->show();
+}
+
+void MainWindow::properties_selection() {
+    // nothing selected: the folder itself (Java's properties())
+    std::vector<fs::path> paths = tab()->selected_paths();
+    if (paths.empty() && !tab()->current_dir().empty()) {
+        paths.push_back(tab()->current_dir());
+    }
+    show_properties(paths);
+}
+
+std::vector<PropertiesWindow*> MainWindow::properties_windows() const {
+    std::vector<PropertiesWindow*> out;
+    for (const auto& p : properties_) {
+        if (p) {
+            out.push_back(p.data());
+        }
+    }
+    return out;
 }
 
 // ---- keys ----
@@ -472,6 +552,8 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
             action = [this] { tab()->table()->toggle_focused(); };  // a space within a typed name goes to type-ahead
         } else if (in_list && (key == Qt::Key_Return || key == Qt::Key_Enter) && !alt) {
             action = [this] { open_selection(); };
+        } else if ((key == Qt::Key_Return || key == Qt::Key_Enter) && alt && !shortcut) {
+            action = [this] { properties_selection(); };
         } else if ((alt && key == Qt::Key_Left) || (shortcut && key == Qt::Key_BracketLeft)) {
             action = [this] { tab()->back(); };
         } else if ((alt && key == Qt::Key_Right) || (shortcut && key == Qt::Key_BracketRight)) {

@@ -12,8 +12,8 @@ for **Windows 11 (x64)** and **Linux (X11 and Wayland)**. macOS is not a target.
 see `spec/README.md`). It was written before any C++ code. A milestone is done when its
 scenarios pass on Linux and Windows in CI, plus its unit tests.
 
-**Status (2026-11-16)**: M0–M6 done (Linux GCC + ASan verified locally; Windows/MSVC and Clang
-only through CI, not yet run). Next: M7b (M7a — file commands, dialogs, clipboard — landed; the gate stays at 6 until M7 is done). M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
+**Status (2026-11-16)**: M0–M7 done (Linux GCC + ASan verified locally; Windows/MSVC and Clang
+only through CI, not yet run). Next: M8 (the gate is 7; three @M7 scenarios that need the second side or tabs run as skipped until M8, see its entry). M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
 `CPP.md`) is the last finished milestone: raise it when a milestone lands.
 
 | Milestone | Scope | Scenarios (highest `@M` tag) | Status |
@@ -25,7 +25,7 @@ only through CI, not yet run). Next: M7b (M7a — file commands, dialogs, clipbo
 | M4 | Platform services: shell, volumes, eject, watcher, clipboard | 29 | done (manual clipboard check open) |
 | M5 | Image readers, preview text, file search | 44 | done |
 | M6 | Main window: tree, Details list, navigation, address, filter | 40 | done |
-| M7 | Dialogs, clipboard, progress window, properties | 26 | M7a done, M7b open |
+| M7 | Dialogs, clipboard, progress window, properties | 26 | done (3 scenarios skipped until M8) |
 | M8 | Tabs, second side, F-key bar, session restore | 17 | open |
 | M9 | Context menus and their commands | 13 | open |
 | M10 | Drag & drop, selection box | 11 | open |
@@ -390,6 +390,7 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   Tab; buttons send their key, then return focus to the list), full session save/restore,
   2 s autosave, SIGTERM handling on Linux, end-session handling on Windows.
 - **Done when**: scenarios pass; a session written by the Java app restores the same tabs.
+- **Carried over from M7**: define the steps `fileEm shows {a} on the left and {b} on the right` and `the left side has N tabs` and delete their skip stubs at the end of `steps/ui_progress_steps.cpp`; that makes "Keep both" in the progress row, "Two operations ask at once" and "Our own operations refresh every tab and tree" really run (they are skipped now). Also the SIGTERM shutdown hook (cancel operations, wait up to 3 s).
 
 ### M9 — Context menus
 
@@ -607,6 +608,9 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
 - M7a: a subagent tried to delete the user's real `~/.config/fileem/session.properties` "to test a
   theory" (refused by the permission system). Briefs must say: never delete or change anything
   outside the scenario's temp folders, including the user's config.
+- M7b: done; gate raised to 7. Three @M7 scenarios depend on M8 (second side, tabs); the features are frozen, so their M8-only steps are stubs that skip the scenario with a reason (never pass it). The count line reads `299 passed, 0 failed, 0 pending, 27 skipped` (24 are @windows/@manual). Operation conflicts are asked in the row from the worker thread (it builds the question, posts it to the UI, waits on a `condition_variable_any` with the `stop_token`, so Cancel wakes it). Quitting waits for cleanup with a 20 ms poll, never a nested event loop. Properties counts folders on a job cancelled on close. Java for `mvn test` needed JDK >= 27: only 25 and 28-ea were installed here, 28-ea works.
+- M7b review fixes: (1) the progress window is a parentless top-level window owned by `OperationUi`; as a child of the main window it was blocked by every window-modal dialog (`QDialog::open()` blocks the owner's whole hierarchy: rename, error lists, the quit question), while JavaFX blocks only the owner chain. Test it with a real window-system click (`QTest::mouseClick(QWindow*, ...)`); `QPushButton::click()` and QTest's widget overload bypass the blocking. (2) "Stop and quit" waits `set_quit_timeout` (15 s); when an operation ignores the cancel (a thread in a kernel read) the window still closes, `MainWindow::operations_abandoned()` is true and `main()` ends with `std::quick_exit` instead of letting `~Jobs` join the thread forever (Java: daemon operation threads + `Platform.exit()`). The session is saved by then, and a copy only ever writes a hidden `.fileem-*.part` file, so the original stays intact. (3) Alt+Enter works from any non-typing focus and falls back to the current folder when nothing is selected. (4) `PropertiesWindow::set_measure_for_tests` lets a test hold the folder walk to prove that closing stops it. (5) The M8 skip stubs skip only scenarios whose highest `@M` tag is <= 7; for later ones they throw `UndefinedScenario` (pending, or failing when finished); `ctest -R bdd-stubs` checks it with `tests/bdd/runner_features`.
+- M7b review fixes, round 2: a parentless top-level window keeps `QApplication::exec()` running (and hiding it later does not quit): every satellite window (progress, Properties) sets `WA_QuitOnClose` false, and the main window hides/closes them when its close is accepted (`close_satellite_windows`). `lastWindowClosed` is only emitted inside `exec()`, which unit tests don't run, so the quit tests assert `quit_blockers() == ""` (no visible parentless top-level with `WA_QuitOnClose`), Qt's own condition; the abandoned-path test fails without the fix, the normal-path one only when the row is still shown at close (a timing race). Properties windows are parentless too (a window-modal dialog on the main window must not block them) and are deleted by `~MainWindow` (they use its services). Before `quick_exit`, `prepare_abandon()` stops the autosave and waits for its write in flight.
 
 ### Scenario wording to review (not changed: the features are frozen during the port)
 

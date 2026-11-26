@@ -2,6 +2,7 @@
 #include <QCommandLineParser>
 #include <QString>
 #include <QTemporaryDir>
+#include <cstdlib>
 
 #include "core/app_info.h"
 #include "ui/main_window.h"
@@ -39,5 +40,15 @@ int main(int argc, char* argv[]) {
         return fileem::ui::render_snapshots(window, parser.value(snapshot));
     }
     window.show();
-    return QApplication::exec();
+    const int code = QApplication::exec();
+    if (window.operations_abandoned()) {
+        // An operation is stuck (a kernel read on a failing drive) and ~MainWindow would join its thread
+        // forever. The session is saved and a half-written copy is only ever a hidden .fileem-*.part
+        // file, so end the process like Java does (daemon operation threads, Platform.exit()).
+        // Skipped with the destructors: the clipboard manager does not get fileEm's clipboard (files
+        // cut or copied and not pasted yet vanish); see CPP.md.
+        window.prepare_abandon();
+        std::quick_exit(code);
+    }
+    return code;
 }

@@ -42,6 +42,7 @@ Result run_scenario(const gherkin::Scenario& scenario, bool undefined_fails) {
     Result result;
     std::vector<std::string> undefined;
     World world;
+    world.set_scenario_milestone(scenario.milestone());
     bool stopped = false;  // after the first failing/undefined step the rest is not run
     for (const auto& step : scenario.steps) {
         std::vector<std::string> captures;
@@ -68,6 +69,8 @@ Result run_scenario(const gherkin::Scenario& scenario, bool undefined_fails) {
             def->fn(world, args);
         } catch (const SkipScenario& skip) {
             return {Outcome::Skipped, skip.reason};
+        } catch (const UndefinedScenario& undef) {
+            return {undefined_fails ? Outcome::Failed : Outcome::Pending, "undefined step: " + undef.reason};
         } catch (const std::exception& e) {
             return {Outcome::Failed, "line " + std::to_string(step.line) + ": " + step.keyword + " " + step.text +
                                          "\n      " + e.what()};

@@ -104,6 +104,8 @@ class Handle {
 public:
     Handle() = default;
     bool valid() const { return impl_ != nullptr; }
+    /// Whether both views are of the same operation.
+    bool operator==(const Handle& other) const { return impl_ == other.impl_; }
 
     Kind kind() const;
     const std::vector<std::filesystem::path>& sources() const;

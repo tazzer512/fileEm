@@ -31,6 +31,10 @@ public:
     /// `<config>/home`: HOME (USERPROFILE) of every scenario, so nothing ever reads or lists the user's own home.
     const std::filesystem::path& home() const { return home_; }
 
+    /// The highest @M tag of the scenario running (-1 without one): set by the runner.
+    int scenario_milestone() const { return scenario_milestone_; }
+    void set_scenario_milestone(int milestone) { scenario_milestone_ = milestone; }
+
     /// The app driver; the first call starts the main window (offscreen when no platform is set).
     Driver& app();
     /// Whether the app was started by a step already.
@@ -48,6 +52,7 @@ public:
     }
 
 private:
+    int scenario_milestone_ = -1;
     std::filesystem::path tmp_;
     std::filesystem::path config_;
     std::filesystem::path home_;
@@ -60,6 +65,12 @@ private:
 /// A scenario that cannot run here (e.g. the OS refuses symlinks): thrown from a step, reported
 /// as skipped with the message, not failed.
 struct SkipScenario {
+    std::string reason;
+};
+
+/// A step that stands in for work a later milestone defines: the scenario counts as having an
+/// undefined step (pending in the report, failing when its milestone is finished).
+struct UndefinedScenario {
     std::string reason;
 };
 

@@ -3,6 +3,7 @@ add_library(fileem_ui STATIC
     dialogs.cpp
     operation_ui.cpp
     progress_window.cpp
+    properties_window.cpp
     explorer_side.cpp
     file_list_model.cpp
     file_tab.cpp

@@ -126,6 +126,18 @@ it is installed (`rtk err cmake --build …`, `rtk ctest …`, `rtk git …`), p
 `CPP_MIGRATION.md` → "How to work a milestone". Build, run and test reference: `CPP.md`
 (presets under `cpp/`, local Qt 6.8 in `~/Qt`; BDD runner and milestone gate
 `FILEEM_BDD_MILESTONE`, raised when a milestone lands).
+C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → lessons):
+- Secondary windows (progress, Properties, and later preview/search/bookmarks) are parentless
+  top-level windows with `WA_QuitOnClose` off, closed by `MainWindow` when its close is accepted:
+  a window parented to the main window is blocked by every window-modal dialog on it, and a
+  parentless one left with `WA_QuitOnClose` keeps `exec()` from returning.
+- Quitting never waits forever on an operation thread: after the cancel timeout `main()` stops
+  the autosave and leaves with `quick_exit` (Java's daemon threads); `.part` files keep originals safe.
+- BDD steps for a later milestone's feature are stubs that skip only up to the gate
+  (`World::scenario_milestone()`); never let a stub make a later milestone's scenario look done.
+- Regression tests must fail without the fix: check by reverting it once (a test that only
+  passes by timing, like a row already gone, doesn't count). Click through the window system
+  (`QTest::mouseClick(QWindow*, ...)`) when modality matters; widget clicks bypass it.
 
 ## Tests are mandatory
 

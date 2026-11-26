@@ -200,6 +200,7 @@ const Step progress_reported("the operation reported progress at least {int} tim
 
 const Step operation_cancelled("the operation is cancelled", [](World& w, const StepArgs&) {
     const ops::Handle h = ops_state(w).handle;
+    h.await_stopped(std::chrono::seconds(10));  // a cancel from the UI takes a moment to clean up
     expect(h.state() == ops::State::Cancelled, "the operation is not cancelled");
 });
 

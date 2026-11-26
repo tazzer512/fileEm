@@ -1,10 +1,9 @@
 #pragma once
 // Starts file operations for a window (port of ui/OperationUi): the registry of running operations,
 // the 350 ms before a progress row appears, and what happens when one ends (the folders it touched
-// are handed to the owner, errors are listed). The progress window here is a minimal stand-in
-// (a title and a bar per operation); M7b replaces it with rows (Pause/Resume, Cancel, conflicts).
-// A name conflict is NOT answered here yet: without a handler the operation cancels itself and
-// never overwrites.
+// are handed to the owner, errors are listed). A name conflict is asked inside the operation's row
+// of the progress window (askInProgressRow): the operation's thread waits for the answer, the UI
+// thread never blocks, no modal dialog.
 
 #include <QObject>
 #include <QTimer>
@@ -24,6 +23,7 @@ class QWidget;
 namespace fileem::ui {
 
 class ProgressWindow;
+struct Conflict;
 
 class OperationUi : public QObject {
     Q_OBJECT
@@ -49,7 +49,26 @@ public:
     std::vector<ops::Handle> running() const;
     /// How many operations ever got a row (an operation that finished within 350 ms never does).
     int rows_shown() const { return rows_shown_; }
-    ProgressWindow* progress_window() const { return window_; }
+    /// The window rows are shown in; null until the first row (it is hidden again when the last one goes).
+    ProgressWindow* progress_window() const { return window_.get(); }
+    /// The row id of a running operation (0 when it has none: not started here, or finished).
+    int row_id(const ops::Handle& handle) const;
+    /// Hides the progress window (the main window is closing; rows stay in it for a later show).
+    void hide_progress();
+    /// Whether the progress window is on screen.
+    bool progress_visible() const;
+
+    /// Cancels every running operation and waits up to `timeout` for all of them to stop, including
+    /// their cleanup (temp files removed, displaced items restored). Blocks the caller (no event
+    /// loop): for shutdown paths and tests; the window's quit flow uses cancel_all().
+    bool cancel_all_and_wait(std::chrono::milliseconds timeout);
+    /// Cancels every running operation and calls `done(all_stopped)` on the UI thread once they have
+    /// stopped or `timeout` passed; the event loop keeps running meanwhile.
+    void cancel_all(std::chrono::milliseconds timeout, std::function<void(bool)> done);
+
+    /// Shows a conflict question in the operation's row (adds the row first when it has none yet).
+    /// `answer` is called once on the UI thread; Cancel when the operation is not running any more.
+    void ask(int id, const Conflict& conflict, std::function<void(ops::Decision)> answer);
 
 private:
     struct Entry {
@@ -62,14 +81,16 @@ private:
     };
     void poll();
     void finish(const Entry& e);
+    void show_row(Entry& e);
 
     Services& services_;
     QWidget* owner_;
     std::vector<Entry> entries_;
     QTimer timer_;
-    ProgressWindow* window_ = nullptr;
+    std::unique_ptr<ProgressWindow> window_;  // top level, owned here (not in the main window's hierarchy)
     int rows_shown_ = 0;
     int next_id_ = 1;
+    QTimer cancel_timer_;
 };
 
 /// The title of an operation: "Copying "a.txt" to /x", "Moving 3 items to Trash" ...

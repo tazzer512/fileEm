@@ -9,8 +9,8 @@ What exists: milestones M0 (build, test and CI scaffolding), M1 (core utilities 
 M2 (background jobs, session file, bookmarks, search history; no UI), M3 (the file operation engine:
 copy, move, delete, Trash, ZIP; no UI) and M4 (platform services: shell, drives and eject, folder
 watcher, file clipboard; no UI), M5 (image readers, preview text, file search; no UI) and M6 (the main window:
-folder tree, Details list, navigation; the first milestone with a usable window). `fileem` starts and browses folders;
-everything else (M7 to M16) is still to do: no file operations from the UI, tabs, second side, menus, drag & drop, view
+folder tree, Details list, navigation; the first milestone with a usable window) and M7 (file commands, dialogs, clipboard, progress window, Properties). `fileem` starts and browses folders;
+everything else (M8 to M16) is still to do: tabs, second side, menus, drag & drop, view
 modes other than Details, preview, search window, bookmarks UI, themes and icons yet (see "Main window (M6)" below).
 
 ## Prerequisites
@@ -106,7 +106,7 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
 - **Skips**: `@manual` always; `@linux` on Windows; `@windows` on Linux. A step can skip its
   scenario (`throw SkipScenario{"reason"}`), e.g. when the OS refuses symlinks.
 - **Milestone gating**: a scenario's milestone is its highest `@M<n>` tag. The CMake cache
-  variable `FILEEM_BDD_MILESTONE` (default 6 since M6; set it to the last finished milestone, e.g.
+  variable `FILEEM_BDD_MILESTONE` (default 7 since M7; set it to the last finished milestone, e.g.
   `cmake --preset linux-gcc-debug -DFILEEM_BDD_MILESTONE=1`) splits the scenarios in two ctest tests:
   - `bdd`: scenarios with milestone <= `FILEEM_BDD_MILESTONE`. **Blocking**: an undefined step
     fails the scenario, like a failing step.
@@ -114,6 +114,8 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
     as *pending*, failing ones as *failed*, and the exit code stays 0 (a feature file that does
     not parse still fails it). Its summary line shows the progress.
   Raise `FILEEM_BDD_MILESTONE` in `cpp/CMakeLists.txt` when a milestone lands.
+  `bdd-stubs` runs the runner against `tests/bdd/runner_features` (not part of the spec): a stub step
+  (`SkipScenario`) skips only @M7 scenarios, `UndefinedScenario` keeps later ones pending.
 - **Steps**: `tests/bdd/steps/*.cpp` register `static const fileem::bdd::Step s("pattern", fn)`;
   patterns are cucumber-like (`{string}` = `"quoted"`, `{int}`, `{float}`, `{word}`, `{}`), or a raw
   regex starting with `^`. The function gets the `World` and the captured arguments
@@ -263,7 +265,7 @@ M5 run (2026-11-16, clang 18, 300 s per target, libFuzzer, ASan + UBSan, seed co
 
 `fileem` shows one side: the folder tree, and next to it the tab (address bar, filter box, the Details list, status
 line); the toolbar has Back, Forward, Up, Refresh and the hidden-files toggle. Two sides, preview, theme and About are
-disabled placeholders in the toolbar. **What the C++ app still lacks** (open milestones): the progress window rows, conflict questions and Properties (M7b), tabs and the second side, F-key bar and the session's tabs (M8; M6 keeps only the selected
+disabled placeholders in the toolbar. **What the C++ app still lacks** (open milestones): tabs and the second side, F-key bar and the session's tabs (M8; M6 keeps only the selected
 tab's folder and leaves the other tabs' session keys alone), context menus beyond the tree's two placeholder entries
 (M9), drag & drop and the rubber band (M10), view modes other than Details and thumbnails (M11), the preview (M12),
 search window (M13), bookmarks and the eject flow (M14), themes, icons (the Qt style's stock icons stand in) and About
@@ -312,10 +314,7 @@ temporary name, tabs inside a renamed folder follow), Delete / F8 to the Trash a
 ask first; the buttons read "Move to Trash" / "Delete"), Ctrl+C / Ctrl+X / Ctrl+V through the OS clipboard (a pasted
 cut moves once, then clears), and the refresh of the tab and tree showing a folder an operation touched. Path-taking
 versions exist for M9's menus: `new_file_in`, `duplicate`, `delete_paths`, `rename(path)`, `paste_into`.
-**Still missing (M7b)**: the progress window's real rows (Pause/Resume, Cancel, detail line, Escape), inline conflict
-questions (until then a name conflict **cancels** the operation and overwrites nothing), quitting with operations
-running, and the Properties window. The window shows a bare stand-in (`ProgressWindow`: a title and a bar) for
-operations still running after 350 ms.
+(M7b below added the progress rows, inline conflict questions, quitting with operations and Properties.)
 
 - `ui/dialogs`: never blocking. Each dialog opens window-modal with `QDialog::open()` and reports through a callback
   (no nested event loop in a key handler). All are a `QDialog` named `dialog`; buttons `dialog-ok` / `dialog-cancel`,
@@ -330,6 +329,30 @@ operations still running after 350 ms.
   a `TestTrash` with `Given a test trash`; the clipboard is Qt's offscreen one in tests.
 - Tests: `ui_dialogs_test` (dialog and `OperationUi` behaviour), 12 scenarios of `ui/file_commands` and
   `ui/clipboard_and_progress` (`steps/ui_commands_steps.cpp`); `qt_app()` is a `QApplication` now (widgets).
+
+## Progress window, quitting, Properties (M7b)
+
+Done: `ProgressWindow` (one per main window, `ui/progress_window.*`): a row per operation still running after 350 ms
+(title, current item, bar, detail line `42%   ·   1.2 GB of 3 GB   ·   40 MB/s   ·   About 1 minute left`, Pause/Resume,
+Cancel), titled "N operations in progress" (the row's own title for one). A 1 s ticker feeds `Eta` (`tick(now_nanos)`;
+tests call `stop_ticker()` and tick with their own clock); paused and asking rows reset it, so no estimate is guessed.
+Escape cancels only with exactly one row; closing the window cancels all; the window hides with the last row.
+Name conflicts are asked inside the operation's row (`OperationUi` gives each `run()` a `RowConflictHandler`: it builds
+the question on the worker thread, posts it to the UI, and waits on a `condition_variable_any` with the engine's
+`stop_token`, so Cancel wakes it). No modal dialog, the UI thread never blocks; Pause is disabled while a row asks.
+Closing the main window with operations running asks ("Stop and quit"), cancels them and waits for their cleanup with
+`OperationUi::cancel_all` (a 20 ms poll of `await_stopped`, event loop running, 15 s limit), then closes.
+`cancel_all_and_wait` is the blocking variant for tests and shutdown. Properties (`ui/properties_window.*`, Alt+Enter
+in the list, `MainWindow::show_properties(paths)` for M9's menus): a non-modal `QDialog` (type, location, link target,
+size, dates, attributes; several items show a total); folders are counted by `core/measure` (port of Rust `measure`)
+on a job that is cancelled when the window closes. Test hooks: `OperationUi::row_id/progress_window/progress_visible`,
+the window's `pause_button/cancel_button/conflict_button/detail_text/is_asking`, `PropertiesWindow::value/measure_job`,
+`Driver::press_in`. M7 is done (gate 7). Not done: SIGTERM shutdown hook (M8), the real app icon on the window (M15). Three @M7
+scenarios need M8 and end as *skipped* (not passed) through stub steps at the end of
+`steps/ui_progress_steps.cpp`: "Keep both" (second side + F5), "Two operations ask at once" (Ctrl+T, the left
+side's tab count), "refresh every tab and tree" (the same folder on both sides). M8 defines
+`fileEm shows {a} on the left and {b} on the right` and `the left side has N tabs` for real and deletes the stubs.
+Tests: `ui_progress_test`, `measure_test`, `steps/ui_progress_steps.cpp`, `steps/ui_properties_steps.cpp`.
 
 ## CI
 
@@ -348,3 +371,7 @@ output: `rtk err cmake --build --preset <p>` (only warnings and errors; the exit
 the footer). Use rtk for git, gh and searches too. Where rtk is missing, run the plain commands. Never make the
 build, the presets, CI or scripts depend on rtk. All rtk rules: `AGENTS.md` → "Shell commands: use
 rtk wherever possible".
+
+## Quitting with a stuck operation
+
+When "Stop and quit" times out (15 s) because an operation ignores the cancel, the window closes and `main()` ends the process with `std::quick_exit` after `MainWindow::prepare_abandon()` (autosave stopped, its write finished). Limitation: the destructors don't run, so on X11/Wayland fileEm's clipboard contents are not handed to the clipboard manager; files cut or copied and not pasted yet vanish from the clipboard. A half-written copy is only a hidden `.fileem-*.part` file next to the untouched original.

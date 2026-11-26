@@ -5,7 +5,9 @@
 
 #include <QAction>
 #include <QMainWindow>
+#include <QPointer>
 #include <QToolBar>
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <set>
@@ -19,6 +21,8 @@
 #include "ui/services.h"
 
 namespace fileem::ui {
+
+class PropertiesWindow;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -69,6 +73,12 @@ public:
     void refresh_dirs(const std::set<std::filesystem::path>& dirs);
     OperationUi& operations() { return *operations_; }
 
+    /// Opens a Properties window (non-modal) for the paths; the active selection's one is Alt+Enter.
+    void show_properties(const std::vector<std::filesystem::path>& paths);
+    void properties_selection();
+    /// The Properties windows still open, oldest first.
+    std::vector<PropertiesWindow*> properties_windows() const;
+
     /// Copies the window and the sides' state into the session (the autosave does it every 2 s).
     void collect_session();
     /// Writes the session now.
@@ -83,6 +93,15 @@ public:
     bool busy() const;
     /// Whether a file operation is still running.
     bool operations_running() const { return operations_->running_count() > 0; }
+    /// True once the window closed although an operation did not stop within the quit timeout (a
+    /// copy stuck in a kernel read). The process must then end without joining that thread
+    /// (main() calls quick_exit), like Java's daemon operation threads and Platform.exit().
+    bool operations_abandoned() const { return abandoned_; }
+    /// Before main() ends the process without destructors (abandoned operations): stops the autosave
+    /// and waits for its write in flight, so no temp file is left in the config folder.
+    void prepare_abandon();
+    /// How long "Stop and quit" waits for the operations to stop (15 s; tests shorten it).
+    void set_quit_timeout(std::chrono::milliseconds timeout) { quit_timeout_ = timeout; }
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -95,10 +114,20 @@ private:
     void create_in(const std::filesystem::path& dir, bool folder);
     /// Refreshes the views of `dir`; the active tab selects `item`.
     void show_created(const std::filesystem::path& dir, const std::filesystem::path& item);
+    /// Closing with operations running: asks, then cancels them, waits for their cleanup (the event
+    /// loop keeps running) and closes.
+    void ask_quit_with_operations();
+    /// Closes the Properties windows and hides the progress window (top-level, not children).
+    void close_satellite_windows();
     QAction* add_action(const QString& name, const QString& text, const QIcon& icon, const QString& tip);
 
     std::unique_ptr<Services> services_;
     bool show_hidden_ = false;
+    bool quit_confirmed_ = false;
+    bool stopping_ = false;
+    bool abandoned_ = false;
+    std::chrono::milliseconds quit_timeout_{15000};
+    std::vector<QPointer<PropertiesWindow>> properties_;
     OperationUi* operations_ = nullptr;
     ExplorerSide* left_ = nullptr;
     QToolBar* toolbar_ = nullptr;

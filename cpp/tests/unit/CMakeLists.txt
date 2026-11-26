@@ -20,6 +20,7 @@ add_executable(fileem_unit_tests
     java_compat_test.cpp
     jobs_test.cpp
     list_status_test.cpp
+    measure_test.cpp
     listing_test.cpp
     nav_history_test.cpp
     names_test.cpp
@@ -34,10 +35,11 @@ add_executable(fileem_unit_tests
     shell_test.cpp
     ui_dialogs_test.cpp
     ui_models_test.cpp
+    ui_progress_test.cpp
     text_test.cpp
     trash_test.cpp
     volumes_test.cpp)
-target_link_libraries(fileem_unit_tests PRIVATE fileem_ui fileem_img_qt fileem_img fileem_fixtures_qt fileem_platform fileem_ops fileem_core Catch2::Catch2WithMain)
+target_link_libraries(fileem_unit_tests PRIVATE Qt6::Test fileem_ui fileem_img_qt fileem_img fileem_fixtures_qt fileem_platform fileem_ops fileem_core Catch2::Catch2WithMain)
 target_compile_definitions(fileem_unit_tests PRIVATE FILEEM_REPO_ROOT="${FILEEM_REPO_ROOT}"
     FILEEM_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/../data")
 fileem_warnings(fileem_unit_tests)

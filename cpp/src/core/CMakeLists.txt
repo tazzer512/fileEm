@@ -17,6 +17,7 @@ add_library(fileem_core STATIC
     jobs.cpp
     list_status.cpp
     listing.cpp
+    measure.cpp
     nav_history.cpp
     natural_order.cpp
     os.cpp

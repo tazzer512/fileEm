@@ -105,22 +105,3 @@ TEST_CASE("an operation reports the folders it touched, and a quick one shows no
     CHECK(ui_ops.running_count() == 0);
     CHECK(ui_ops.rows_shown() == 0);
 }
-
-TEST_CASE("a name conflict never overwrites in M7a: the operation cancels", "[ui][qt][ops]") {
-    testing::qt_app();
-    TempDir tmp;
-    fs::create_directories(tmp.path() / "from");
-    fs::create_directories(tmp.path() / "to");
-    write_file(tmp.path() / "from" / "a.txt", "new");
-    write_file(tmp.path() / "to" / "a.txt", "existing");
-    ui::Services services(nullptr);
-    QWidget owner;
-    ui::OperationUi ui_ops(services, &owner);
-    bool done = false;
-    ui_ops.run(ops::Kind::Copy, {tmp.path() / "from" / "a.txt"}, tmp.path() / "to",
-               [&](const std::set<fs::path>&) { done = true; });
-    REQUIRE(wait_for([&] { return done; }));
-    std::ifstream in(tmp.path() / "to" / "a.txt");
-    std::string content((std::istreambuf_iterator<char>(in)), {});
-    CHECK(content == "existing");
-}

@@ -85,6 +85,8 @@ public:
     // ---- input, as a user gives it ----
     /// "Ctrl+Shift+N", "Alt+Left", "Page Down", "Escape", "Enter" ...
     void press(const std::string& keys);
+    /// The same keys sent to another top-level window (the progress window ...).
+    void press_in(QWidget& window, const std::string& keys);
     void type(const std::string& text);
     void click_header(fileem::columns::Column column);
     void click_crumb(const std::string& label);

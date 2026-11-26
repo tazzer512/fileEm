@@ -126,7 +126,9 @@ void Driver::click_dialog_button(const std::string& text) {
         if (b->text() == ui::qstr(text)) {
             b->click();
             QCoreApplication::processEvents();
-            wait_operations();
+            if (text != "Cancel") {  // Cancel starts nothing (and an operation may be held on purpose)
+                wait_operations();
+            }
             return;
         }
     }
@@ -284,6 +286,10 @@ Qt::Key key_named(const std::string& name) {
 }  // namespace
 
 void Driver::press(const std::string& keys) {
+    press_in(main_window(), keys);
+}
+
+void Driver::press_in(QWidget& window, const std::string& keys) {
     Qt::KeyboardModifiers mods;
     std::string key = keys;
     for (;;) {
@@ -305,7 +311,10 @@ void Driver::press(const std::string& keys) {
         }
         key = key.substr(plus + 1);
     }
-    QWindow* w = main_window().windowHandle();
+    QWindow* w = window.windowHandle();
+    if (w == nullptr) {
+        throw std::runtime_error("the window is not on screen");
+    }
     QTest::keyClick(w, key_named(key), mods);
     QCoreApplication::processEvents();
 }
