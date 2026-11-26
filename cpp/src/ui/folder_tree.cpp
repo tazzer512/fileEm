@@ -14,6 +14,7 @@
 
 #include "core/fs_util.h"
 #include "core/os.h"
+#include "ui/dnd.h"
 #include "ui/qt_text.h"
 
 namespace fileem::ui {
@@ -62,6 +63,12 @@ public:
             painter->drawRect(option.rect.adjusted(0, 0, -1, -1));
             painter->restore();
         }
+        if (index.data(DropRole).toBool()) {
+            painter->save();
+            painter->setPen(QPen(option.palette.color(QPalette::Highlight), 2));
+            painter->drawRect(option.rect.adjusted(1, 1, -2, -2));
+            painter->restore();
+        }
         if (index.data(ContextRole).toBool()) {
             painter->save();
             QPen pen(option.palette.color(QPalette::Text), 1, Qt::DashLine);
@@ -108,6 +115,7 @@ FolderTree::FolderTree(Services& services, std::function<bool()> show_hidden, QW
 
     // The rest of Quick access reads the file system: in a job, never on the UI thread.
     const fs::path home = os::home();
+    setAcceptDrops(true);
     quick_job_ = services_.jobs.io([home](std::stop_token) { return places::quick_access(home); },
                                    [this](std::vector<places::Place> found) { model_->set_quick_access(found); });
 }
@@ -197,7 +205,68 @@ void FolderTree::mousePressEvent(QMouseEvent* event) {
         event->accept();
         return;
     }
+    drag_path_.reset();
+    if (event->button() == Qt::LeftButton) {
+        TreeNode* n = node_at(event->position().toPoint());
+        // folders, Quick access items and bookmarks drag; drives and headers don't
+        if (n != nullptr && !n->path.empty() && n->kind != TreeNode::Kind::Volume) {
+            drag_path_ = n->path;  // a copy: the model may free the node while the button is held
+            press_pos_ = event->position().toPoint();
+        }
+    }
     QTreeView::mousePressEvent(event);
+}
+
+void FolderTree::mouseMoveEvent(QMouseEvent* event) {
+    if (drag_path_ && (event->buttons() & Qt::LeftButton)) {
+        if ((event->position().toPoint() - press_pos_).manhattanLength() >= QApplication::startDragDistance()) {
+            const fs::path path = *drag_path_;
+            drag_path_.reset();
+            QPointer<FolderTree> self(this);
+            drag::start(this, {{path, true}});
+            if (self) {
+                setState(NoState);
+                model_->set_drop_target(nullptr);
+            }
+        }
+        event->accept();
+        return;
+    }
+    QTreeView::mouseMoveEvent(event);
+}
+
+void FolderTree::mouseReleaseEvent(QMouseEvent* event) {
+    drag_path_.reset();
+    QTreeView::mouseReleaseEvent(event);
+}
+
+void FolderTree::dragEnterEvent(QDragEnterEvent* event) {
+    dragMoveEvent(event);
+}
+
+void FolderTree::dragMoveEvent(QDragMoveEvent* event) {
+    TreeNode* n = node_at(event->position().toPoint());
+    if (n != nullptr && !n->path.empty() && drag::accept(event, n->path)) {
+        model_->set_drop_target(n);
+        return;
+    }
+    model_->set_drop_target(nullptr);
+    event->ignore();
+}
+
+void FolderTree::dragLeaveEvent(QDragLeaveEvent* event) {
+    model_->set_drop_target(nullptr);
+    event->accept();
+}
+
+void FolderTree::dropEvent(QDropEvent* event) {
+    model_->set_drop_target(nullptr);
+    TreeNode* n = node_at(event->position().toPoint());
+    if (n == nullptr || n->path.empty() || !services_.drop || !drag::accept(event, n->path)) {
+        event->ignore();
+        return;
+    }
+    services_.drop(drag::files(event->mimeData()), n->path);  // asks Move or Copy later, never inside this event
 }
 
 void FolderTree::keyPressEvent(QKeyEvent* event) {

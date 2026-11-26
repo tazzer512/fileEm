@@ -6,6 +6,9 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMouseEvent>
+#include <QPointer>
+#include <QTimer>
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QPoint>
@@ -21,6 +24,7 @@
 #include "core/text.h"
 #include "ops/trash.h"
 #include "platform/shell.h"
+#include "ui/dnd.h"
 #include "ui/file_tab.h"
 #include "ui/file_table.h"
 #include "ui/folder_tree.h"
@@ -335,6 +339,49 @@ void Driver::type(const std::string& text) {
 void Driver::click_at(QWidget* widget, const QPoint& pos, Qt::MouseButton button) {
     QTest::mouseClick(widget, button, Qt::NoModifier, pos);
     QCoreApplication::processEvents();
+}
+
+void Driver::send_mouse(QWidget* widget, QEvent::Type type, const QPoint& pos, Qt::MouseButton button,
+                        Qt::MouseButtons buttons, Qt::KeyboardModifiers modifiers) {
+    QMouseEvent e(type, pos, widget->mapToGlobal(pos), button, buttons, modifiers);
+    QCoreApplication::sendEvent(widget, &e);
+}
+
+void Driver::drag(QWidget* source, const QPoint& from, QWidget* target, const QPoint& to,
+                  Qt::KeyboardModifiers modifiers) {
+    // The offscreen platform has no drag loop of its own: the executor stands in for it, delivering the
+    // events the platform would (enter, move, drop) to the widget under the mouse, inside the drag like the
+    // real thing. The source starts the drag from a real press and a move past the threshold.
+    QPointer<QWidget> target_widget(target);
+    fileem::ui::drag::set_executor([target_widget, to, modifiers](QDrag* drag) {
+        const Qt::DropActions actions = Qt::CopyAction | Qt::MoveAction;
+        if (target_widget == nullptr) {
+            return;
+        }
+        const QMimeData* mime = drag->mimeData();
+        QDragEnterEvent enter(to, actions, mime, Qt::LeftButton, modifiers);
+        enter.ignore();
+        QCoreApplication::sendEvent(target_widget, &enter);
+        QDragMoveEvent move(to, actions, mime, Qt::LeftButton, modifiers);
+        move.ignore();
+        if (enter.isAccepted()) {
+            move.setDropAction(enter.dropAction());
+            QCoreApplication::sendEvent(target_widget, &move);
+        }
+        if (!enter.isAccepted() || !move.isAccepted()) {
+            QDragLeaveEvent leave;
+            QCoreApplication::sendEvent(target_widget, &leave);
+            return;
+        }
+        QDropEvent drop(to, actions, mime, Qt::NoButton, modifiers);
+        drop.setDropAction(move.dropAction());
+        QCoreApplication::sendEvent(target_widget, &drop);
+    });
+    send_mouse(source, QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton, modifiers);
+    send_mouse(source, QEvent::MouseMove, from + QPoint(24, 0), Qt::NoButton, Qt::LeftButton, modifiers);
+    fileem::ui::drag::set_executor(nullptr);
+    send_mouse(source, QEvent::MouseButtonRelease, from + QPoint(24, 0), Qt::LeftButton, Qt::NoButton, modifiers);
+    wait_until([] { return false; }, std::chrono::milliseconds(50));
 }
 
 void Driver::click_header(fileem::columns::Column column) {

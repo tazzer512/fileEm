@@ -32,6 +32,7 @@
 namespace fileem::ui {
 
 class PropertiesWindow;
+class DragGesture;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -117,6 +118,16 @@ public:
     ops::Handle run_operation(ops::Kind kind, const std::vector<std::filesystem::path>& sources,
                               const std::filesystem::path& target,
                               std::function<void(const ops::Handle&)> finished = nullptr);
+    /// Files dropped into `target` (from a list, a tree or another application): asks Move (the
+    /// default) / Copy / Cancel once the drag has completely ended, then runs the operation.
+    void drop(const std::vector<std::filesystem::path>& files, const std::filesystem::path& target);
+    /// Runs `then` once the drag of `source` ended (its `finish()`), after `drag_done_timeout()` at the
+    /// latest; at once (after the current event) for no source, a drag from another application.
+    void after_drag(DragGesture* source, std::function<void()> then);
+    /// How long to wait for a drag's end before asking anyway (2 s; tests may shorten it).
+    void set_drag_done_timeout(std::chrono::milliseconds timeout) { drag_done_timeout_ = timeout; }
+    /// The Move / Copy / Cancel question of a drop.
+    void move_or_copy(const std::vector<std::filesystem::path>& files, const std::filesystem::path& target);
     /// Refreshes every tab and tree item showing one of `dirs`.
     void refresh_dirs(const std::set<std::filesystem::path>& dirs);
     OperationUi& operations() { return *operations_; }
@@ -212,6 +223,7 @@ private:
     QPointer<QDialog> quit_dialog_;
     std::optional<std::chrono::steady_clock::time_point> terminate_deadline_;
     std::chrono::milliseconds terminate_timeout_{3000};
+    std::chrono::milliseconds drag_done_timeout_{2000};
     OperationUi* operations_ = nullptr;
     ExplorerSide* left_ = nullptr;
     ExplorerSide* right_ = nullptr;

@@ -3,7 +3,10 @@
 // watcher, the session and the OS shell. One per main window; the destruction order is the
 // reverse of the declaration (jobs end before the dispatcher goes).
 
+#include <filesystem>
+#include <functional>
 #include <memory>
+#include <vector>
 
 #include "core/jobs.h"
 #include "core/session.h"
@@ -30,6 +33,8 @@ struct Services {
     platform::FileClipboard clipboard{*clipboard_backend};
     /// False in tests that must not see changes made behind the app's back ("watching is switched off").
     bool watching = true;
+    /// Files dropped into a folder (set by the window, which asks Move or Copy once the drag ended).
+    std::function<void(const std::vector<std::filesystem::path>&, const std::filesystem::path&)> drop;
 };
 
 }  // namespace fileem::ui

@@ -49,6 +49,8 @@ public:
     std::vector<ops::Handle> running() const;
     /// How many operations ever got a row (an operation that finished within 350 ms never does).
     int rows_shown() const { return rows_shown_; }
+    /// How many operations were ever started here.
+    int started_total() const { return next_id_ - 1; }
     /// The window rows are shown in; null until the first row (it is hidden again when the last one goes).
     ProgressWindow* progress_window() const { return window_.get(); }
     /// The row id of a running operation (0 when it has none: not started here, or finished).

@@ -8,6 +8,7 @@ add_library(fileem_ui STATIC
     explorer_side.cpp
     file_list_model.cpp
     file_tab.cpp
+    dnd.cpp
     file_table.cpp
     folder_tree.cpp
     main_window.cpp

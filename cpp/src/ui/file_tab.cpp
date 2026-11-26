@@ -113,6 +113,12 @@ FileTab::FileTab(Services& services, std::function<bool()> show_hidden, const fs
     layout->addWidget(table_, 1);
     layout->addWidget(status_);
 
+    table_->set_drop_handling([this] { return current_dir_; },
+                              [this](const std::vector<fs::path>& files, const fs::path& target) {
+                                  if (services_.drop) {
+                                      services_.drop(files, target);
+                                  }
+                              });
     connect(address_, &AddressBar::navigate, this, [this](const fs::path& p) { navigate_to(p); });
     connect(address_, &AddressBar::done, this, [this] { focus_table(); });
     connect(filter_, &QLineEdit::textChanged, this, [this] { update_predicate(); });

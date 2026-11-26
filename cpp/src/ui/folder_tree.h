@@ -10,6 +10,7 @@
 #include <QTreeView>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -66,6 +67,12 @@ signals:
 
 protected:
     void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dragMoveEvent(QDragMoveEvent* event) override;
+    void dragLeaveEvent(QDragLeaveEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void showEvent(QShowEvent* event) override;
@@ -98,6 +105,9 @@ private:
     QPointer<QMenu> context_menu_;
     MenuProvider menu_provider_;
     JobHandle quick_job_;
+    /// The folder a press armed for a file drag (cleared by the release or when the drag starts).
+    std::optional<std::filesystem::path> drag_path_;
+    QPoint press_pos_;
 };
 
 }  // namespace fileem::ui

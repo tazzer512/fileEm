@@ -7,6 +7,7 @@ add_library(fileem_core STATIC
     autosave.cpp
     bookmarks.cpp
     columns.cpp
+    dnd.cpp
     dispatcher.cpp
     eta.cpp
     file_entry.cpp
@@ -17,6 +18,7 @@ add_library(fileem_core STATIC
     jobs.cpp
     list_status.cpp
     listing.cpp
+    marquee.cpp
     measure.cpp
     nav_history.cpp
     natural_order.cpp

@@ -5,11 +5,15 @@
 #include <QItemSelection>
 #include <QKeyEvent>
 #include <QContextMenuEvent>
+#include <QApplication>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QScrollBar>
 #include <algorithm>
 #include <unordered_set>
 
 #include "core/text.h"
+#include "ui/dnd.h"
 #include "ui/qt_text.h"
 
 namespace fileem::ui {
@@ -68,6 +72,11 @@ FileTable::FileTable(FileListModel& model, Session& session, QWidget* parent)
         m->popup(horizontalHeader()->mapToGlobal(pos));
     });
     connect(this, &QTableView::doubleClicked, this, [this] { emit open_requested(); });
+
+    setAcceptDrops(true);  // the drops are handled here (drop_target); the view's own drag support stays off
+    setDragEnabled(false);
+    autoscroll_.setInterval(16);
+    connect(&autoscroll_, &QTimer::timeout, this, [this] { marquee_scroll(); });
 }
 
 // ---- columns ----
@@ -382,16 +391,80 @@ void FileTable::keyPressEvent(QKeyEvent* event) {
 }
 
 void FileTable::mousePressEvent(QMouseEvent* event) {
+    drag_armed_ = false;
+    marquee_armed_ = false;
     if (event->button() == Qt::RightButton) {
         right_press(event->position().toPoint());
         event->accept();
         return;
     }
+    const QPoint pos = event->position().toPoint();
+    const QModelIndex hit = indexAt(pos);
+    if (event->button() == Qt::LeftButton) {
+        press_pos_ = pos;
+        mouse_pos_ = pos;
+        if (hit.isValid() && hit.column() == name_column() && pos.x() <= name_content_right(hit.row()) + 4) {
+            drag_armed_ = true;  // a press on a row's icon or name drags the files
+        } else {
+            // anywhere else (empty space, the other columns) starts the box
+            marquee_armed_ = true;
+            marquee_toggle_ = event->modifiers() & Qt::ControlModifier;
+            const bool add = (event->modifiers() & Qt::ShiftModifier) && !marquee_toggle_;
+            marquee_base_.assign(static_cast<std::size_t>(model_.rowCount()), false);
+            if (marquee_toggle_ || add) {
+                for (const QModelIndex& i : selectionModel()->selectedRows()) {
+                    marquee_base_[static_cast<std::size_t>(i.row())] = true;
+                }
+            }
+            anchor_content_y_ = pos.y() + verticalScrollBar()->value();
+            marquee_rows_ = {-1, -2};
+        }
+    }
+    if (!hit.isValid() && marquee_armed_) {
+        // a press on empty space clears the selection (the box then rebuilds it from what Shift / Ctrl kept)
+        setFocus(Qt::MouseFocusReason);
+        selectionModel()->clearSelection();
+        anchor_ = QModelIndex();
+        event->accept();
+        return;
+    }
     QTableView::mousePressEvent(event);
     if (!(event->modifiers() & Qt::ShiftModifier)) {
-        const QModelIndex i = indexAt(event->position().toPoint());
-        anchor_ = i.isValid() ? model_.index(i.row(), 0) : QModelIndex();
+        anchor_ = hit.isValid() ? model_.index(hit.row(), 0) : QModelIndex();
     }
+}
+
+void FileTable::mouseMoveEvent(QMouseEvent* event) {
+    if (event->buttons() & Qt::LeftButton) {
+        const QPoint pos = event->position().toPoint();
+        if (drag_armed_) {
+            if ((pos - press_pos_).manhattanLength() >= QApplication::startDragDistance()) {
+                drag_armed_ = false;
+                begin_drag();
+            }
+            event->accept();
+            return;
+        }
+        if (marquee_armed_) {
+            marquee_move(pos);  // a box, not a drag-extended selection
+            event->accept();
+            return;
+        }
+    }
+    QTableView::mouseMoveEvent(event);
+}
+
+void FileTable::mouseReleaseEvent(QMouseEvent* event) {
+    const bool was_box = marquee_active_;
+    drag_armed_ = false;
+    marquee_armed_ = false;
+    if (was_box) {
+        marquee_end();
+        setState(NoState);  // the view's own release would reselect the pressed row
+        event->accept();
+        return;
+    }
+    QTableView::mouseReleaseEvent(event);
 }
 
 void FileTable::right_press(const QPoint& pos) {
@@ -438,6 +511,197 @@ void FileTable::contextMenuEvent(QContextMenuEvent* event) {
         open_context_menu(viewport()->mapFromGlobal(event->globalPos()));
     }
     event->accept();
+}
+
+// ---- drag and drop ----
+
+int FileTable::name_column() const {
+    return columns::index(Column::Name);
+}
+
+int FileTable::name_content_right(int row) const {
+    const QRect r = visualRect(model_.index(row, name_column()));
+    const QFontMetrics fm(font());
+    const QString name = qstr(model_.entry(row).name());
+    return std::min(r.right(), r.left() + 3 + iconSize().width() + 4 + fm.horizontalAdvance(name));
+}
+
+QPoint FileTable::name_point(int row) const {
+    const QRect r = visualRect(model_.index(row, name_column()));
+    const int right = name_content_right(row);
+    return QPoint(std::max(r.left() + 6, (r.left() + right) / 2), r.center().y());
+}
+
+QPoint FileTable::cell_point(int row, Column column) const {
+    return visualRect(model_.index(row, columns::index(column))).center();
+}
+
+void FileTable::set_drop_handling(std::function<std::filesystem::path()> folder, DropSink sink) {
+    drop_folder_ = std::move(folder);
+    drop_sink_ = std::move(sink);
+}
+
+void FileTable::set_drop_row(int row) {
+    if (row != drop_row_) {
+        drop_row_ = row;
+        viewport()->update();
+    }
+}
+
+void FileTable::begin_drag() {
+    std::vector<drag::Item> items;  // from the listing: the drag never asks the file system
+    for (const FileEntry& e : selected_entries()) {
+        items.push_back({e.path(), e.is_directory()});
+    }
+    QPointer<FileTable> self(this);
+    drag::start(this, items);
+    if (self) {
+        setState(NoState);
+        set_drop_row(-1);
+    }
+}
+
+void FileTable::dragEnterEvent(QDragEnterEvent* event) {
+    dragMoveEvent(event);
+}
+
+void FileTable::dragMoveEvent(QDragMoveEvent* event) {
+    const QPoint pos = event->position().toPoint();
+    const QModelIndex hit = indexAt(pos);
+    // over a folder row the drop goes into it; elsewhere (files, empty space) into the tab's folder
+    if (hit.isValid() && model_.entry(hit.row()).is_directory() &&
+        drag::accept(event, model_.entry(hit.row()).path())) {
+        set_drop_row(hit.row());
+        return;
+    }
+    set_drop_row(-1);
+    if (!drop_folder_ || !drag::accept(event, drop_folder_())) {
+        event->ignore();
+    }
+}
+
+void FileTable::dragLeaveEvent(QDragLeaveEvent* event) {
+    set_drop_row(-1);
+    event->accept();
+}
+
+void FileTable::dropEvent(QDropEvent* event) {
+    set_drop_row(-1);
+    if (!drop_sink_) {
+        event->ignore();
+        return;
+    }
+    const QPoint pos = event->position().toPoint();
+    const QModelIndex hit = indexAt(pos);
+    std::filesystem::path target;
+    if (hit.isValid() && model_.entry(hit.row()).is_directory() &&
+        drag::can_drop(event->mimeData(), model_.entry(hit.row()).path())) {
+        target = model_.entry(hit.row()).path();
+    } else if (drop_folder_ && drag::can_drop(event->mimeData(), drop_folder_())) {
+        target = drop_folder_();
+    }
+    if (target.empty() || !drag::accept(event, target)) {
+        event->ignore();
+        return;
+    }
+    drop_sink_(drag::files(event->mimeData()), target);  // asks Move or Copy later, never inside this event
+}
+
+// ---- the selection box ----
+
+QRect FileTable::marquee_rect() const {
+    if (!marquee_active_) {
+        return {};
+    }
+    const QRect area = viewport()->rect();
+    const int anchor_y = static_cast<int>(anchor_content_y_) - verticalScrollBar()->value();
+    const auto clamp = [](int v, int lo, int hi) { return std::max(lo, std::min(hi, v)); };
+    const int x1 = clamp(press_pos_.x(), 0, area.right());
+    const int x2 = clamp(mouse_pos_.x(), 0, area.right());
+    const int y1 = clamp(anchor_y, 0, area.bottom());
+    const int y2 = clamp(mouse_pos_.y(), 0, area.bottom());
+    return QRect(QPoint(std::min(x1, x2), std::min(y1, y2)), QPoint(std::max(x1, x2), std::max(y1, y2)));
+}
+
+void FileTable::marquee_move(const QPoint& pos) {
+    mouse_pos_ = pos;
+    if (!marquee_active_) {
+        if (std::abs(pos.x() - press_pos_.x()) < 4 && std::abs(pos.y() - press_pos_.y()) < 4) {
+            return;
+        }
+        marquee_active_ = true;
+        setFocus(Qt::MouseFocusReason);  // the list keeps the keyboard focus
+        autoscroll_.start();
+    }
+    marquee_update();
+}
+
+void FileTable::marquee_scroll() {
+    const double step = marquee::scroll_step(mouse_pos_.y(), 0, viewport()->height() - 1);
+    if (step != 0 && marquee_active_) {
+        QScrollBar* bar = verticalScrollBar();
+        bar->setValue(bar->value() + static_cast<int>(step < 0 ? std::floor(step) : std::ceil(step)));
+        marquee_update();
+    }
+}
+
+void FileTable::marquee_update() {
+    const int count = model_.rowCount();
+    const double row_height = verticalHeader()->defaultSectionSize();
+    const double mouse_y = mouse_pos_.y() + verticalScrollBar()->value();
+    const marquee::Rows rows = marquee::rows_between(anchor_content_y_, mouse_y, row_height, count);
+    viewport()->update();
+    if (rows == marquee_rows_) {
+        return;
+    }
+    marquee_rows_ = rows;
+    select_rows(marquee::selection(marquee_base_, rows, marquee_toggle_));
+    const int focus = marquee::focus_row(mouse_y, row_height, count);
+    if (focus >= 0) {
+        focus_row(focus);
+    }
+}
+
+void FileTable::marquee_end() {
+    autoscroll_.stop();
+    marquee_active_ = false;
+    viewport()->update();
+}
+
+void FileTable::select_rows(const std::vector<bool>& rows) {
+    QItemSelection selection;
+    int run = -1;
+    const int count = std::min(model_.rowCount(), static_cast<int>(rows.size()));
+    for (int r = 0; r <= count; ++r) {
+        const bool on = r < count && rows[static_cast<std::size_t>(r)];
+        if (on && run < 0) {
+            run = r;
+        } else if (!on && run >= 0) {
+            selection.select(model_.index(run, 0), model_.index(r - 1, columns::kCount - 1));
+            run = -1;
+        }
+    }
+    selectionModel()->select(selection, QItemSelectionModel::ClearAndSelect);  // one change, not one per row
+}
+
+void FileTable::paintEvent(QPaintEvent* event) {
+    QTableView::paintEvent(event);
+    if (drop_row_ >= 0 || marquee_active_) {
+        QPainter p(viewport());
+        const QColor accent = palette().color(QPalette::Highlight);
+        if (drop_row_ >= 0) {
+            const QRect r = visualRect(model_.index(drop_row_, 0));
+            p.setPen(QPen(accent, 2));
+            p.drawRect(QRect(0, r.top(), viewport()->width() - 1, r.height() - 1));
+        }
+        if (marquee_active_) {
+            QColor fill = accent;
+            fill.setAlpha(40);
+            p.setPen(QPen(accent, 1, Qt::DotLine));
+            p.setBrush(fill);
+            p.drawRect(marquee_rect().adjusted(0, 0, -1, -1));
+        }
+    }
 }
 
 }  // namespace fileem::ui

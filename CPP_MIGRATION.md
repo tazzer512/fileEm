@@ -12,8 +12,8 @@ for **Windows 11 (x64)** and **Linux (X11 and Wayland)**. macOS is not a target.
 see `spec/README.md`). It was written before any C++ code. A milestone is done when its
 scenarios pass on Linux and Windows in CI, plus its unit tests.
 
-**Status (2026-11-26)**: M0–M9 done (Linux GCC verified locally; Windows/MSVC and Clang
-only through CI, not yet run). Next: M10 (the gate is 9; the @M8 scenario "New tabs open in the current folder and view" still ends skipped at an M11 step, see M8's entry). M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
+**Status (2026-11-26)**: M0–M10 done (Linux GCC verified locally; Windows/MSVC and Clang
+only through CI, not yet run). Next: M11 (the gate is 10; the @M8 scenario "New tabs open in the current folder and view" still ends skipped at an M11 step, see M8's entry). M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
 `CPP.md`) is the last finished milestone: raise it when a milestone lands.
 
 | Milestone | Scope | Scenarios (highest `@M` tag) | Status |
@@ -28,7 +28,7 @@ only through CI, not yet run). Next: M10 (the gate is 9; the @M8 scenario "New t
 | M7 | Dialogs, clipboard, progress window, properties | 26 | done |
 | M8 | Tabs, second side, F-key bar, session restore | 17 | done (1 scenario skipped until M11) |
 | M9 | Context menus and their commands | 13 | done |
-| M10 | Drag & drop, selection box | 11 | open |
+| M10 | Drag & drop, selection box | 11 | done (1 @manual scenario: drags with other programs) |
 | M11 | View modes, item sizes, thumbnails | 25 | open |
 | M12 | Preview pane | 14 | open |
 | M13 | Search window | 8 | open |
@@ -445,6 +445,37 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   ourselves after copying). Selection box with Shift/Ctrl, autoscroll, content-coordinate anchor.
 - **Watch out**: never show a dialog inside the drop event. A click just before a drag's press
   is a double-click and opens the file (Java test lesson).
+- **Status**: done, gate 10. All 10 automatic @M10 scenarios pass; the 11th ("Drag and drop with other
+  applications") is `@manual`. Toolkit-free: `core/dnd` (`can_drop`), `core/marquee` (rows between anchor and
+  mouse in content coordinates, Shift/Ctrl combination, autoscroll step); Qt: `ui/dnd` (`DragGesture`, mime data,
+  `drag::accept`, `drag::start`), `FileTable` (press/move/release: a press on the icon + name arms a file drag,
+  anywhere else the box; drag-over/drop handlers; `drop_row`), `FolderTree` (same for tree items, `DropRole` mark),
+  `MainWindow::drop / after_drag / move_or_copy`, `dialogs::move_or_copy` (Move default / Copy / Cancel, title
+  "Move or copy"). Unit tests in `tests/unit/ui_dnd_test.cpp`. Decisions and deviations:
+  - The drop goes through `Services::drop` (set by the window) -> `MainWindow::drop` -> `after_drag` ->
+    `move_or_copy` -> `run_operation`. "Internal" means `drag::current()` (a `DragGesture` exists from the start of
+    our own `QDrag::exec` until it returned), not `QDropEvent::source()`. Internal drags are accepted as Move and the
+    question waits for `DragGesture::finish()` (called after `exec`) or 2 s (`set_drag_done_timeout`, a precise
+    timer: the coarse default fires early); drags from other applications are accepted as Copy even when Move is
+    offered, and refused when the source does not offer Copy at all (Java accepts only COPY from outside: a
+    move-only source would delete its originals before our copy ran, or after Cancel); asked right after the event. Files travel as `text/uri-list` (percent-encoded raw bytes on Linux,
+    so non-UTF-8 names survive); Java sets no cut/copy hint on a drag, so none is set here.
+  - **Tests and the real drag**: the offscreen platform has no drag loop (`QDrag::exec` returns `IgnoreAction` at
+    once), so tests install `drag::set_executor` (the driver's `Driver::drag` stands in for the platform: enter,
+    move and drop events on the target widget *inside* the drag, like the real loop). The real `QDrag::exec` path
+    and drags to or from another program were not run here: check by hand against the desktop's file manager
+    (the @manual scenario) before cutover.
+  - Tabs are **not** drop targets: the plan listed them, but Java has no tab drop (the grep of
+    `setOnDragOver` finds only rows, the list, the grid and the tree rows). Java is the spec.
+  - Tree drags: any item with a path except drives (Java: `kind != VOLUME`), so Quick access items drag too.
+  - The scenario "Ctrl toggles with the box, and the list scrolls ..." (@new) says the box starts "from empty space
+    below the rows": 200 rows fill the list, so there is no such space. The step starts on the last row's Size cell
+    (a press outside the name starts the box all the same) after scrolling to the end; the Ctrl toggle itself is
+    covered by a unit test, as the scenario has no Ctrl step.
+  - Autoscroll while a *file drag* is over the list's edge is not implemented (Java's TableView has none either).
+  - The box needs no rows to start (empty space clears the selection first, Shift/Ctrl keep it as the box's base,
+    like Java's `isEmpty` row handler plus `Marquee`).
+  - Grid-view DnD and the grid box are M11.
 
 ### M11 — View modes, item sizes, thumbnails
 
@@ -648,6 +679,20 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
 - M7b review fixes: (1) the progress window is a parentless top-level window owned by `OperationUi`; as a child of the main window it was blocked by every window-modal dialog (`QDialog::open()` blocks the owner's whole hierarchy: rename, error lists, the quit question), while JavaFX blocks only the owner chain. Test it with a real window-system click (`QTest::mouseClick(QWindow*, ...)`); `QPushButton::click()` and QTest's widget overload bypass the blocking. (2) "Stop and quit" waits `set_quit_timeout` (15 s); when an operation ignores the cancel (a thread in a kernel read) the window still closes, `MainWindow::operations_abandoned()` is true and `main()` ends with `std::quick_exit` instead of letting `~Jobs` join the thread forever (Java: daemon operation threads + `Platform.exit()`). The session is saved by then, and a copy only ever writes a hidden `.fileem-*.part` file, so the original stays intact. (3) Alt+Enter works from any non-typing focus and falls back to the current folder when nothing is selected. (4) `PropertiesWindow::set_measure_for_tests` lets a test hold the folder walk to prove that closing stops it. (5) The M8 skip stubs skip only scenarios whose highest `@M` tag is <= 7; for later ones they throw `UndefinedScenario` (pending, or failing when finished); `ctest -R bdd-stubs` checks it with `tests/bdd/runner_features`.
 - M7b review fixes, round 2: a parentless top-level window keeps `QApplication::exec()` running (and hiding it later does not quit): every satellite window (progress, Properties) sets `WA_QuitOnClose` false, and the main window hides/closes them when its close is accepted (`close_satellite_windows`). `lastWindowClosed` is only emitted inside `exec()`, which unit tests don't run, so the quit tests assert `quit_blockers() == ""` (no visible parentless top-level with `WA_QuitOnClose`), Qt's own condition; the abandoned-path test fails without the fix, the normal-path one only when the row is still shown at close (a timing race). Properties windows are parentless too (a window-modal dialog on the main window must not block them) and are deleted by `~MainWindow` (they use its services). Before `quick_exit`, `prepare_abandon()` stops the autosave and waits for its write in flight.
 - M8: done, gate raised to 8. `ExplorerSide` is a `QTabWidget` (tabs closable, movable, middle-click and a "+" corner button), `MainWindow` has two sides in a `QSplitter` plus the F-key bar; the session is the Java one (`left.*`/`right.*`, `dual`, `split.sides`; `.view`/`.size` kept as opaque strings until M11, other keys untouched). Lessons: (1) `QTest::mouseMove(QWindow*, ...)` carries no pressed button, so QTabBar's drag never starts; send `QMouseEvent`s with `buttons` set (see `drag_in_widget`), and let the tab slide (~300 ms of event loop) before reading the order. (2) A step whose real definition belongs to a later milestone than its (frozen) feature's tag uses `needs_milestone(w, N, what)`: it skips scenarios tagged below `N` and is undefined (pending/failing) from `N` on; `bdd-stubs` checks both. (3) The window geometry was never restored: Java writes `window.w` as "1100.0" and `get_int` returns the default for it; read it with `get_double`. (4) `new_tab` inherits the active tab's view, so the restore must set every tab's view from the session (Details when missing), else a Tiles tab turns all later tabs into Tiles. (5) A restored tab that has not listed yet must save the folder it was asked to open (`saved_dir`), not the home folder, or a quick restart loses the tab. (6) A `QObject` owned by a `unique_ptr` in World state must not also have the window as parent (double delete): `TerminationHandler` is parentless and holds a `QPointer<MainWindow>`. (7) Right after a dialog closes the offscreen platform may have no active window and no focus widget: tests call `activateWindow()` before the next key (`Fixture::focus_list`); `I press ... in the main window` activates the main window first (the progress window may hold the activation). (8) `tab_menu()` returns a `unique_ptr<QMenu>`: don't iterate `side.tab_menu(t)->actions()` (the menu dies at the end of the range expression). (9) `driver_test` expected the main window's title to stay "fileEm"; since the title follows the shown folder like Java's `tabChanged`, it now expects `<folder> — fileEm` once the tab shows one (test updated, not weakened). (10) Every new kind of "started" state for a BDD scenario writes the session before the window exists and drives the open window otherwise (`start_with` in `ui_tabs_steps.cpp`).- M8 review fixes: (1) Removing the shown tab hides its page and the hide moves the focus to the next widget in the chain (the tree, perhaps of the other side), and the active side follows focus: closing a right tab made the left side active. `ExplorerSide::close_tab` now shows the neighbour first (while the old page still has the focus) and focuses its list; tests close a right tab with Ctrl+W, the x button and the tab menu. (2) Closing a tab must never wait for its jobs: `~FileTab` waited 2 s per stuck job (dead mount) on the UI thread. `release()` (set by `close_tab`) skips the wait, the jobs only hold copies, and the watch callback checks a shared `alive_` flag; the window's own teardown keeps the wait. Test: a listing hook that ignores the stop request, close returns in < 500 ms and nothing calls into the deleted tab (run under ASan). (3) `commitDataRequest` is a query (the logoff can be vetoed): it only saves; operations are cancelled on `aboutToQuit`. (4) `terminate()` is not ignored while "Stop and quit" waits: it closes the question and re-arms `cancel_all` with the short bound (`set_terminate_timeout` for tests). (5) F5/F6 target-check handles are dropped once finished. Test gotcha: `aboutToQuit` is a private signal, invoke it by name with `QMetaObject::invokeMethod`; `Driver::wait_idle`/`Fixture::wait_idle` wait for running operations, so a test holding one must pump events itself.- M8 review fixes, round 2: (1) A job's work function must never read a member of `this` when the owner may die first: `alive = alive_` in the watch callback was copied inside the job (after `fs::is_directory`), a use-after-free once closing stopped waiting. Copy such state on the UI thread into the outer capture list (`const auto alive = alive_;`). Audit of every `Jobs` lambda in `file_tab.cpp`, `explorer_side.cpp`, `main_window.cpp`: the others capture only copies. The test stalls the job before the existence checks (`FileTab::set_before_checks`), closes the tab, releases it, and needs the ASan build to see the bug (`build/linux-asan/tests/unit/fileem_unit_tests "a navigation job stuck before*"`). A test that stalls after the watch is registered misses this class. (2) `aboutToQuit` waits for the operations only when nothing asked them to stop (`!stopping_ && !abandoned_`, the Windows end-of-session path). (3) `terminate()` keeps the first deadline (`terminate_deadline_`): later signals re-arm with what is left, so SIGHUP then SIGTERM never gives 2x the bound.
+- M10: done, gate raised to 10. Lessons: (1) The offscreen platform has no drag loop: `QDrag::exec` returns at once
+  with `IgnoreAction` and never delivers an event, so a test of a drag needs `drag::set_executor` (the driver's
+  stand-in delivers `QDragEnterEvent`, `QDragMoveEvent` and `QDropEvent` to the target widget, which a platform
+  always sends in that order: a bare `QDropEvent` is ignored). (2) `QDropEvent::source()` only exists during a
+  real `exec`; decide "our own drag" from our own `DragGesture`. (3) `QTimer::singleShot` is coarse by default and
+  can fire 5% early (1900 ms for 2000): use `Qt::PreciseTimer` where a test or a rule says "after 2 s". (4) A view's
+  own press/move/release handlers must not run for a press that armed a box or a file drag: the base `mouseMove`
+  would extend the selection; `mouseRelease` after a box calls `setState(NoState)` instead of the base release (it
+  would reselect the pressed row), and after our own `QDrag::exec` the state is reset too (no release arrives). (5)
+  A `FileTable` test needs the fixture's own `config` and `home` folders in mind: they are rows of <tmp> (use the
+  row count, not fixed indexes). (6) A dialog opened inside the drag's event loop took keys but no clicks in the
+  Java app; the same wait (`after_drag`) is kept, tested by dropping inside an executor and checking that no
+  dialog exists until it returned (fails without the wait).
+- M10 review fixes: (1) A press must not keep a pointer into the model: `FolderTree` kept the pressed `TreeNode*` until the drag distance was passed, and a Quick access reload, a watcher sync or a drive unmount frees nodes meanwhile (ASan use-after-free). It keeps a copy of the path now; the test reloads Quick access between press and move and fails under `linux-asan` with the pointer. Keep copies of what an armed gesture needs, never node pointers. (2) A foreign drag that does not offer Copy is ignored (see above); test: enter/move with Move only, with a Copy-offering positive control. (3) A drag start never asks the file system: `drag::image`/`drag::start` take `Item{path, directory}` from the listing (`FileEntry::is_directory`, tree items are folders); the throwing `fs::is_directory` threw on a self-referencing symlink (terminate in an event handler) and would hang on a dead mount. Audit: no `fs::` call is left in `ui/dnd.cpp`, `core/dnd.cpp` or the drag/drop handlers of `FileTable`/`FolderTree`. (4) A test of "refused" must send the platform's enter then move (a bare move is never accepted, so the check passed vacuously) and carry a positive control with the same helper; the step for the list also built the wrong path (`<tmp>/x.txt`, not the shown folder's) and only the control exposed it. (5) Dropped paths are cleaned (`dnd::clean`: lexically normal, no trailing separator) and the "already in the target" rule compares with `is_same_or_inside` both ways (case-insensitive on Windows) instead of raw `fs::path ==`. (6) The step file's header said "real QDrag runs"; it now says what runs.
 
 ### Scenario wording to review (not changed: the features are frozen during the port)
 

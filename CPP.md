@@ -9,8 +9,7 @@ What exists: milestones M0 (build, test and CI scaffolding), M1 (core utilities 
 M2 (background jobs, session file, bookmarks, search history; no UI), M3 (the file operation engine:
 copy, move, delete, Trash, ZIP; no UI) and M4 (platform services: shell, drives and eject, folder
 watcher, file clipboard; no UI), M5 (image readers, preview text, file search; no UI) and M6 (the main window:
-folder tree, Details list, navigation; the first milestone with a usable window), M7 (file commands, dialogs, clipboard, progress window, Properties) and M8 (tabs, the second side, F-key bar, the whole session, SIGTERM). `fileem` starts and browses folders;
-everything else (M10 to M16) is still to do: menus, drag & drop, view
+folder tree, Details list, navigation; the first milestone with a usable window), M7 (file commands, dialogs, clipboard, progress window, Properties) and M8 (tabs, the second side, F-key bar, the whole session, SIGTERM). M9 (context menus) and M10 (drag & drop, selection box). `fileem` starts and browses folders; everything else (M11 to M16) is still to do: view
 modes other than Details, preview, search window, bookmarks UI, themes and icons yet (see "Main window (M6)" below).
 
 ## Prerequisites
@@ -263,12 +262,22 @@ mkdir -p build/fuzz-work/psd && build/linux-fuzz/tests/fuzz/fuzz_psd build/fuzz-
 (`fuzz_raw`, `fuzz_netpbm`, `fuzz_jpeg2000` the same; the first folder is the working corpus libFuzzer grows.)
 M5 run (2026-11-16, clang 18, 300 s per target, libFuzzer, ASan + UBSan, seed corpus from `fuzz_seeds`): psd 702,721 runs, raw 3,158,599, netpbm 1,579,227, jpeg2000 5,253 (OpenJPEG decodes at ~17 runs/s); no crash, leak, timeout or out-of-memory. `-fsanitize=function` is off in the preset: it flags OpenJPEG's own function-pointer casts, which are benign. Crash inputs land in the current folder as `crash-*`; replay one with `fuzz_psd <file>`.
 
+## Drag & drop and the selection box (M10)
+
+Files are dragged by their icon and name (a press elsewhere on a row, or on empty space, draws the box; Shift adds,
+Ctrl toggles, the list scrolls while the mouse is above or below it). Every drop asks Move (default) / Copy / Cancel
+once the drag ended; internal drags are accepted as Move, drops from other applications as Copy (our move deletes the
+sources itself after copying). The data is `text/uri-list`, so file managers accept it. Tests: `QDrag::exec` does
+nothing on the offscreen platform, so `ui::drag::set_executor` replaces it (`Driver::drag` delivers enter, move and
+drop inside the drag); the real drag loop and drags to and from other programs are manual checks (the @manual
+scenario). Tabs are not drop targets (Java's neither); grid-view drops come with M11.
+
 ## Main window (M6)
 
 `fileem` shows one side: the folder tree, and next to it the tab (address bar, filter box, the Details list, status
 line); the toolbar has Back, Forward, Up, Refresh and the hidden-files toggle. Two sides, preview, theme and About are
 disabled placeholders in the toolbar (M8 added tabs, the second side and the F-key bar, see below).
-**What the C++ app still lacks** (open milestones): drag & drop and the rubber band (M10), view modes other than Details and thumbnails (M11), the preview (M12),
+**What the C++ app still lacks** (open milestones): view modes other than Details and thumbnails (M11), the preview (M12),
 search window (M13), bookmarks and the eject flow (M14), themes, icons (the Qt style's stock icons stand in) and About
 (M15), packaging (M16).
 

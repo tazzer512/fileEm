@@ -146,6 +146,36 @@ QDialog* confirm(QWidget* owner, const std::string& title, const std::string& me
     return d;
 }
 
+QDialog* move_or_copy(QWidget* owner, const std::string& what, const std::filesystem::path& target,
+                      std::function<void(bool move)> on_choice) {
+    QDialog* d = make(owner, "Move or copy");
+    auto* layout = new QVBoxLayout(d);
+    auto* header = text_label("Move " + what + " to \"" + fs_util::display_name(target) + "\"?", d);
+    QFont bold = header->font();
+    bold.setBold(true);
+    header->setFont(bold);
+    layout->addWidget(header);
+    layout->addWidget(text_label("To: " + fs_util::to_utf8(target) + "\n\nChoose Copy to keep the originals where they are.", d));
+    auto* box = new QDialogButtonBox(d);
+    QPushButton* move = add_button(box, QStringLiteral("Move"), "dialog-move", QDialogButtonBox::AcceptRole);
+    move->setDefault(true);
+    QPushButton* copy = add_button(box, QStringLiteral("Copy"), "dialog-copy", QDialogButtonBox::ActionRole);
+    QPushButton* cancel = add_button(box, QStringLiteral("Cancel"), "dialog-cancel", QDialogButtonBox::RejectRole);
+    layout->addWidget(box);
+    QObject::connect(cancel, &QPushButton::clicked, d, &QDialog::reject);
+    QObject::connect(move, &QPushButton::clicked, d, [d, on_choice] {
+        d->accept();
+        on_choice(true);
+    });
+    QObject::connect(copy, &QPushButton::clicked, d, [d, on_choice = std::move(on_choice)] {
+        d->accept();
+        on_choice(false);
+    });
+    d->open();
+    move->setFocus();
+    return d;
+}
+
 QDialog* error(QWidget* owner, const std::string& title, const std::string& message) {
     QDialog* d = make(owner, title);
     auto* layout = new QVBoxLayout(d);

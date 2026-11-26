@@ -119,6 +119,12 @@ void TreeModel::forget(const TreeNode* subtree) {
             break;
         }
     }
+    for (const TreeNode* t = drop_; t != nullptr; t = t->parent) {
+        if (t == subtree) {
+            drop_ = nullptr;
+            break;
+        }
+    }
 }
 
 bool TreeModel::on_path(const TreeNode* n) const {
@@ -174,6 +180,8 @@ QVariant TreeModel::data(const QModelIndex& index, int role) const {
             return n->is_folder() && on_path(n);
         case ContextRole:
             return n == context_;
+        case DropRole:
+            return n == drop_;
         case EjectableRole:
             return n->ejectable;
         default:
@@ -455,6 +463,20 @@ void TreeModel::set_context_target(TreeNode* n) {
     }
     if (n != nullptr) {
         changed(n, {ContextRole});
+    }
+}
+
+void TreeModel::set_drop_target(TreeNode* n) {
+    TreeNode* old = drop_;
+    if (old == n) {
+        return;
+    }
+    drop_ = n;
+    if (old != nullptr) {
+        changed(old, {DropRole});
+    }
+    if (n != nullptr) {
+        changed(n, {DropRole});
     }
 }
 

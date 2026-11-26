@@ -6,6 +6,7 @@
 // Waiting pumps the event loop and never sleeps for a fixed time.
 
 #include <QDialog>
+#include <QEvent>
 #include <QPoint>
 #include <QMenu>
 #include <QWidget>
@@ -95,6 +96,15 @@ public:
     void click_crumb(const std::string& label);
     /// A mouse click at a point of the widget (viewport coordinates).
     void click_at(QWidget* widget, const QPoint& pos, Qt::MouseButton button = Qt::LeftButton);
+    /// One mouse event as the hand makes it: on `widget` at `pos` (its coordinates), `buttons` held.
+    void send_mouse(QWidget* widget, QEvent::Type type, const QPoint& pos, Qt::MouseButton button,
+                    Qt::MouseButtons buttons, Qt::KeyboardModifiers modifiers = Qt::NoModifier);
+    /// Drags with the left button from `from` (a point of `source`) and drops at `to` (a point of
+    /// `target`): the press and the first moves go to the source, which starts the drag (its own event
+    /// loop); the rest of the moves and the release arrive from timers while that loop runs. Returns
+    /// after the drag ended. Drags between widgets of this application only (never another program).
+    void drag(QWidget* source, const QPoint& from, QWidget* target, const QPoint& to,
+              Qt::KeyboardModifiers modifiers = Qt::NoModifier);
     /// The tree's node for a path (loaded nodes only), or null.
     fileem::ui::TreeNode* tree_node(const std::filesystem::path& p);
     /// Expands the tree down to `dir` the way a user opens the arrows (those nodes are the user's).

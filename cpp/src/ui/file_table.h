@@ -6,6 +6,7 @@
 #include <QMenu>
 #include <QPointer>
 #include <QTableView>
+#include <QTimer>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -14,6 +15,7 @@
 
 #include "core/columns.h"
 #include "core/list_status.h"
+#include "core/marquee.h"
 #include "core/session.h"
 #include "ui/file_list_model.h"
 
@@ -78,6 +80,21 @@ public:
     /// The point of the focused row's name (viewport coordinates), for the menu key.
     QPoint focused_row_point() const;
 
+    // ---- drag and drop, the selection box ----
+    /// Where a drop onto empty space (or onto a file) goes, and what a drop does with what was dropped
+    /// (the window asks Move or Copy). Without them the list takes no drops.
+    using DropSink = std::function<void(const std::vector<std::filesystem::path>&, const std::filesystem::path&)>;
+    void set_drop_handling(std::function<std::filesystem::path()> folder, DropSink sink);
+    /// A point on the row's icon and name, where a press drags the files (viewport coordinates).
+    QPoint name_point(int row) const;
+    /// A point of `column` in the row, outside its name: a press there starts the selection box.
+    QPoint cell_point(int row, columns::Column column) const;
+    /// The selection box is being drawn, and where (viewport coordinates).
+    bool marquee_active() const { return marquee_active_; }
+    QRect marquee_rect() const;
+    /// The folder row a drag is over (the drop would go into it), or -1.
+    int drop_row() const { return drop_row_; }
+
 signals:
     void open_requested();
     void layout_changed();
@@ -86,6 +103,13 @@ signals:
 protected:
     void keyPressEvent(QKeyEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    void paintEvent(QPaintEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dragMoveEvent(QDragMoveEvent* event) override;
+    void dragLeaveEvent(QDragLeaveEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
 
 private:
@@ -94,6 +118,16 @@ private:
     void save_layout();
     void column_moved();
     void type_character(const QString& text);
+    int name_column() const;
+    /// The x where the name's icon and text end in the row (viewport coordinates).
+    int name_content_right(int row) const;
+    void set_drop_row(int row);
+    void begin_drag();
+    void marquee_move(const QPoint& pos);
+    void marquee_update();
+    void marquee_scroll();
+    void marquee_end();
+    void select_rows(const std::vector<bool>& rows);
 
     FileListModel& model_;
     Session& session_;
@@ -106,6 +140,22 @@ private:
     MenuProvider menu_provider_;
     /// Where a Shift range starts (Qt's own anchor can't reach rows outside the view).
     QPersistentModelIndex anchor_;
+
+    std::function<std::filesystem::path()> drop_folder_;
+    DropSink drop_sink_;
+    int drop_row_ = -1;
+    // A press on a name arms a file drag, a press elsewhere the selection box; nothing starts before
+    // the mouse moved a few pixels.
+    bool drag_armed_ = false;
+    bool marquee_armed_ = false;
+    bool marquee_active_ = false;
+    bool marquee_toggle_ = false;
+    QPoint press_pos_;
+    QPoint mouse_pos_;
+    double anchor_content_y_ = 0;
+    std::vector<bool> marquee_base_;
+    marquee::Rows marquee_rows_{-1, -2};
+    QTimer autoscroll_;
 };
 
 }  // namespace fileem::ui

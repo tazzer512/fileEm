@@ -27,6 +27,7 @@ enum TreeRole {
     CurrentRole,                      // the tab's folder: boxed
     OnPathRole,                       // the tab's folder or one of its parents: bold
     ContextRole,                      // the item a context menu is open for: outlined
+    DropRole,                         // the item a drag is over: marked as the drop target
     EjectableRole,
 };
 
@@ -100,6 +101,7 @@ public:
     void set_current(TreeNode* node);
     TreeNode* current() const { return current_; }
     void set_context_target(TreeNode* node);
+    void set_drop_target(TreeNode* node);
     /// Folders still being read.
     int loading_count() const;
 
@@ -123,6 +125,7 @@ private:
     TreeNode* volumes_header_ = nullptr;
     TreeNode* current_ = nullptr;
     TreeNode* context_ = nullptr;
+    TreeNode* drop_ = nullptr;
 };
 
 }  // namespace fileem::ui

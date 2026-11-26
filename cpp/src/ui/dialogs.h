@@ -6,6 +6,7 @@
 // the validation message "dialog-error").
 
 #include <QDialog>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
@@ -32,6 +33,11 @@ QDialog* ask_target(QWidget* owner, const std::string& title, const std::string&
 /// A question with `accept_text` and Cancel; `on_accept` runs only for the first.
 QDialog* confirm(QWidget* owner, const std::string& title, const std::string& message, const std::string& accept_text,
                  std::function<void()> on_accept);
+
+/// What a drop should do: Move (the default button), Copy, or nothing (Cancel). `what` names the dropped
+/// items; `on_choice` gets true for Move, false for Copy, and is not called for Cancel.
+QDialog* move_or_copy(QWidget* owner, const std::string& what, const std::filesystem::path& target,
+                      std::function<void(bool move)> on_choice);
 
 /// A message with OK.
 QDialog* error(QWidget* owner, const std::string& title, const std::string& message);

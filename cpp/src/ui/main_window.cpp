@@ -26,6 +26,7 @@
 #include "platform/shell.h"
 #include "ui/context_menu.h"
 #include "ui/dialogs.h"
+#include "ui/dnd.h"
 #include "ui/properties_window.h"
 #include "ui/qt_text.h"
 
@@ -71,6 +72,7 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
         session = Session::load();
     }
     services_ = std::make_unique<Services>(std::move(session));
+    services_->drop = [this](const std::vector<fs::path>& files, const fs::path& target) { drop(files, target); };
     Session& s = *services_->session;
     bookmarks_ = std::make_unique<Bookmarks>(s);
 
@@ -348,6 +350,43 @@ ops::Handle MainWindow::run_operation(ops::Kind kind, const std::vector<fs::path
                                    }
                                });
     return *handle;
+}
+
+// ---- drag and drop ----
+
+void MainWindow::drop(const std::vector<fs::path>& files, const fs::path& target) {
+    // never a dialog inside the drop event: ask once the drag is over
+    after_drag(drag::current(), [this, files, target] { move_or_copy(files, target); });
+}
+
+void MainWindow::after_drag(DragGesture* source, std::function<void()> then) {
+    if (source == nullptr || source->finished()) {
+        // a drag from another application only needs the current event to end
+        QTimer::singleShot(0, this, std::move(then));
+        return;
+    }
+    // Our own drag: its event loop holds the mouse grab until QDrag::exec returned, and a dialog opened
+    // before that takes keys but no mouse clicks (pressing Move did nothing). So wait for the source's
+    // end, and ask anyway after a timeout in case it never reports it (the source widget may be gone).
+    auto once = std::make_shared<std::function<void()>>(std::move(then));
+    const auto run = [this, once] {
+        if (*once) {
+            auto fn = std::move(*once);
+            *once = nullptr;
+            QTimer::singleShot(0, this, std::move(fn));  // after the drag's event loop has returned
+        }
+    };
+    connect(source, &DragGesture::done, this, run);
+    QTimer::singleShot(drag_done_timeout_, Qt::PreciseTimer, this, run);
+}
+
+void MainWindow::move_or_copy(const std::vector<fs::path>& files, const fs::path& target) {
+    if (files.empty() || target.empty()) {
+        return;
+    }
+    dialogs::move_or_copy(this, describe(files), target, [this, files, target](bool move) {
+        run_operation(move ? ops::Kind::Move : ops::Kind::Copy, files, target);
+    });
 }
 
 void MainWindow::refresh_dirs(const std::set<fs::path>& dirs) {

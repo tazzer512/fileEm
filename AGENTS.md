@@ -145,6 +145,16 @@ C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → les
   such races with a hook that stalls the job *before* its first file-system call, under ASan.
 - The Java app is the spec, not the scenario wording: when a scenario contradicts Java, fix the
   scenario (CPP_MIGRATION.md step 2, say why in the commit), don't make the C++ app diverge.
+- The offscreen platform has no drag loop: tests of a drag install `ui::drag::set_executor` (the driver's
+  `Driver::drag`), which delivers enter, move and drop events inside the drag; a drop never asks its question
+  before the drag's `DragGesture::finish()` (see `CPP_MIGRATION.md` M10 lessons).
+- No `std::filesystem` call on the UI thread, not even in an input handler (drag start, drag-over,
+  menus): the throwing overloads terminate the app from an event handler (a symlink loop) and any
+  stat hangs on a dead mount. Take facts like "is a folder" from the `FileEntry` already listed.
+- Drops from other applications are accepted only as Copy and refused when the source offers no
+  Copy; widgets never keep raw `TreeNode*`/row pointers across events (copy the path).
+- Helpers that report "refused" need a positive control in the same test, or they pass by never
+  delivering the event.
 - Regression tests must fail without the fix: check by reverting it once (a test that only
   passes by timing, like a row already gone, doesn't count). Click through the window system
   (`QTest::mouseClick(QWindow*, ...)`) when modality matters; widget clicks bypass it.

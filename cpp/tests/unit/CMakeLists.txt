@@ -34,6 +34,7 @@ add_executable(fileem_unit_tests
     session_test.cpp
     shell_test.cpp
     ui_dialogs_test.cpp
+    ui_dnd_test.cpp
     ui_models_test.cpp
     ui_progress_test.cpp
     ui_menus_test.cpp
