@@ -61,6 +61,8 @@ public:
     void start_main_window();
     /// Closes the window (saving the session) and starts a new one from the same session file.
     void restart();
+    /// Destroys the window like a normal close does (it saves the session); start_main_window() follows.
+    void stop();
     bool started() const { return window_ != nullptr; }
     fileem::ui::MainWindow& main_window();
     bool main_window_visible() const;

@@ -98,6 +98,35 @@ QDialog* ask_name(QWidget* owner, const std::string& title, const std::string& p
     return d;
 }
 
+QDialog* ask_target(QWidget* owner, const std::string& title, const std::string& message, const std::string& initial,
+                    std::function<void(const std::string&)> on_accept) {
+    QDialog* d = make(owner, title);
+    auto* layout = new QVBoxLayout(d);
+    layout->addWidget(text_label(message, d));
+    layout->addWidget(new QLabel(QStringLiteral("To:"), d));
+    auto* editor = new QLineEdit(qstr(initial), d);
+    editor->setObjectName(QStringLiteral("dialog-editor"));
+    editor->setMinimumWidth(480);
+    layout->addWidget(editor);
+    auto* box = new QDialogButtonBox(d);
+    QPushButton* ok = add_button(box, QStringLiteral("OK"), "dialog-ok", QDialogButtonBox::AcceptRole);
+    ok->setDefault(true);
+    QPushButton* cancel = add_button(box, QStringLiteral("Cancel"), "dialog-cancel", QDialogButtonBox::RejectRole);
+    layout->addWidget(box);
+    QObject::connect(cancel, &QPushButton::clicked, d, &QDialog::reject);
+    QObject::connect(ok, &QPushButton::clicked, d, [d, editor, on_accept = std::move(on_accept)] {
+        const std::string text = utf8(editor->text().trimmed());
+        d->accept();
+        if (!text.empty()) {
+            on_accept(text);
+        }
+    });
+    d->open();
+    editor->setFocus();
+    editor->selectAll();
+    return d;
+}
+
 QDialog* confirm(QWidget* owner, const std::string& title, const std::string& message, const std::string& accept_text,
                  std::function<void()> on_accept) {
     QDialog* d = make(owner, title);

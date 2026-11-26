@@ -36,6 +36,19 @@ public:
 
     /// The folder shown; empty until the first listing arrived.
     const std::filesystem::path& current_dir() const { return current_dir_; }
+    /// The tab is being closed by the user: its destructor does not wait for stuck jobs. (The window's own
+    /// teardown keeps the short wait, so the services outlive the jobs that use them.)
+    void release() { wait_for_jobs_ = false; }
+
+    /// The folder to save in the session: the shown one, else the one still being opened.
+    const std::filesystem::path& saved_dir() const { return current_dir_.empty() ? initial_ : current_dir_; }
+    /// The view mode's id and the item size steps, as the session keeps them (`<side>.tab.<i>.view` /
+    /// `.size`). The C++ app only has the Details view until M11; the strings are kept as they are so a
+    /// session written by the Java app comes back the way it was, and new tabs open in the view in use.
+    const std::string& view_id() const { return view_id_; }
+    void set_view_id(std::string id) { view_id_ = std::move(id); }
+    const std::string& size_steps() const { return size_steps_; }
+    void set_size_steps(std::string steps) { size_steps_ = std::move(steps); }
     FileTable* table() const { return table_; }
     AddressBar* address() const { return address_; }
     QLineEdit* filter() const { return filter_; }
@@ -87,6 +100,9 @@ public:
     /// with the folder and the job's stop token. Blocking in it holds the listing.
     using ListingHook = std::function<void(const std::filesystem::path&, std::stop_token)>;
     static void set_after_listing(ListingHook hook);
+    /// Test hook: called first in a navigation's job, before the existence checks and the watch (with
+    /// the requested folder). Blocking in it holds the job where a dead mount would.
+    static void set_before_checks(ListingHook hook);
 
 signals:
     /// A listing was shown (a navigation completed).
@@ -135,6 +151,12 @@ private:
     QLabel* status_ = nullptr;
 
     std::filesystem::path current_dir_;
+    std::filesystem::path initial_;
+    bool wait_for_jobs_ = true;
+    /// Read by the watch callback (UI thread) so a callback delivered after the tab died does nothing.
+    std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
+    std::string view_id_ = "details";
+    std::string size_steps_;
     NavHistory history_;
     Generation generation_;
     JobHandle load_;

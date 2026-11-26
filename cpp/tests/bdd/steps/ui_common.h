@@ -22,6 +22,17 @@ inline void expect(bool condition, const std::string& message) {
     }
 }
 
+/// A step whose real definition belongs to milestone `needed`, used in a scenario of an earlier one
+/// (a feature file is frozen, so its milestone tag can be lower than what one of its steps needs).
+/// It skips that scenario with the reason; a scenario of milestone `needed` or later must have the
+/// real step, so there the step is undefined (pending, and a failure once that milestone is finished).
+[[noreturn]] inline void needs_milestone(World& w, int needed, const std::string& what) {
+    if (w.scenario_milestone() < needed) {
+        throw SkipScenario{"needs M" + std::to_string(needed) + ": " + what};
+    }
+    throw UndefinedScenario{"needs " + what};
+}
+
 /// "a, b, c" -> {"a", "b", "c"} (an empty text is an empty list).
 inline std::vector<std::string> split_names(const std::string& text) {
     std::vector<std::string> out;

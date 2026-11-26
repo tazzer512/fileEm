@@ -7,6 +7,7 @@
 #include "core/app_info.h"
 #include "ui/main_window.h"
 #include "ui/snapshot.h"
+#include "ui/termination.h"
 
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
@@ -39,6 +40,7 @@ int main(int argc, char* argv[]) {
     if (parser.isSet(snapshot)) {
         return fileem::ui::render_snapshots(window, parser.value(snapshot));
     }
+    fileem::ui::TerminationHandler termination(window);  // SIGTERM and friends end the app the clean way
     window.show();
     const int code = QApplication::exec();
     if (window.operations_abandoned()) {

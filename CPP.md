@@ -9,8 +9,8 @@ What exists: milestones M0 (build, test and CI scaffolding), M1 (core utilities 
 M2 (background jobs, session file, bookmarks, search history; no UI), M3 (the file operation engine:
 copy, move, delete, Trash, ZIP; no UI) and M4 (platform services: shell, drives and eject, folder
 watcher, file clipboard; no UI), M5 (image readers, preview text, file search; no UI) and M6 (the main window:
-folder tree, Details list, navigation; the first milestone with a usable window) and M7 (file commands, dialogs, clipboard, progress window, Properties). `fileem` starts and browses folders;
-everything else (M8 to M16) is still to do: tabs, second side, menus, drag & drop, view
+folder tree, Details list, navigation; the first milestone with a usable window), M7 (file commands, dialogs, clipboard, progress window, Properties) and M8 (tabs, the second side, F-key bar, the whole session, SIGTERM). `fileem` starts and browses folders;
+everything else (M9 to M16) is still to do: menus, drag & drop, view
 modes other than Details, preview, search window, bookmarks UI, themes and icons yet (see "Main window (M6)" below).
 
 ## Prerequisites
@@ -106,7 +106,7 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
 - **Skips**: `@manual` always; `@linux` on Windows; `@windows` on Linux. A step can skip its
   scenario (`throw SkipScenario{"reason"}`), e.g. when the OS refuses symlinks.
 - **Milestone gating**: a scenario's milestone is its highest `@M<n>` tag. The CMake cache
-  variable `FILEEM_BDD_MILESTONE` (default 7 since M7; set it to the last finished milestone, e.g.
+  variable `FILEEM_BDD_MILESTONE` (default 8 since M8; set it to the last finished milestone, e.g.
   `cmake --preset linux-gcc-debug -DFILEEM_BDD_MILESTONE=1`) splits the scenarios in two ctest tests:
   - `bdd`: scenarios with milestone <= `FILEEM_BDD_MILESTONE`. **Blocking**: an undefined step
     fails the scenario, like a failing step.
@@ -115,7 +115,9 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
     not parse still fails it). Its summary line shows the progress.
   Raise `FILEEM_BDD_MILESTONE` in `cpp/CMakeLists.txt` when a milestone lands.
   `bdd-stubs` runs the runner against `tests/bdd/runner_features` (not part of the spec): a stub step
-  (`SkipScenario`) skips only @M7 scenarios, `UndefinedScenario` keeps later ones pending.
+  for a later milestone (`needs_milestone(w, N, what)` in `steps/ui_common.h`) skips scenarios tagged
+  below `N` (`SkipScenario`, reported as skipped with the reason) and stays undefined (pending, a failure
+  once `N` is finished) in scenarios of `N` or later.
 - **Steps**: `tests/bdd/steps/*.cpp` register `static const fileem::bdd::Step s("pattern", fn)`;
   patterns are cucumber-like (`{string}` = `"quoted"`, `{int}`, `{float}`, `{word}`, `{}`), or a raw
   regex starting with `^`. The function gets the `World` and the captured arguments
@@ -265,8 +267,8 @@ M5 run (2026-11-16, clang 18, 300 s per target, libFuzzer, ASan + UBSan, seed co
 
 `fileem` shows one side: the folder tree, and next to it the tab (address bar, filter box, the Details list, status
 line); the toolbar has Back, Forward, Up, Refresh and the hidden-files toggle. Two sides, preview, theme and About are
-disabled placeholders in the toolbar. **What the C++ app still lacks** (open milestones): tabs and the second side, F-key bar and the session's tabs (M8; M6 keeps only the selected
-tab's folder and leaves the other tabs' session keys alone), context menus beyond the tree's two placeholder entries
+disabled placeholders in the toolbar (M8 added tabs, the second side and the F-key bar, see below).
+**What the C++ app still lacks** (open milestones): context menus beyond the tree's two placeholder entries
 (M9), drag & drop and the rubber band (M10), view modes other than Details and thumbnails (M11), the preview (M12),
 search window (M13), bookmarks and the eject flow (M14), themes, icons (the Qt style's stock icons stand in) and About
 (M15), packaging (M16).
@@ -347,12 +349,41 @@ in the list, `MainWindow::show_properties(paths)` for M9's menus): a non-modal `
 size, dates, attributes; several items show a total); folders are counted by `core/measure` (port of Rust `measure`)
 on a job that is cancelled when the window closes. Test hooks: `OperationUi::row_id/progress_window/progress_visible`,
 the window's `pause_button/cancel_button/conflict_button/detail_text/is_asking`, `PropertiesWindow::value/measure_job`,
-`Driver::press_in`. M7 is done (gate 7). Not done: SIGTERM shutdown hook (M8), the real app icon on the window (M15). Three @M7
-scenarios need M8 and end as *skipped* (not passed) through stub steps at the end of
-`steps/ui_progress_steps.cpp`: "Keep both" (second side + F5), "Two operations ask at once" (Ctrl+T, the left
-side's tab count), "refresh every tab and tree" (the same folder on both sides). M8 defines
-`fileEm shows {a} on the left and {b} on the right` and `the left side has N tabs` for real and deletes the stubs.
+`Driver::press_in`. M7 is done. Not done: the real app icon on the window (M15). The three @M7 scenarios that needed M8
+("Keep both", "Two operations ask at once", "refresh every tab and tree") run for real since M8.
 Tests: `ui_progress_test`, `measure_test`, `steps/ui_progress_steps.cpp`, `steps/ui_properties_steps.cpp`.
+
+## Tabs, second side, F-key bar, session (M8)
+
+Done: `ExplorerSide` (`ui/explorer_side.*`) is a folder tree plus a `QTabWidget` of `FileTab`s (document-mode tab bar,
+closable, movable = drag to reorder, a "+" corner button, middle-click closes, a per-request tab menu
+`ExplorerSide::tab_menu(tab)`: Duplicate tab, Open in other side, Close tab, Close other tabs; the last tab is never
+closed; new tabs inherit the active tab's folder and view). `MainWindow` owns two sides in a `QSplitter` (`sides_`),
+the second hidden until F9 (`set_dual`; hiding it while active hands the focus to the left), the active side
+(`active_side()`, an accent line on top of it only in dual mode) follows focus changes and any mouse press in a side,
+Tab switches (`switch_side`, only from the list or tree), F5/F6 (`transfer_to_other`) ask `dialogs::ask_target`
+(prefilled with the other side's folder, all selected) and check the folder in a `Jobs` job before running the
+operation. The F-key bar (`build_function_bar`, buttons named `fkey-F2` ... `fkey-Tab`, text "F2 Rename") sends the
+command and puts the focus in the list first; F5/F6 are disabled without the second side; F3 (preview) is disabled
+until M12. `refresh_dirs` and `show_created` refresh every tab and tree on both sides. The window title is
+"<folder> — fileEm" (Java's tabChanged). Session: both sides save `<id>.tabs`, `.selected`, `.tab.<i>` (+ `.view`,
+`.size`, kept as the strings Java wrote: the C++ app only has Details until M11), `.treeWidth`; `dual`, `split.sides`;
+tab entries of other keys (theme, preview, ...) are untouched, `remove_prefix("<id>.tab.")` drops the tabs that are
+gone. A tab that is still being opened saves the folder it was asked to open (`FileTab::saved_dir`), never the home
+folder. Window geometry reads the doubles Java writes (`window.w` is "1100.0": `get_int` returned the default, so the
+size never came back before M8). The tree width and the sides' split are pixels only once laid out: they are kept
+as wanted values until the first resize. Ending: `MainWindow::terminate()` (SIGTERM/SIGHUP/SIGINT through
+`ui/termination.*`, a self-pipe + `QSocketNotifier`; `main()` installs it) saves the session, cancels the operations
+(3 s, event loop running; also while the user's "Stop and quit" waits, whose question it closes) and closes without
+asking. `commitDataRequest` (Windows logoff/shutdown query, and X11 XSMP when Qt has `xcb-sm`) only saves
+(`end_session()`), since the end can still be vetoed; the operations are stopped on `QCoreApplication::aboutToQuit`
+(`cancel_all_and_wait`, 3 s). Both paths are unverified on Windows until CI. Tests: `ui_tabs_test` (34 cases),
+`steps/ui_tabs_steps.cpp` (tabs and dual-pane, the session scenarios, the Java-shared session), the SIGTERM and refresh
+steps at the end of `steps/ui_progress_steps.cpp`. Not done (later milestones): the file menu entries "Copy to other
+side" / "Move to other side" (M9; the two scenario steps are stubs, so "Copy and move ... need the second side" ends
+skipped, its F-key part is unit-tested), view modes (M11; "New tabs open in the current folder and view" is skipped
+at its Tiles step), theme and preview keys in the session are only preserved, not written (M12/M15), Windows
+end-of-session and `ReadDirectoryChangesW` unverified until CI.
 
 ## CI
 

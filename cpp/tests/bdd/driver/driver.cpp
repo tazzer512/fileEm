@@ -182,11 +182,15 @@ void Driver::connect_window() {
                      [this](FileTab* t) { shown_.push_back(t->current_dir()); });
 }
 
-void Driver::restart() {
+void Driver::stop() {
     window_.reset();  // saves the session
     for (auto& g : gates_) {
         g->release();
     }
+}
+
+void Driver::restart() {
+    stop();
     start_main_window();
 }
 

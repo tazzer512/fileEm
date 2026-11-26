@@ -12,6 +12,7 @@ add_library(fileem_ui STATIC
     main_window.cpp
     qt_dispatcher.cpp
     snapshot.cpp
+    termination.cpp
     tree_model.cpp)
 target_include_directories(fileem_ui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_link_libraries(fileem_ui PUBLIC fileem_platform fileem_img fileem_ops fileem_core Qt6::Widgets)

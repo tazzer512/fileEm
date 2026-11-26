@@ -27,6 +27,8 @@ TEST_CASE("the driver starts the main window offscreen", "[driver]") {
     fileem::bdd::Driver driver;
     driver.start_main_window();
     CHECK(driver.wait_until([&] { return driver.main_window_visible(); }));
-    CHECK(driver.main_window().windowTitle() == "fileEm");
+    CHECK(driver.main_window().windowTitle().endsWith("fileEm"));
     CHECK(driver.wait_until([&] { return driver.tab().current_dir() == folder / "home"; }));
+    // like Java's tabChanged: the shown folder's name leads the title
+    CHECK(driver.wait_until([&] { return driver.main_window().windowTitle() == "home \u2014 fileEm"; }));
 }

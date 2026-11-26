@@ -7,13 +7,19 @@
 #include <QWidget>
 #include <chrono>
 #include <condition_variable>
+#include <csignal>
 #include <mutex>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #include "core/fs_util.h"
 #include "ops_state.h"
+#include "ui/explorer_side.h"
 #include "ui/main_window.h"
 #include "ui/progress_window.h"
 #include "ui/qt_text.h"
+#include "ui/termination.h"
 #include "ui_common.h"
 
 namespace {
@@ -233,7 +239,35 @@ const fileem::bdd::Step no_modal("no modal dialog is open", [](World&, const Ste
 });
 
 const fileem::bdd::Step press_in_main("I press {string} in the main window", [](World& w, const StepArgs& a) {
-    w.app().press(a.str(0));  // not wait_idle: operations may be held
+    Driver& d = w.app();
+    // the progress window may hold the focus: a user clicks into the main window first
+    d.main_window().activateWindow();
+    d.wait_until([&] { return d.main_window().isActiveWindow(); }, 2s);
+    d.press(a.str(0));  // not wait_idle: operations may be held
+});
+
+// The operation a user started (F5, paste ...) asks in its row; the answer is the row's button.
+const fileem::bdd::Step answer_row("I answer the conflict in the progress row with {string}", [](World& w,
+                                                                                                 const StepArgs& a) {
+    Driver& d = w.app();
+    fileem::ops::Handle asking;
+    int id = 0;
+    expect(d.wait_until([&] {
+        for (const auto& h : ui_of(w).running()) {
+            const int row = ui_of(w).row_id(h);
+            ProgressWindow* pw = ui_of(w).progress_window();
+            if (pw != nullptr && row != 0 && pw->is_asking(row)) {
+                asking = h;
+                id = row;
+                return true;
+            }
+        }
+        return false;
+    }),
+           "no operation asks");
+    button(window_of(w).conflict_button(id, fileem::ui::qstr(a.str(0))), "\"" + a.str(0) + "\" button").click();
+    expect(d.wait_until([&] { return asking.is_done(); }), "the operation did not finish");
+    d.wait_idle();
 });
 
 const fileem::bdd::Step answer_nth("I answer the {word} question with {string}", [](World& w, const StepArgs& a) {
@@ -484,20 +518,88 @@ const fileem::bdd::Step stays_open("the main window stays open and the copy keep
                                        expect(!state(w).current().is_done(), "the copy ended");
                                    });
 
-// Scenarios of this feature that need M8 (a second side, tabs). In an @M7 scenario they stop here as
-// skipped, with the reason, until M8 defines these steps for real (then delete these stubs). In a
-// scenario of a later milestone the steps are simply undefined (pending), so the open-milestone report
-// does not understate what is left.
-[[noreturn]] void needs_m8(fileem::bdd::World& w, const char* what) {
-    if (w.scenario_milestone() <= 7) {
-        throw fileem::bdd::SkipScenario{std::string("needs M8: ") + what};
-    }
-    throw fileem::bdd::UndefinedScenario{std::string("needs ") + what};
-}
+// ---- both sides refresh after our own operations ----
 
-const fileem::bdd::Step needs_dual_a("^fileEm shows \"(.*)\" on the left and \"(.*)\" on the right$",
-                                     [](World& w, const StepArgs&) { needs_m8(w, "the second side"); });
-const fileem::bdd::Step needs_tabs("^the left side has (\\d+) tabs?$",
-                                   [](World& w, const StepArgs&) { needs_m8(w, "tabs"); });
+const fileem::bdd::Step copy_into("a copy into {string} finishes", [](World& w, const StepArgs& a) {
+    Driver& d = w.app();
+    // the watcher must not be the one that shows the file: it is switched off
+    d.main_window().services().watching = false;
+    for (fileem::ui::ExplorerSide* side : {&d.main_window().left(), &d.main_window().right()}) {
+        for (fileem::ui::FileTab* t : side->tabs()) {
+            t->stop_watching();
+        }
+    }
+    write_file(w.path("copy-source/copied.txt"), "x");
+    d.main_window().run_operation(fileem::ops::Kind::Copy, {w.path("copy-source/copied.txt")}, w.path(a.str(0)));
+    d.wait_operations();
+});
+
+const fileem::bdd::Step both_show("both lists show the copied file without waiting for the watcher",
+                                  [](World& w, const StepArgs&) {
+                                      Driver& d = w.app();
+                                      for (fileem::ui::ExplorerSide* side :
+                                           {&d.main_window().left(), &d.main_window().right()}) {
+                                          const auto has = [&] {
+                                              const auto names = side->active_tab()->shown_names();
+                                              return std::find(names.begin(), names.end(), "copied.txt") != names.end();
+                                          };
+                                          expect(d.wait_until(has), "a list does not show the copied file");
+                                      }
+                                  });
+
+// ---- SIGTERM (Java's shutdown hooks) ----
+
+struct TerminationState {
+    std::unique_ptr<fileem::ui::TerminationHandler> handler;
+    fs::path moved;  // where the tab was taken before the signal: the session has to say so
+    fs::path dst;
+    std::chrono::steady_clock::time_point signalled;
+};
+
+const fileem::bdd::Step with_copy("fileEm with a long-running copy", [](World& w, const StepArgs&) {
+    Driver& d = w.app();
+    const auto h = blocked_copy(w, "term", true);
+    expect(wait_row(w, h), "no progress row appeared");
+    auto& t = w.state<TerminationState>();
+    t.dst = w.path("term-dst");
+    t.handler = std::make_unique<fileem::ui::TerminationHandler>(d.main_window());
+    // from here on only the signal can save the session: not the 2 s autosave
+    d.main_window().autosave().stop();
+    t.moved = w.path("moved");
+    fs::create_directories(t.moved);
+    d.tab().navigate_to(t.moved);
+    expect(d.wait_until([&] { return d.tab().current_dir() == t.moved && !d.tab().navigating(); }),
+           "the tab did not open the other folder");
+});
+
+const fileem::bdd::Step gets_sigterm("the process gets SIGTERM", [](World& w, const StepArgs&) {
+#ifdef _WIN32
+    throw fileem::bdd::SkipScenario{"signals are POSIX"};
+#else
+    w.state<TerminationState>().signalled = std::chrono::steady_clock::now();
+    ::kill(::getpid(), SIGTERM);
+#endif
+});
+
+const fileem::bdd::Step saved_and_exits(
+    "the session is saved, the copy is cancelled and cleaned up within 3 s, and fileEm exits",
+    [](World& w, const StepArgs&) {
+        Driver& d = w.app();
+        auto& t = w.state<TerminationState>();
+        const auto h = state(w).current();
+        expect(d.wait_until([&] { return h.is_done() && !d.main_window_visible(); }, 5s),
+               "the copy or the window is still there");
+        expect(std::chrono::steady_clock::now() - t.signalled < 3s, "it took longer than 3 s");
+        expect(h.state() == fileem::ops::State::Cancelled, "the copy was not cancelled");
+        for (const auto& e : fs::directory_iterator(t.dst)) {
+            expect(e.path().filename().string().rfind(".fileem-", 0) != 0, "a temp file is left: " + e.path().string());
+        }
+        const auto fresh = fileem::Session::load(w.config_dir() / "session.properties");
+        expect(fresh->get("left.tab.0") == fileem::fs_util::to_utf8(t.moved), "the session lacks the last folder");
+        for (QWidget* top : QApplication::topLevelWidgets()) {
+            expect(!(top->isVisible() && top->testAttribute(Qt::WA_QuitOnClose)), "a window keeps the app running");
+        }
+        expect(!d.main_window().operations_abandoned(), "the copy was left behind");
+    });
 
 }  // namespace

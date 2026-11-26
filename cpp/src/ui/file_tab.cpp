@@ -25,6 +25,13 @@ namespace {
 std::mutex g_hook_mutex;
 FileTab::ListingHook g_after_listing;
 
+FileTab::ListingHook g_before_checks;
+
+FileTab::ListingHook current_before_checks() {
+    const std::lock_guard lock(g_hook_mutex);
+    return g_before_checks;
+}
+
 FileTab::ListingHook current_hook() {
     const std::lock_guard lock(g_hook_mutex);
     return g_after_listing;
@@ -43,9 +50,11 @@ std::string describe(const std::error_code& ec) {
     return ec.message();
 }
 
-void stop_job(JobHandle& job) {
+void stop_job(JobHandle& job, bool wait) {
     job.cancel();
-    job.wait(std::chrono::seconds(2));
+    if (wait) {
+        job.wait(std::chrono::seconds(2));
+    }
 }
 
 }  // namespace
@@ -53,6 +62,11 @@ void stop_job(JobHandle& job) {
 void FileTab::set_after_listing(ListingHook hook) {
     const std::lock_guard lock(g_hook_mutex);
     g_after_listing = std::move(hook);
+}
+
+void FileTab::set_before_checks(ListingHook hook) {
+    const std::lock_guard lock(g_hook_mutex);
+    g_before_checks = std::move(hook);
 }
 
 void FileTab::WatchSlot::attach(platform::WatchHandle h) {
@@ -71,7 +85,7 @@ void FileTab::WatchSlot::close() {
 }
 
 FileTab::FileTab(Services& services, std::function<bool()> show_hidden, const fs::path& initial, QWidget* parent)
-    : QWidget(parent), services_(services), show_hidden_(std::move(show_hidden)) {
+    : QWidget(parent), services_(services), show_hidden_(std::move(show_hidden)), initial_(initial) {
     setObjectName(QStringLiteral("file-tab"));
     table_ = new FileTable(model_, *services_.session, this);
     address_ = new AddressBar(this);
@@ -117,8 +131,11 @@ FileTab::FileTab(Services& services, std::function<bool()> show_hidden, const fs
 
 FileTab::~FileTab() {
     generation_.next();
-    stop_job(load_);
-    stop_job(space_job_);
+    *alive_ = false;
+    // a closed tab never waits for a job stuck in a kernel call (a dead mount): the jobs only hold
+    // copies, their results are dropped, and the watch callback checks `alive_`
+    stop_job(load_, wait_for_jobs_);
+    stop_job(space_job_, wait_for_jobs_);
     close_watch();
     if (next_watch_) {
         next_watch_->close();
@@ -196,9 +213,15 @@ void FileTab::go(const fs::path& dir, std::optional<fs::path> select, bool recor
     const bool watching = services_.watching;
     platform::DirWatcher* watcher = &services_.watcher;
     auto last_list = last_list_ms_;
+    // copied here on the UI thread: the job may outlive the tab (closing never waits for it), so its work
+    // function must not read a member of `this`
+    const std::shared_ptr<bool> alive = alive_;
 
     start_load(services_.jobs.io(
         [=, this](std::stop_token stop) {
+            if (const auto hook = current_before_checks()) {
+                hook(requested, stop);
+            }
             fs::path target = requested;
             std::optional<fs::path> sel = select;
             std::error_code ec;
@@ -217,7 +240,11 @@ void FileTab::go(const fs::path& dir, std::optional<fs::path> select, bool recor
             }
             // watched before it is listed: a change in between is caught, not lost
             if (watching) {
-                w->attach(watcher->watch(target, [this, w] { watch_reported(w); }));
+                w->attach(watcher->watch(target, [this, w, alive] {
+                    if (*alive) {
+                        watch_reported(w);
+                    }
+                }));
             }
             const auto start = std::chrono::steady_clock::now();
             listing::Result r = listing::list(target, stop);

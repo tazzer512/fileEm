@@ -1,19 +1,24 @@
 #pragma once
-// The main window (port of MainWindow): toolbar, one side (folder tree + tab), the commands and the
-// one key filter. M6 has the navigation commands; the second side, preview, theme and About are
-// placeholders in the toolbar until their milestones.
+// The main window (port of MainWindow): toolbar, one or two sides (folder tree + tabs), the F-key
+// bar, the commands and the one key filter. The preview, theme and About are placeholders in the
+// toolbar until their milestones.
 
 #include <QAction>
+#include <QDialog>
 #include <QMainWindow>
 #include <QPointer>
+#include <QPushButton>
+#include <QSplitter>
 #include <QToolBar>
 #include <chrono>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <set>
 #include <vector>
 
 #include "core/autosave.h"
+#include "core/jobs.h"
 #include "platform/volumes.h"
 #include "ui/explorer_side.h"
 #include "ui/operation_ui.h"
@@ -34,8 +39,32 @@ public:
 
     Services& services() { return *services_; }
     ExplorerSide& left() { return *left_; }
-    FileTab* tab() const { return left_->active_tab(); }
-    bool is_dual() const { return false; }
+    ExplorerSide& right() { return *right_; }
+    /// The side the commands act on, and its shown tab.
+    ExplorerSide& active_side() { return *active_; }
+    FileTab* tab() const { return active_->active_tab(); }
+    ExplorerSide& other_side() { return active_ == left_ ? *right_ : *left_; }
+    bool is_dual() const { return dual_; }
+    QSplitter* sides_splitter() const { return sides_; }
+
+    // ---- the second side, tabs ----
+    /// Shows or hides the second side (F9). Hiding it while it is active hands the focus to the left.
+    void set_dual(bool on);
+    void toggle_dual() { set_dual(!dual_); }
+    void set_active_side(ExplorerSide* side);
+    /// Tab: the other side becomes active (only with the second side shown).
+    void switch_side();
+    /// Ctrl+T / Ctrl+W on the active side.
+    void new_tab();
+    void close_tab();
+    /// Shows the second side if needed and opens `dir` in its tab.
+    void open_in_other_side(const std::filesystem::path& dir);
+    /// F5 / F6: asks for a target folder (the other side's folder, editable), then copies or moves.
+    /// Only with the second side shown.
+    void transfer_to_other(bool move);
+    void transfer_to_other(const std::vector<std::filesystem::path>& sources, bool move);
+    /// The F-key bar's button for "F2", "F3", "F5", "F6", "F7", "F8", "F9" or "Tab".
+    QPushButton* fkey_button(const QString& key) const;
 
     bool show_hidden() const { return show_hidden_; }
     void set_show_hidden(bool on);
@@ -79,6 +108,13 @@ public:
     /// The Properties windows still open, oldest first.
     std::vector<PropertiesWindow*> properties_windows() const;
 
+    /// The process was asked to end (SIGTERM, SIGHUP, SIGINT): saves the session, cancels the running
+    /// operations (up to 3 s), then closes without asking, like Java's shutdown hooks.
+    void terminate();
+    /// The desktop asks whether the session may end (Windows logoff/shutdown): saves only, since the end can
+    /// still be vetoed; the operations are stopped by QCoreApplication::aboutToQuit.
+    void end_session();
+
     /// Copies the window and the sides' state into the session (the autosave does it every 2 s).
     void collect_session();
     /// Writes the session now.
@@ -102,6 +138,10 @@ public:
     void prepare_abandon();
     /// How long "Stop and quit" waits for the operations to stop (15 s; tests shorten it).
     void set_quit_timeout(std::chrono::milliseconds timeout) { quit_timeout_ = timeout; }
+    /// How long terminate() (SIGTERM, end of session) waits for the operations to stop (3 s; tests shorten it).
+    void set_terminate_timeout(std::chrono::milliseconds timeout) { terminate_timeout_ = timeout; }
+    /// F5/F6 target checks still held (finished ones are dropped by the next one; tests).
+    std::size_t target_checks() const { return target_jobs_.size(); }
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -110,6 +150,8 @@ protected:
 private:
     bool handle_key(QKeyEvent* e, QWidget* focus);
     void build_toolbar();
+    QWidget* build_function_bar();
+    void apply_sides_split();
     void update_toolbar();
     void create_in(const std::filesystem::path& dir, bool folder);
     /// Refreshes the views of `dir`; the active tab selects `item`.
@@ -127,9 +169,20 @@ private:
     bool stopping_ = false;
     bool abandoned_ = false;
     std::chrono::milliseconds quit_timeout_{15000};
+    bool dual_ = false;
+    bool sides_split_pending_ = false;
     std::vector<QPointer<PropertiesWindow>> properties_;
+    std::vector<JobHandle> target_jobs_;
+    QPointer<QDialog> quit_dialog_;
+    std::optional<std::chrono::steady_clock::time_point> terminate_deadline_;
+    std::chrono::milliseconds terminate_timeout_{3000};
     OperationUi* operations_ = nullptr;
     ExplorerSide* left_ = nullptr;
+    ExplorerSide* right_ = nullptr;
+    ExplorerSide* active_ = nullptr;
+    QSplitter* sides_ = nullptr;
+    QWidget* function_bar_ = nullptr;
+    std::vector<QPushButton*> fkeys_;
     QToolBar* toolbar_ = nullptr;
     QtTicker ticker_;
     std::unique_ptr<Autosave> autosave_;

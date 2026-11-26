@@ -4,12 +4,17 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QGuiApplication>
+#include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QScreen>
+#include <QSessionManager>
 #include <QStyle>
 #include <QTextEdit>
+#include <QTimer>
+#include <QVBoxLayout>
 #include <algorithm>
 #include <chrono>
 #include <fstream>
@@ -22,6 +27,8 @@
 #include "ui/qt_text.h"
 
 namespace fileem::ui {
+
+namespace fs = std::filesystem;
 
 namespace {
 
@@ -38,6 +45,20 @@ bool inside(const QWidget* w, const QWidget* container) {
     return w != nullptr && container != nullptr && (w == container || container->isAncestorOf(w));
 }
 
+/// The side a widget belongs to, or null.
+ExplorerSide* side_of(QWidget* w) {
+    for (; w != nullptr; w = w->parentWidget()) {
+        if (auto* s = qobject_cast<ExplorerSide*>(w)) {
+            return s;
+        }
+    }
+    return nullptr;
+}
+
+std::string describe(const std::vector<std::filesystem::path>& paths) {
+    return paths.size() == 1 ? "\"" + fs_util::display_name(paths[0]) + "\"" : std::to_string(paths.size()) + " items";
+}
+
 }  // namespace
 
 MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMainWindow(parent), ticker_(this) {
@@ -50,23 +71,85 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
     Session& s = *services_->session;
 
     show_hidden_ = s.get_bool("showHidden", false);
-    resize(std::max(400, s.get_int("window.w", 1100)), std::max(300, s.get_int("window.h", 700)));
+    resize(std::max(400, static_cast<int>(s.get_double("window.w", 1100))),
+           std::max(300, static_cast<int>(s.get_double("window.h", 700))));
     if (s.get("window.x") && s.get("window.y")) {
         move(static_cast<int>(s.get_double("window.x", 0)), static_cast<int>(s.get_double("window.y", 0)));
     }
 
     operations_ = new OperationUi(*services_, this);
-    left_ = new ExplorerSide(*services_, [this] { return show_hidden_; }, "left");
-    setCentralWidget(left_);
+    const auto hidden = [this] { return show_hidden_; };
+    left_ = new ExplorerSide(*services_, hidden, "left");
+    right_ = new ExplorerSide(*services_, hidden, "right");
+    active_ = left_;
+    dual_ = s.get_bool("dual", false);
+
+    sides_ = new QSplitter(Qt::Horizontal);
+    sides_->setObjectName(QStringLiteral("main-split"));
+    sides_->setChildrenCollapsible(false);
+    sides_->addWidget(left_);
+    sides_->addWidget(right_);
+    sides_->setStretchFactor(0, 1);
+    sides_->setStretchFactor(1, 1);
+    right_->setVisible(dual_);
+    left_->set_active(dual_);
+    sides_split_pending_ = dual_;
+    sides_->installEventFilter(this);
+
+    auto* central = new QWidget;
+    auto* column = new QVBoxLayout(central);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->setSpacing(0);
+    column->addWidget(sides_, 1);
+    function_bar_ = build_function_bar();
+    column->addWidget(function_bar_);
+    setCentralWidget(central);
+    setMinimumSize(640, 400);
     build_toolbar();
 
-    connect(left_, &ExplorerSide::tab_navigated, this, [this](FileTab*) { update_toolbar(); });
-    connect(left_->active_tab(), &FileTab::history_changed, this, [this] { update_toolbar(); });
-    connect(left_->active_tab(), &FileTab::open_requested, this, [this] { open_selection(); });
+    for (ExplorerSide* side : {left_, right_}) {
+        connect(side, &ExplorerSide::tab_navigated, this, [this, side](FileTab*) {
+            if (side == active_) {
+                update_toolbar();
+            }
+        });
+        connect(side, &ExplorerSide::tab_history_changed, this, [this, side](FileTab*) {
+            if (side == active_) {
+                update_toolbar();
+            }
+        });
+        connect(side, &ExplorerSide::active_tab_changed, this, [this, side](FileTab*) {
+            if (side == active_) {
+                update_toolbar();
+            }
+        });
+        connect(side, &ExplorerSide::open_requested, this, [this] { open_selection(); });
+        connect(side, &ExplorerSide::open_in_other_side_requested, this,
+                [this](const fs::path& dir) { open_in_other_side(dir); });
+    }
+    // focus decides the active side (clicks and Tab move it there)
+    connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* now) {
+        if (ExplorerSide* side = side_of(now); side != nullptr && inside(now, this)) {
+            set_active_side(side);
+        }
+    });
+    // commitDataRequest is the session manager's question: the logoff can still be vetoed after it, so it only
+    // saves. The operations are stopped when the application really quits.
+    connect(qApp, &QGuiApplication::commitDataRequest, this, [this](QSessionManager&) { end_session(); });
+    connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
+        // only when nothing asked them to stop yet (the Windows end of the session): after a cancel that an
+        // operation ignored there is nothing left to wait for
+        if (operations_running() && !stopping_ && !abandoned_) {
+            operations_->cancel_all_and_wait(terminate_timeout_);
+        }
+    });
     update_toolbar();
 
     volumes_ = std::make_unique<platform::volumes::VolumeMonitor>(services_->jobs, services_->dispatcher);
-    volumes_->start([this](const std::vector<platform::Volume>& vols) { left_->tree().sync_volumes(vols); });
+    volumes_->start([this](const std::vector<platform::Volume>& vols) {
+        left_->tree().sync_volumes(vols);
+        right_->tree().sync_volumes(vols);
+    });
 
     autosave_ = std::make_unique<Autosave>(s, [this] { collect_session(); }, ticker_);
     autosave_->start();
@@ -87,9 +170,12 @@ MainWindow::~MainWindow() {
     collect_session();
     services_->session->save();
     volumes_.reset();
+    for (JobHandle& job : target_jobs_) {
+        job.cancel();
+    }
     // the widgets stop their jobs and watches while the services they use are still there
     delete takeCentralWidget();
-    left_ = nullptr;
+    left_ = right_ = active_ = nullptr;
 }
 
 // ---- toolbar ----
@@ -121,6 +207,9 @@ void MainWindow::build_toolbar() {
                        QStringLiteral("Refresh (Ctrl+R)")),
             &QAction::triggered, this, [this] { refresh_active(); });
     toolbar_->addSeparator();
+    connect(
+        add_action(QStringLiteral("newtab"), QStringLiteral("New tab"), QIcon(), QStringLiteral("New tab (Ctrl+T)")),
+        &QAction::triggered, this, [this] { new_tab(); });
     QAction* hidden = add_action(QStringLiteral("hidden"), QStringLiteral("Hidden files"), QIcon(),
                                  QStringLiteral("Show hidden files (Ctrl+H)"));
     hidden->setCheckable(true);
@@ -130,13 +219,17 @@ void MainWindow::build_toolbar() {
     auto* spacer = new QWidget;
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     toolbar_->addWidget(spacer);
-    // Placeholders: they come with later milestones (M8 second side, M12 preview, M15 theme and About).
+    QAction* dual = add_action(QStringLiteral("dual"), QStringLiteral("Two sides"), QIcon(),
+                               QStringLiteral("Two sides, Commander style (F9)"));
+    dual->setCheckable(true);
+    dual->setChecked(dual_);
+    connect(dual, &QAction::triggered, this, [this](bool on) { set_dual(on); });
+    // Placeholders: they come with later milestones (M12 preview, M15 theme and About).
     const struct {
         const char* name;
         const char* text;
         const char* tip;
     } later[] = {
-        {"dual", "Two sides", "Two sides (F9): not in the C++ app yet"},
         {"preview", "Preview", "Preview (F3): not in the C++ app yet"},
         {"theme", "Theme", "Theme: not in the C++ app yet"},
         {"about", "About", "About fileEm: not in the C++ app yet"},
@@ -162,6 +255,9 @@ void MainWindow::update_toolbar() {
     toolbar_action(QStringLiteral("back"))->setEnabled(t != nullptr && t->can_go_back());
     toolbar_action(QStringLiteral("forward"))->setEnabled(t != nullptr && t->can_go_forward());
     toolbar_action(QStringLiteral("up"))->setEnabled(t != nullptr && t->can_go_up());
+    const fs::path dir = t != nullptr ? t->current_dir() : fs::path();
+    setWindowTitle(dir.empty() ? QStringLiteral("fileEm")
+                               : qstr(fs_util::display_name(dir)) + QStringLiteral(" \u2014 fileEm"));
 }
 
 // ---- commands ----
@@ -173,8 +269,10 @@ void MainWindow::set_show_hidden(bool on) {
     show_hidden_ = on;
     services_->session->put_bool("showHidden", on);
     toolbar_action(QStringLiteral("hidden"))->setChecked(on);
-    left_->active_tab()->update_predicate();  // hidden entries stay in the list: no reload
-    left_->tree().reload_all();
+    for (ExplorerSide* side : {left_, right_}) {
+        side->update_predicates();  // hidden entries stay in the list: no reload
+        side->tree().reload_all();
+    }
 }
 
 void MainWindow::open_selection() {
@@ -203,7 +301,7 @@ void MainWindow::refresh_active() {
         return;
     }
     t->refresh();
-    left_->tree().refresh_dir(t->current_dir());
+    active_->tree().refresh_dir(t->current_dir());
 }
 
 void MainWindow::edit_address() {
@@ -222,12 +320,6 @@ void MainWindow::select_all() {
 
 namespace {
 
-namespace fs = std::filesystem;
-
-std::string describe(const std::vector<fs::path>& paths) {
-    return paths.size() == 1 ? "\"" + fs_util::display_name(paths[0]) + "\"" : std::to_string(paths.size()) + " items";
-}
-
 bool exists_nofollow(const fs::path& p) {
     std::error_code ec;
     return fs::symlink_status(p, ec).type() != fs::file_type::not_found && !ec;
@@ -243,12 +335,10 @@ ops::Handle MainWindow::run_operation(ops::Kind kind, const std::vector<fs::path
 }
 
 void MainWindow::refresh_dirs(const std::set<fs::path>& dirs) {
-    FileTab* t = tab();
-    if (t != nullptr && !t->current_dir().empty() && dirs.count(t->current_dir()) > 0) {
-        t->refresh();
-    }
+    // every tab and tree of both sides that shows one of the folders (the watcher is slow on some systems)
     for (const fs::path& d : dirs) {
-        left_->tree().refresh_dir(d);
+        left_->refresh_dir(d);
+        right_->refresh_dir(d);
     }
 }
 
@@ -257,7 +347,14 @@ void MainWindow::show_created(const fs::path& dir, const fs::path& item) {
     if (t != nullptr && t->current_dir() == dir) {
         t->refresh(item);
     }
-    left_->tree().refresh_dir(dir);
+    for (ExplorerSide* side : {left_, right_}) {
+        for (FileTab* other : side->tabs()) {
+            if (other != t && !other->current_dir().empty() && other->current_dir() == dir) {
+                other->refresh();
+            }
+        }
+        side->tree().refresh_dir(dir);
+    }
 }
 
 void MainWindow::new_folder() {
@@ -413,7 +510,7 @@ void MainWindow::duplicate(const std::vector<fs::path>& paths) {
 }
 
 bool MainWindow::busy() const {
-    return left_->active_tab()->busy() || left_->tree().busy() || operations_running();
+    return left_->busy() || right_->busy() || operations_running();
 }
 
 // ---- session ----
@@ -428,7 +525,15 @@ void MainWindow::collect_session() {
         s.put_double("window.h", height());
     }
     s.put_bool("showHidden", show_hidden_);
+    s.put_bool("dual", dual_);
+    if (dual_ && !sides_split_pending_) {
+        const QList<int> sizes = sides_->sizes();
+        if (sizes.size() == 2 && sizes[0] + sizes[1] > 0) {
+            s.put_double("split.sides", static_cast<double>(sizes[0]) / (sizes[0] + sizes[1]));
+        }
+    }
     left_->save(s);
+    right_->save(s);
 }
 
 void MainWindow::save_session() {
@@ -467,20 +572,21 @@ void MainWindow::prepare_abandon() {
 void MainWindow::ask_quit_with_operations() {
     const std::size_t n = operations_->running_count();
     const std::string what = n == 1 ? "An operation is" : std::to_string(n) + " operations are";
-    dialogs::confirm(this, "Operations running",
-                     what + " still running.\n\nStop " + (n == 1 ? "it" : "them") +
-                         " and quit? Files already copied or moved stay where they are; nothing is left half-written.",
-                     "Stop and quit", [this] {
-                         stopping_ = true;
-                         centralWidget()->setEnabled(false);
-                         setWindowTitle(QStringLiteral("Stopping operations\u2026 \u2014 fileEm"));
-                         operations_->cancel_all(quit_timeout_, [this](bool all_stopped) {
-                             // an operation that ignored the cancel is left behind (see operations_abandoned)
-                             abandoned_ = !all_stopped;
-                             quit_confirmed_ = true;
-                             close();
-                         });
-                     });
+    quit_dialog_ = dialogs::confirm(
+        this, "Operations running",
+        what + " still running.\n\nStop " + (n == 1 ? "it" : "them") +
+            " and quit? Files already copied or moved stay where they are; nothing is left half-written.",
+        "Stop and quit", [this] {
+            stopping_ = true;
+            centralWidget()->setEnabled(false);
+            setWindowTitle(QStringLiteral("Stopping operations\u2026 \u2014 fileEm"));
+            operations_->cancel_all(quit_timeout_, [this](bool all_stopped) {
+                // an operation that ignored the cancel is left behind (see operations_abandoned)
+                abandoned_ = !all_stopped;
+                quit_confirmed_ = true;
+                close();
+            });
+        });
 }
 
 // ---- properties ----
@@ -515,9 +621,226 @@ std::vector<PropertiesWindow*> MainWindow::properties_windows() const {
     return out;
 }
 
+// ---- the second side and tabs ----
+
+void MainWindow::set_dual(bool on) {
+    if (on == dual_) {
+        return;
+    }
+    dual_ = on;
+    services_->session->put_bool("dual", on);
+    if (on) {
+        right_->show();
+        sides_split_pending_ = true;
+        apply_sides_split();
+    } else {
+        if (!sides_split_pending_) {
+            const QList<int> sizes = sides_->sizes();
+            if (sizes.size() == 2 && sizes[0] + sizes[1] > 0) {
+                services_->session->put_double("split.sides", static_cast<double>(sizes[0]) / (sizes[0] + sizes[1]));
+            }
+        }
+        right_->hide();
+        if (active_ == right_) {
+            set_active_side(left_);
+            left_->active_tab()->focus_table();
+        }
+    }
+    active_->set_active(dual_);
+    QAction* a = toolbar_action(QStringLiteral("dual"));
+    a->setChecked(dual_);
+    for (QPushButton* b : fkeys_) {
+        if (b->objectName() == QStringLiteral("fkey-F5") || b->objectName() == QStringLiteral("fkey-F6")) {
+            b->setEnabled(dual_);  // copy and move go to the other side
+        }
+    }
+}
+
+void MainWindow::apply_sides_split() {
+    // the saved fraction becomes pixels once the splitter has a width (the first resize of a window)
+    const int width = sides_->width();
+    if (!dual_ || !isVisible() || width <= 1) {
+        return;
+    }
+    const double fraction = std::clamp(services_->session->get_double("split.sides", 0.5), 0.1, 0.9);
+    const int first = static_cast<int>(width * fraction);
+    sides_->setSizes({first, width - first});
+    sides_split_pending_ = false;
+}
+
+void MainWindow::set_active_side(ExplorerSide* side) {
+    if (side == active_ || side == nullptr) {
+        return;
+    }
+    active_->set_active(false);
+    active_ = side;
+    active_->set_active(dual_);
+    update_toolbar();
+}
+
+void MainWindow::switch_side() {
+    if (!dual_) {
+        return;
+    }
+    ExplorerSide* target = active_ == left_ ? right_ : left_;
+    set_active_side(target);
+    target->active_tab()->focus_table();
+}
+
+void MainWindow::new_tab() {
+    const fs::path dir = tab() != nullptr ? tab()->current_dir() : fs::path();
+    active_->new_tab(dir.empty() ? os::home() : dir, true);
+}
+
+void MainWindow::close_tab() {
+    active_->close_active_tab();
+}
+
+void MainWindow::open_in_other_side(const fs::path& dir) {
+    set_dual(true);
+    ExplorerSide* other = active_ == left_ ? right_ : left_;
+    FileTab* t = other->active_tab();
+    t->navigate_to(dir);
+    set_active_side(other);
+    t->focus_table();
+}
+
+void MainWindow::transfer_to_other(bool move) {
+    transfer_to_other(tab()->selected_paths(), move);
+}
+
+void MainWindow::transfer_to_other(const std::vector<fs::path>& sources, bool move) {
+    if (sources.empty() || !dual_) {
+        return;
+    }
+    const fs::path initial = other_side().active_tab()->current_dir();
+    const std::string verb = move ? "Move" : "Copy";
+    dialogs::ask_target(
+        this, verb, verb + " " + describe(sources) + " to:", fs_util::to_utf8(initial),
+        [this, sources, move, verb](const std::string& text) {
+            const fs::path target = fs_util::from_utf8(text);
+            // checked in a job: a typed folder may be on a mount that hangs
+            std::erase_if(target_jobs_, [](const JobHandle& j) { return j.finished(); });
+            target_jobs_.push_back(services_->jobs.io(
+                [target](std::stop_token) {
+                    std::error_code ec;
+                    return fs::is_directory(target, ec);
+                },
+                [this, sources, move, verb, target](bool is_dir) {
+                    if (is_dir) {
+                        run_operation(move ? ops::Kind::Move : ops::Kind::Copy, sources, target);
+                    } else {
+                        dialogs::error(this, verb, "The target folder does not exist:\n" + fs_util::to_utf8(target));
+                    }
+                },
+                [this, verb, target](const std::string&) {
+                    dialogs::error(this, verb, "Cannot open the target folder:\n" + fs_util::to_utf8(target));
+                }));
+        });
+}
+
+QWidget* MainWindow::build_function_bar() {
+    auto* bar = new QWidget;
+    bar->setObjectName(QStringLiteral("function-bar"));
+    auto* row = new QHBoxLayout(bar);
+    row->setContentsMargins(6, 3, 6, 3);
+    row->setSpacing(4);
+    const struct {
+        const char* key;
+        const char* label;
+        std::function<void()> action;
+    } keys[] = {
+        {"F2", "Rename", [this] { rename_selection(); }},     {"F3", "Preview", [] {}},  // M12
+        {"F5", "Copy", [this] { transfer_to_other(false); }}, {"F6", "Move", [this] { transfer_to_other(true); }},
+        {"F7", "New folder", [this] { new_folder(); }},       {"F8", "Delete", [this] { delete_selection(false); }},
+        {"F9", "Dual pane", [this] { toggle_dual(); }},       {"Tab", "Switch side", [this] { switch_side(); }},
+    };
+    for (const auto& k : keys) {
+        auto* b = new QPushButton(QString::fromLatin1(k.key) + QStringLiteral(" ") + QString::fromLatin1(k.label));
+        b->setObjectName(QStringLiteral("fkey-") + QString::fromLatin1(k.key));
+        b->setFlat(true);
+        b->setFocusPolicy(Qt::NoFocus);
+        b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        if (std::string_view(k.key) == "F3") {
+            b->setEnabled(false);
+            b->setToolTip(QStringLiteral("Preview (F3): not in the C++ app yet"));
+        }
+        if (std::string_view(k.key) == "F5" || std::string_view(k.key) == "F6") {
+            b->setEnabled(dual_);
+        }
+        // the button does what its key does; the list keeps (gets back) the focus, also while a dialog opens
+        connect(b, &QPushButton::clicked, this, [this, action = k.action] {
+            if (FileTab* t = tab()) {
+                t->focus_table();
+            }
+            action();
+        });
+        row->addWidget(b);
+        fkeys_.push_back(b);
+    }
+    return bar;
+}
+
+QPushButton* MainWindow::fkey_button(const QString& key) const {
+    for (QPushButton* b : fkeys_) {
+        if (b->objectName() == QStringLiteral("fkey-") + key) {
+            return b;
+        }
+    }
+    return nullptr;
+}
+
+// ---- ending the process ----
+
+void MainWindow::terminate() {
+    if (quit_confirmed_) {
+        return;
+    }
+    save_session();  // first, whatever happens next
+    if (quit_dialog_) {
+        quit_dialog_->reject();  // the question is moot; a "Stop and quit" after it must not stretch the bound
+    }
+    const auto finish = [this](bool all_stopped) {
+        abandoned_ = !all_stopped;
+        quit_confirmed_ = true;
+        close();
+    };
+    if (operations_running()) {
+        stopping_ = true;
+        centralWidget()->setEnabled(false);
+        // they clean their temp files up first; also while the user's own "Stop and quit" waits (re-armed: 3 s)
+        // one bound for all signals: a later one re-arms with what is left of the first deadline
+        const auto now = std::chrono::steady_clock::now();
+        if (!terminate_deadline_) {
+            terminate_deadline_ = now + terminate_timeout_;
+        }
+        operations_->cancel_all(
+            std::max(std::chrono::milliseconds(0),
+                     std::chrono::duration_cast<std::chrono::milliseconds>(*terminate_deadline_ - now)),
+            finish);
+    } else {
+        finish(true);
+    }
+}
+
+void MainWindow::end_session() {
+    save_session();  // only: the session end can still be cancelled by the user or another program
+}
+
 // ---- keys ----
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == sides_ && event->type() == QEvent::Resize && sides_split_pending_) {
+        QTimer::singleShot(0, this, [this] { apply_sides_split(); });  // after the layout settled
+    }
+    if (event->type() == QEvent::MouseButtonPress) {
+        // a press anywhere in a side makes it the active one (focus follows for lists and the tree)
+        auto* w = qobject_cast<QWidget*>(watched);
+        if (ExplorerSide* side = side_of(w); side != nullptr && inside(w, this)) {
+            set_active_side(side);
+        }
+        return false;
+    }
     if (event->type() != QEvent::KeyPress) {
         return QMainWindow::eventFilter(watched, event);
     }
@@ -531,7 +854,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
 bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
     const bool typing = is_text_input(focus);
     const bool in_list = !typing && inside(focus, tab()->table());
-    const bool in_tree = !typing && inside(focus, &left_->tree());
+    const bool in_tree = !typing && inside(focus, &active_->tree());
     const int key = e->key();
     const auto mods = e->modifiers();
     const bool shortcut = mods & Qt::ControlModifier;
@@ -539,7 +862,13 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
     const bool shift = mods & Qt::ShiftModifier;
 
     std::function<void()> action;
-    if (shortcut && !alt && key == Qt::Key_L) {
+    if (shortcut && !alt && key == Qt::Key_T) {
+        action = [this] { new_tab(); };
+    } else if (shortcut && !alt && key == Qt::Key_W) {
+        action = [this] { close_tab(); };
+    } else if (key == Qt::Key_F9 && !shortcut && !alt) {
+        action = [this] { toggle_dual(); };
+    } else if (shortcut && !alt && key == Qt::Key_L) {
         action = [this] { edit_address(); };
     } else if (shortcut && !alt && !shift && key == Qt::Key_F) {
         action = [this] { focus_filter(); };
@@ -548,7 +877,9 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
     } else if (shortcut && !alt && key == Qt::Key_R) {
         action = [this] { refresh_active(); };
     } else if (!typing) {
-        if (in_list && key == Qt::Key_Space && !shortcut && !alt && !shift && !tab()->table()->typing_ahead()) {
+        if (key == Qt::Key_Tab && !shortcut && !alt && !shift && dual_ && (in_list || in_tree)) {
+            action = [this] { switch_side(); };
+        } else if (in_list && key == Qt::Key_Space && !shortcut && !alt && !shift && !tab()->table()->typing_ahead()) {
             action = [this] { tab()->table()->toggle_focused(); };  // a space within a typed name goes to type-ahead
         } else if (in_list && (key == Qt::Key_Return || key == Qt::Key_Enter) && !alt) {
             action = [this] { open_selection(); };
@@ -566,6 +897,10 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
             action = [this, shift] { delete_selection(shift); };
         } else if (in_list && key == Qt::Key_F2 && !shortcut && !alt) {
             action = [this] { rename_selection(); };
+        } else if (key == Qt::Key_F5 && !shortcut && !alt) {
+            action = [this] { transfer_to_other(false); };
+        } else if (key == Qt::Key_F6 && !shortcut && !alt) {
+            action = [this] { transfer_to_other(true); };
         } else if ((key == Qt::Key_F7 && !shortcut && !alt) || (shortcut && shift && !alt && key == Qt::Key_N)) {
             action = [this] { new_folder(); };
         } else if (in_list && shortcut && !alt && key == Qt::Key_C) {

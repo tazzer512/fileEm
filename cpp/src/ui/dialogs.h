@@ -24,6 +24,11 @@ using NameValidator = std::function<std::optional<std::string>(const std::string
 QDialog* ask_name(QWidget* owner, const std::string& title, const std::string& prompt, const std::string& initial,
                   NameValidator validator, std::function<void(const std::string&)> on_accept);
 
+/// The Commander-style "copy to" prompt: a message and an editable target folder (all of it selected).
+/// `on_accept` gets the trimmed text; a blank one closes the dialog and does nothing.
+QDialog* ask_target(QWidget* owner, const std::string& title, const std::string& message, const std::string& initial,
+                    std::function<void(const std::string&)> on_accept);
+
 /// A question with `accept_text` and Cancel; `on_accept` runs only for the first.
 QDialog* confirm(QWidget* owner, const std::string& title, const std::string& message, const std::string& accept_text,
                  std::function<void()> on_accept);

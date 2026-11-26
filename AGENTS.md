@@ -133,8 +133,16 @@ C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → les
   parentless one left with `WA_QuitOnClose` keeps `exec()` from returning.
 - Quitting never waits forever on an operation thread: after the cancel timeout `main()` stops
   the autosave and leaves with `quick_exit` (Java's daemon threads); `.part` files keep originals safe.
-- BDD steps for a later milestone's feature are stubs that skip only up to the gate
-  (`World::scenario_milestone()`); never let a stub make a later milestone's scenario look done.
+- BDD steps for a later milestone's feature are stubs (`needs_milestone(w, N, what)`) that skip only
+  scenarios tagged below `N` (`World::scenario_milestone()`); never let a stub make a later
+  milestone's scenario look done.
+- `QTest::mouseMove(QWindow*, ...)` carries no pressed button: to drag (a tab, later rows) send
+  `QMouseEvent`s with `buttons` set. Session numbers Java writes as doubles ("1100.0") need
+  `get_double`; a restored tab saves the folder it was asked to open until it has listed.
+- A `Jobs` work function never reads `this` or its members on the job thread: copy what it needs
+  (and an `alive` token) on the UI thread first; only the UI callback, dropped on cancel, may use
+  `this`. Closing a tab cancels its jobs without waiting (a hung mount must not freeze the UI); test
+  such races with a hook that stalls the job *before* its first file-system call, under ASan.
 - Regression tests must fail without the fix: check by reverting it once (a test that only
   passes by timing, like a row already gone, doesn't count). Click through the window system
   (`QTest::mouseClick(QWindow*, ...)`) when modality matters; widget clicks bypass it.
