@@ -1,0 +1,414 @@
+// Context menus (M9): the rules of the menu model, and the window's menus on a real folder. The scenarios
+// in spec/features/ui/context_menus.feature drive the same code; these pin the rules and the regressions.
+#include <QApplication>
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QLineEdit>
+#include <QMenu>
+#include <QPushButton>
+#include <QTest>
+#include <catch2/catch_test_macros.hpp>
+#include <fstream>
+
+#include "core/session.h"
+#include "qt_app.h"
+#include "temp_dir.h"
+#include "ui/context_menu.h"
+#include "ui/explorer_side.h"
+#include "ui/main_window.h"
+#include "platform/shell.h"
+#include "ui/menu_model.h"
+
+using namespace fileem;
+using fileem::testing::TempDir;
+namespace fs = std::filesystem;
+namespace menu = fileem::ui::menu;
+
+namespace {
+
+bool wait_for(const std::function<bool()>& done, int timeout_ms = 10000) {
+    QElapsedTimer t;
+    t.start();
+    while (!done() && t.elapsed() < timeout_ms) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    return done();
+}
+
+bool offers(const menu::Items& items, const std::string& path) {
+    return menu::find(items, path) != nullptr;
+}
+
+bool enabled(const menu::Items& items, const std::string& path) {
+    const menu::Item* i = menu::find(items, path);
+    return i != nullptr && i->enabled;
+}
+
+menu::Environment env() {
+    menu::Environment e;
+    e.can_paste = true;
+    return e;
+}
+
+const fs::path kDir = fs::path("/x");
+
+}  // namespace
+
+// ---- the model ----
+
+TEST_CASE("a file's menu offers the file commands, extraction only for one zip", "[menu]") {
+    const auto file = menu::file_menu({{kDir / "a.txt", false}}, kDir, env());
+    for (const char* l : {"Open", "Open in terminal", "Show in file manager", "Cut", "Copy", "Paste", "Duplicate",
+                          "Compress to ZIP", "Rename", "Move to Trash", "Delete permanently", "Copy path",
+                          "Properties", "Copy to other side", "Move to other side"}) {
+        CHECK(offers(file, l));
+    }
+    CHECK_FALSE(offers(file, "Extract here"));
+    CHECK_FALSE(offers(file, "Open in new tab"));
+    CHECK_FALSE(offers(file, "Add to bookmarks"));
+
+    const auto zip = menu::file_menu({{kDir / "Pack.ZIP", false}}, kDir, env());
+    CHECK(offers(zip, "Extract here"));
+    CHECK(offers(zip, "Extract to folder"));
+    const auto two = menu::file_menu({{kDir / "a.zip", false}, {kDir / "b.zip", false}}, kDir, env());
+    CHECK_FALSE(offers(two, "Extract here"));
+    CHECK_FALSE(enabled(two, "Rename"));
+    CHECK(offers(two, "Rename"));
+    const auto folder_named_zip = menu::file_menu({{kDir / "dir.zip", true}}, kDir, env());
+    CHECK_FALSE(offers(folder_named_zip, "Extract here"));
+}
+
+TEST_CASE("a folder's menu opens tabs and takes a paste, the second side switches Copy and Move", "[menu]") {
+    menu::Environment e = env();
+    auto folder = menu::file_menu({{kDir / "sub", true}}, kDir, e);
+    for (const char* l : {"Open in new tab", "Open in other side", "Paste into folder", "Add to bookmarks",
+                          "Search in folder"}) {
+        CHECK(offers(folder, l));
+    }
+    CHECK_FALSE(enabled(folder, "Copy to other side"));
+    CHECK_FALSE(enabled(folder, "Search in folder"));  // the search window is a later milestone
+    e.dual = true;
+    e.bookmarked = true;
+    e.can_paste = false;
+    folder = menu::file_menu({{kDir / "sub", true}}, kDir, e);
+    CHECK(enabled(folder, "Copy to other side"));
+    CHECK(enabled(folder, "Move to other side"));
+    CHECK_FALSE(offers(folder, "Paste into folder"));  // nothing to paste: Java leaves the item out
+    CHECK_FALSE(offers(menu::file_menu({{kDir / "a.txt", false}}, kDir, e), "Paste"));
+    CHECK(offers(folder, "Remove from bookmarks"));
+    CHECK_FALSE(offers(folder, "Add to bookmarks"));
+}
+
+TEST_CASE("the empty-space and tree menus keep Paste as a disabled item", "[menu]") {
+    menu::Environment e = env();
+    e.can_paste = false;
+    CHECK(offers(menu::background_menu(kDir, {}, e), "Paste"));
+    CHECK_FALSE(enabled(menu::background_menu(kDir, {}, e), "Paste"));
+    const auto tree = menu::tree_menu({menu::TreeKind::Folder, kDir / "d"}, e);
+    CHECK(offers(tree, "Paste into folder"));
+    CHECK_FALSE(enabled(tree, "Paste into folder"));
+}
+
+TEST_CASE("without a Trash only the permanent delete is offered", "[menu]") {
+    menu::Environment e = env();
+    e.trash = false;
+    CHECK_FALSE(offers(menu::file_menu({{kDir / "a", false}}, kDir, e), "Move to Trash"));
+    CHECK(offers(menu::file_menu({{kDir / "a", false}}, kDir, e), "Delete permanently"));
+    CHECK_FALSE(offers(menu::tree_menu({menu::TreeKind::Folder, kDir / "a"}, e), "Move to Trash"));
+}
+
+TEST_CASE("tree menus: shortcuts and drives never offer cut, rename, delete or duplicate", "[menu]") {
+    const std::vector<std::string> forbidden = {"Cut", "Rename", "Move to Trash", "Delete permanently", "Duplicate"};
+    const auto plain = menu::tree_menu({menu::TreeKind::Folder, kDir / "dir"}, env());
+    for (const char* l : {"Open in new tab", "Cut", "Copy", "Paste into folder", "Rename", "Move to Trash",
+                          "Delete permanently", "Duplicate", "Compress to ZIP", "Add to bookmarks"}) {
+        CHECK(offers(plain, l));
+    }
+    for (menu::TreeKind kind : {menu::TreeKind::Quick, menu::TreeKind::Bookmark}) {
+        const auto shortcut = menu::tree_menu({kind, kDir / "home"}, env());
+        CHECK(offers(shortcut, "Copy"));
+        CHECK(offers(shortcut, "Paste into folder"));
+        CHECK(offers(shortcut, "Compress to ZIP"));
+        for (const std::string& l : forbidden) {
+            CHECK_FALSE(offers(shortcut, l));
+        }
+    }
+    const auto drive = menu::tree_menu({menu::TreeKind::Volume, kDir}, env());
+    for (const std::string& l : forbidden) {
+        CHECK_FALSE(offers(drive, l));
+    }
+    CHECK_FALSE(offers(drive, "Copy"));
+    CHECK_FALSE(offers(drive, "Compress to ZIP"));
+    CHECK_FALSE(offers(drive, "Eject"));
+    menu::TreeTarget stick{menu::TreeKind::Volume, kDir / "stick", true};
+    CHECK(offers(menu::tree_menu(stick, env()), "Eject"));
+}
+
+TEST_CASE("a bookmark's menu moves and removes it; the ends can't move further", "[menu]") {
+    menu::TreeTarget t{menu::TreeKind::Bookmark, kDir / "b"};
+    t.first_bookmark = true;
+    auto items = menu::tree_menu(t, env());
+    CHECK(offers(items, "Rename bookmark"));
+    CHECK(offers(items, "Remove bookmark"));
+    CHECK_FALSE(enabled(items, "Move up"));
+    CHECK(enabled(items, "Move down"));
+    CHECK_FALSE(offers(items, "Add to bookmarks"));
+}
+
+TEST_CASE("the empty-space menu: Sort by marks the sort, labels compare without ellipses", "[menu]") {
+    menu::BackgroundState st;
+    st.sort_id = "size";
+    st.ascending = false;
+    st.show_hidden = true;
+    const auto items = menu::background_menu(kDir, st, env());
+    for (const char* l : {"Paste", "Show hidden files", "Refresh", "Sort by", "View", "New", "New > Folder",
+                          "New > Text file", "Open in terminal", "Open in file manager", "Copy path", "Properties",
+                          "Search in folder"}) {
+        CHECK(offers(items, l));
+    }
+    CHECK(menu::find(items, "Sort by > Size")->checked);
+    CHECK_FALSE(menu::find(items, "Sort by > Name")->checked);
+    CHECK(menu::find(items, "Sort by > Descending")->checked);
+    CHECK(menu::find(items, "Show hidden files")->checked);
+    CHECK_FALSE(offers(items, "Sort by > Accessed"));  // only the columns the sort knows
+    CHECK(menu::plain("Search in folder…") == "Search in folder");
+    CHECK(menu::plain("Rename") == "Rename");
+    // without a folder (nothing shown yet) New is disabled and the folder commands are gone
+    const auto none = menu::background_menu({}, st, env());
+    CHECK_FALSE(enabled(none, "New"));
+    CHECK_FALSE(offers(none, "Copy path"));
+}
+
+// ---- the window ----
+
+namespace {
+
+struct Fixture {
+    TempDir tmp;
+    std::unique_ptr<ui::MainWindow> window;
+
+    Fixture() {
+        fs::create_directories(tmp.path() / "home");
+        fs::create_directories(tmp.path() / "config");
+        qputenv("HOME", QByteArray::fromStdString((tmp.path() / "home").string()));
+        qputenv("USERPROFILE", QByteArray::fromStdString((tmp.path() / "home").string()));
+        qputenv("FILEEM_CONFIG_DIR", QByteArray::fromStdString((tmp.path() / "config").string()));
+        qputenv("FILEEM_NO_LAUNCH", "1");
+    }
+    void file(const std::string& rel, const std::string& text = "x") {
+        fs::create_directories((tmp.path() / rel).parent_path());
+        std::ofstream(tmp.path() / rel, std::ios::binary) << text;
+    }
+    void start() {
+        window = std::make_unique<ui::MainWindow>(Session::load(tmp.path() / "config" / "session.properties"));
+        window->show();
+        window->activateWindow();
+        idle();
+    }
+    void idle() {
+        wait_for([&] { return !window->busy(); });
+        for (int i = 0; i < 3; ++i) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+    }
+    void show(ui::FileTab* tab, const fs::path& dir) {
+        tab->navigate_to(dir);
+        REQUIRE(wait_for([&] { return tab->current_dir() == dir && !tab->navigating(); }));
+        idle();
+    }
+    void select(std::initializer_list<const char*> names) {
+        std::vector<fs::path> paths;
+        for (const char* n : names) {
+            paths.push_back(window->tab()->current_dir() / n);
+        }
+        window->tab()->table()->restore_selection(paths, true);
+    }
+    std::vector<std::string> selected() {
+        std::vector<std::string> out;
+        for (const FileEntry& e : window->tab()->selected_entries()) {
+            out.push_back(e.name());
+        }
+        return out;
+    }
+    /// The rendered menu for the tab's current selection; `label` is triggered.
+    void choose(const std::string& label) {
+        QMenu* m = window->build_file_menu(window->tab());
+        QAction* a = ui::find_action(m, label);
+        REQUIRE(a != nullptr);
+        REQUIRE(a->isEnabled());
+        a->trigger();
+        m->close();
+        idle();
+    }
+    static QDialog* dialog() {
+        for (QWidget* w : QApplication::topLevelWidgets()) {
+            auto* d = qobject_cast<QDialog*>(w);
+            if (d != nullptr && d->isVisible() && d->objectName() == QStringLiteral("dialog")) {
+                return d;
+            }
+        }
+        return nullptr;
+    }
+    static void answer(const QString& text) {
+        REQUIRE(wait_for([] { return dialog() != nullptr; }));
+        dialog()->findChild<QLineEdit*>(QStringLiteral("dialog-editor"))->setText(text);
+        for (QPushButton* b : dialog()->findChildren<QPushButton*>()) {
+            if (b->text() == QStringLiteral("OK")) {
+                b->click();
+                return;
+            }
+        }
+        FAIL("no OK button");
+    }
+};
+
+QPoint row_point(ui::FileTable* t, const fs::path& path) {
+    const int row = t->list_model().row_of(path);
+    REQUIRE(row >= 0);
+    const QRect r = t->visualRect(t->list_model().index(row, 0));
+    return QPoint(r.left() + 40, r.center().y());
+}
+
+}  // namespace
+
+TEST_CASE("a right click keeps a selection it hits, replaces one it misses, clears on empty space", "[menu][ui]") {
+    testing::qt_app();
+    Fixture f;
+    for (const char* n : {"a.txt", "b.txt", "c.txt"}) {
+        f.file(n);
+    }
+    f.start();
+    f.show(f.window->tab(), f.tmp.path());
+    ui::FileTable* t = f.window->tab()->table();
+    f.select({"a.txt", "b.txt"});
+    t->right_press(row_point(t, f.tmp.path() / "b.txt"));
+    CHECK(f.selected() == std::vector<std::string>{"a.txt", "b.txt"});
+    t->right_press(row_point(t, f.tmp.path() / "c.txt"));
+    CHECK(f.selected() == std::vector<std::string>{"c.txt"});
+    t->right_press(QPoint(t->viewport()->width() / 2, t->viewport()->height() - 3));
+    CHECK(f.selected().empty());
+}
+
+TEST_CASE("the menu key and Shift+F10 open the menu of the focused row", "[menu][ui]") {
+    testing::qt_app();
+    Fixture f;
+    f.file("a.txt");
+    f.start();
+    f.show(f.window->tab(), f.tmp.path());
+    ui::FileTable* t = f.window->tab()->table();
+    f.file("b.txt");
+    f.window->refresh_active();
+    f.idle();
+    f.select({"b.txt"});  // not the first row: a menu popped up at the top would pass otherwise
+    t->setFocus();
+    for (auto [key, mods] : {std::pair{Qt::Key_Menu, Qt::KeyboardModifiers{}},
+                             std::pair{Qt::Key_F10, Qt::KeyboardModifiers{Qt::ShiftModifier}}}) {
+        QTest::keyClick(f.window->windowHandle(), key, mods);
+        REQUIRE(wait_for([&] { return t->context_menu() != nullptr && t->context_menu()->isVisible(); }));
+        CHECK(ui::find_action(t->context_menu(), "Rename") != nullptr);
+        const QPoint want = t->viewport()->mapToGlobal(t->focused_row_point());
+        CHECK(t->context_menu()->pos() == want);
+        CHECK(want.y() > t->viewport()->mapToGlobal(QPoint(0, 0)).y() + 5);  // below the first row's centre
+        t->context_menu()->close();
+        wait_for([&] { return t->context_menu() == nullptr; });
+    }
+}
+
+TEST_CASE("every menu request is built from the selection of that moment", "[menu][ui]") {
+    testing::qt_app();
+    Fixture f;
+    f.file("a.txt");
+    fs::create_directories(f.tmp.path() / "sub");
+    f.start();
+    f.show(f.window->tab(), f.tmp.path());
+    f.select({"a.txt"});
+    QMenu* first = f.window->build_file_menu(f.window->tab());
+    CHECK(ui::find_action(first, "Open in new tab") == nullptr);
+    first->close();
+    f.select({"sub"});
+    QMenu* second = f.window->build_file_menu(f.window->tab());
+    CHECK(ui::find_action(second, "Open in new tab") != nullptr);
+    second->close();
+    f.window->tab()->table()->clearSelection();
+    QMenu* third = f.window->build_file_menu(f.window->tab());
+    CHECK(ui::find_action(third, "Sort by > Size") != nullptr);  // the folder's own menu
+    third->close();
+    f.select({"a.txt"});
+    QMenu* shown = f.window->build_file_menu(f.window->tab());
+    CHECK(ui::find_action(shown, "Show in " + platform::Shell::file_manager_name()) != nullptr);
+    shown->close();
+}
+
+TEST_CASE("menu items show names literally: an ampersand is doubled for Qt and read back as it is", "[menu][ui]") {
+    testing::qt_app();
+    menu::Items items;
+    menu::Item item;
+    item.id = "x";
+    item.label = "R&D_2019.txt";
+    item.hint = "F2";
+    items.push_back(item);
+    QMenu* m = ui::render_menu(nullptr, items, [](const std::string&) {});
+    REQUIRE(m->actions().size() == 1);
+    CHECK(m->actions()[0]->text().startsWith(QStringLiteral("R&&D_2019.txt")));
+    CHECK(ui::action_label(m->actions()[0]) == "R&D_2019.txt");
+    CHECK(ui::find_action(m, "R&D_2019.txt") == m->actions()[0]);
+    delete m;
+}
+
+TEST_CASE("renaming a folder moves the tabs of both sides and the bookmarks", "[menu][ui]") {
+    testing::qt_app();
+    Fixture f;
+    f.file("orig/inner/f.txt");
+    f.start();
+    f.window->set_dual(true);
+    f.show(f.window->left().active_tab(), f.tmp.path() / "orig" / "inner");
+    f.show(f.window->right().active_tab(), f.tmp.path() / "orig");
+    f.window->bookmarks().add(f.tmp.path() / "orig" / "inner");
+    f.window->rename(f.tmp.path() / "orig");
+    Fixture::answer(QStringLiteral("renamed"));
+    const fs::path moved = f.tmp.path() / "renamed";
+    REQUIRE(wait_for([&] {
+        return f.window->left().active_tab()->current_dir() == moved / "inner" &&
+               f.window->right().active_tab()->current_dir() == moved;
+    }));
+    CHECK(f.window->bookmarks().contains(moved / "inner"));
+    CHECK_FALSE(f.window->bookmarks().contains(f.tmp.path() / "orig" / "inner"));
+}
+
+TEST_CASE("compress and extract select what they made; duplicate copies next to the source", "[menu][ui]") {
+    testing::qt_app();
+    Fixture f;
+    f.file("a.txt", "a");
+    f.start();
+    f.show(f.window->tab(), f.tmp.path());
+    f.select({"a.txt"});
+    f.choose("Duplicate");
+    REQUIRE(wait_for([&] { return fs::exists(f.tmp.path() / "a - Copy.txt"); }));
+    f.select({"a.txt", "a - Copy.txt"});
+    f.choose("Compress to ZIP");
+    REQUIRE(wait_for([&] { return f.selected() == std::vector<std::string>{"Archive.zip"}; }));
+    f.choose("Extract here");
+    REQUIRE(wait_for([&] { return f.selected() == std::vector<std::string>{"Archive"}; }));
+    CHECK(fs::exists(f.tmp.path() / "Archive" / "a.txt"));
+}
+
+TEST_CASE("Copy path puts the paths on the clipboard as text; Ctrl+D toggles the bookmark", "[menu][ui]") {
+    testing::qt_app();
+    Fixture f;
+    fs::create_directories(f.tmp.path() / "sub");
+    f.start();
+    f.show(f.window->tab(), f.tmp.path());
+    f.select({"sub"});
+    f.choose("Copy path");
+    const auto formats = f.window->services().clipboard_backend->get();
+    REQUIRE(formats.count(platform::clipboard::kText) == 1);
+    CHECK(formats.at(platform::clipboard::kText) == (f.tmp.path() / "sub").string());
+
+    f.window->left().tree().setFocus();  // Ctrl+D works wherever the focus is, as in Java
+    QTest::keyClick(f.window->windowHandle(), Qt::Key_D, Qt::ControlModifier);
+    QCoreApplication::processEvents();
+    CHECK(f.window->bookmarks().contains(f.tmp.path()));
+    QTest::keyClick(f.window->windowHandle(), Qt::Key_D, Qt::ControlModifier);
+    QCoreApplication::processEvents();
+    CHECK_FALSE(f.window->bookmarks().contains(f.tmp.path()));
+}

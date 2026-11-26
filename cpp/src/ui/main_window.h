@@ -6,21 +6,25 @@
 #include <QAction>
 #include <QDialog>
 #include <QMainWindow>
+#include <QMenu>
 #include <QPointer>
 #include <QPushButton>
 #include <QSplitter>
 #include <QToolBar>
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
 #include <vector>
 
 #include "core/autosave.h"
+#include "core/bookmarks.h"
 #include "core/jobs.h"
 #include "platform/volumes.h"
 #include "ui/explorer_side.h"
+#include "ui/menu_model.h"
 #include "ui/operation_ui.h"
 #include "ui/qt_ticker.h"
 #include "ui/services.h"
@@ -95,9 +99,24 @@ public:
     void paste_into(const std::filesystem::path& target);
     /// Copies items next to themselves ("name - Copy").
     void duplicate(const std::vector<std::filesystem::path>& paths);
-    /// Runs an operation with progress; its folders are refreshed when it ends.
+    /// Zips items into one archive next to them and selects it when done.
+    void compress(const std::vector<std::filesystem::path>& paths);
+    /// Extracts a zip next to itself and selects what came out: a folder named after the archive
+    /// (`to_folder`), or its single top-level item as itself.
+    void extract(const std::filesystem::path& zip, bool to_folder);
+    /// "Copy path": the paths as text on the clipboard, one per line.
+    void copy_paths(const std::vector<std::filesystem::path>& paths);
+    void open_terminal(const std::filesystem::path& dir);
+    void reveal(const std::filesystem::path& p);
+    /// Ctrl+D's toggle: bookmarks the folder, or removes its bookmark.
+    void toggle_bookmark(const std::filesystem::path& dir);
+    /// Both sides' bookmarks (the list shared by the trees; saved on every change).
+    Bookmarks& bookmarks() { return *bookmarks_; }
+    /// Runs an operation with progress; its folders are refreshed when it ends. `finished` is called after
+    /// that with the ended operation (still on the UI thread).
     ops::Handle run_operation(ops::Kind kind, const std::vector<std::filesystem::path>& sources,
-                              const std::filesystem::path& target);
+                              const std::filesystem::path& target,
+                              std::function<void(const ops::Handle&)> finished = nullptr);
     /// Refreshes every tab and tree item showing one of `dirs`.
     void refresh_dirs(const std::set<std::filesystem::path>& dirs);
     OperationUi& operations() { return *operations_; }
@@ -107,6 +126,16 @@ public:
     void properties_selection();
     /// The Properties windows still open, oldest first.
     std::vector<PropertiesWindow*> properties_windows() const;
+
+    // ---- context menus (built per request; the model is ui/menu_model) ----
+    /// What a right click in the tab's list offers right now: the selection's menu, or the folder's when
+    /// nothing is selected.
+    menu::Items file_menu_items(FileTab* tab);
+    /// What a right click on a tree item offers (null for a header).
+    menu::Items tree_menu_items(const TreeNode* node);
+    /// The same as a rendered menu whose items run the commands.
+    QMenu* build_file_menu(FileTab* tab);
+    QMenu* build_tree_menu(ExplorerSide* side, TreeNode* node);
 
     /// The process was asked to end (SIGTERM, SIGHUP, SIGINT): saves the session, cancels the running
     /// operations (up to 3 s), then closes without asking, like Java's shutdown hooks.
@@ -154,6 +183,12 @@ private:
     void apply_sides_split();
     void update_toolbar();
     void create_in(const std::filesystem::path& dir, bool folder);
+    menu::Environment menu_environment(bool bookmarked) const;
+    void run_file_command(const std::string& id, FileTab* tab, const std::vector<std::filesystem::path>& sel,
+                          bool single_dir, const std::filesystem::path& dir);
+    void run_tree_command(const std::string& id, ExplorerSide* side, const std::filesystem::path& dir);
+    /// Commands the file list's and the tree's menus share, on explicit paths. False for an id it doesn't know.
+    bool run_common_command(const std::string& id, const std::vector<std::filesystem::path>& paths);
     /// Refreshes the views of `dir`; the active tab selects `item`.
     void show_created(const std::filesystem::path& dir, const std::filesystem::path& item);
     /// Closing with operations running: asks, then cancels them, waits for their cleanup (the event
@@ -165,6 +200,7 @@ private:
 
     std::unique_ptr<Services> services_;
     bool show_hidden_ = false;
+    std::unique_ptr<Bookmarks> bookmarks_;
     bool quit_confirmed_ = false;
     bool stopping_ = false;
     bool abandoned_ = false;

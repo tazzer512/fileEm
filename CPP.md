@@ -10,7 +10,7 @@ M2 (background jobs, session file, bookmarks, search history; no UI), M3 (the fi
 copy, move, delete, Trash, ZIP; no UI) and M4 (platform services: shell, drives and eject, folder
 watcher, file clipboard; no UI), M5 (image readers, preview text, file search; no UI) and M6 (the main window:
 folder tree, Details list, navigation; the first milestone with a usable window), M7 (file commands, dialogs, clipboard, progress window, Properties) and M8 (tabs, the second side, F-key bar, the whole session, SIGTERM). `fileem` starts and browses folders;
-everything else (M9 to M16) is still to do: menus, drag & drop, view
+everything else (M10 to M16) is still to do: menus, drag & drop, view
 modes other than Details, preview, search window, bookmarks UI, themes and icons yet (see "Main window (M6)" below).
 
 ## Prerequisites
@@ -268,8 +268,7 @@ M5 run (2026-11-16, clang 18, 300 s per target, libFuzzer, ASan + UBSan, seed co
 `fileem` shows one side: the folder tree, and next to it the tab (address bar, filter box, the Details list, status
 line); the toolbar has Back, Forward, Up, Refresh and the hidden-files toggle. Two sides, preview, theme and About are
 disabled placeholders in the toolbar (M8 added tabs, the second side and the F-key bar, see below).
-**What the C++ app still lacks** (open milestones): context menus beyond the tree's two placeholder entries
-(M9), drag & drop and the rubber band (M10), view modes other than Details and thumbnails (M11), the preview (M12),
+**What the C++ app still lacks** (open milestones): drag & drop and the rubber band (M10), view modes other than Details and thumbnails (M11), the preview (M12),
 search window (M13), bookmarks and the eject flow (M14), themes, icons (the Qt style's stock icons stand in) and About
 (M15), packaging (M16).
 
@@ -379,11 +378,29 @@ asking. `commitDataRequest` (Windows logoff/shutdown query, and X11 XSMP when Qt
 (`end_session()`), since the end can still be vetoed; the operations are stopped on `QCoreApplication::aboutToQuit`
 (`cancel_all_and_wait`, 3 s). Both paths are unverified on Windows until CI. Tests: `ui_tabs_test` (34 cases),
 `steps/ui_tabs_steps.cpp` (tabs and dual-pane, the session scenarios, the Java-shared session), the SIGTERM and refresh
-steps at the end of `steps/ui_progress_steps.cpp`. Not done (later milestones): the file menu entries "Copy to other
-side" / "Move to other side" (M9; the two scenario steps are stubs, so "Copy and move ... need the second side" ends
-skipped, its F-key part is unit-tested), view modes (M11; "New tabs open in the current folder and view" is skipped
+steps at the end of `steps/ui_progress_steps.cpp`. Not done (later milestones): view modes (M11; "New tabs open in the current folder and view" is skipped
 at its Tiles step), theme and preview keys in the session are only preserved, not written (M12/M15), Windows
 end-of-session and `ReadDirectoryChangesW` unverified until CI.
+
+## Context menus (M9)
+
+Right click (or Menu key / Shift+F10, at the focused row) opens the file menu of the selection, or the folder's menu
+on empty space; the tree has one per item. The rules are `ui/menu_model` (no Qt; unit tests in `ui_menus_test.cpp`):
+a file, a folder, one zip, several items, the empty space, a tree folder, Quick access, a bookmark, a drive. Shortcuts
+(Quick access, bookmarks, drives) never offer cut, rename, delete or duplicate; drives not even Copy and Compress.
+`ui/context_menu` renders items into a `QMenu` (labels literal: `&` is doubled, shortcut hints after a tab) and the
+window maps item ids to commands (`run_file_command`, `run_tree_command`, shared ones in `run_common_command`).
+A menu is built per request by a provider (`FileTable::set_menu_provider`, `FolderTree::set_menu_provider`, set
+through `ExplorerSide::set_menus`), never filled in a showing handler. A right click selects the row it hits unless
+it is selected already, clears the selection on empty space; in the tree it never selects or navigates and the item
+is outlined while the menu is open. Commands: Duplicate, Compress / Extract here / Extract to folder (the result is
+selected), Paste into folder, Copy path, Open in new tab / other side / terminal, Show in file manager, Copy / Move to
+other side (enabled with the second side), New > Folder / Text file, Sort by, Show hidden files, bookmarks
+(`MainWindow::bookmarks()`, Ctrl+D). Rename moves the tabs of both sides and the bookmarks. Disabled until their
+milestones: Search in folder (M13), Eject (M14), the View submenu has Details only (M11).
+Paste is left out of a file's menu while the clipboard has no files (as in Java); the empty-space and tree menus show it disabled. Ctrl+D toggles the folder's bookmark from any focus.
+Test steps: `tests/bdd/steps/ui_menu_steps.cpp` read menus two ways: the model (`the file menu offers ...`, no popup)
+and the `QMenu` a real right click opened (`I choose ... in the menu of ...`; `Driver::right_click_row`).
 
 ## CI
 

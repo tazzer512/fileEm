@@ -143,6 +143,8 @@ C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → les
   (and an `alive` token) on the UI thread first; only the UI callback, dropped on cancel, may use
   `this`. Closing a tab cancels its jobs without waiting (a hung mount must not freeze the UI); test
   such races with a hook that stalls the job *before* its first file-system call, under ASan.
+- The Java app is the spec, not the scenario wording: when a scenario contradicts Java, fix the
+  scenario (CPP_MIGRATION.md step 2, say why in the commit), don't make the C++ app diverge.
 - Regression tests must fail without the fix: check by reverting it once (a test that only
   passes by timing, like a row already gone, doesn't count). Click through the window system
   (`QTest::mouseClick(QWindow*, ...)`) when modality matters; widget clicks bypass it.

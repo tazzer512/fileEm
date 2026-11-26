@@ -9,6 +9,7 @@
 #include <QPointer>
 #include <QTreeView>
 #include <filesystem>
+#include <functional>
 #include <set>
 #include <vector>
 
@@ -45,6 +46,9 @@ public:
     void set_node_expanded(TreeNode* node, bool expanded);
     /// Scrolls the item into view: a few rows below the top, and sideways for a deep folder.
     void scroll_to_node(TreeNode* node);
+    /// Builds the menu of an item for a request (the window knows the commands); null for no menu.
+    using MenuProvider = std::function<QMenu*(TreeNode*)>;
+    void set_menu_provider(MenuProvider provider) { menu_provider_ = std::move(provider); }
     /// The context menu that is open, if any.
     QMenu* context_menu() const { return context_menu_; }
     /// Opens the context menu for the item at `viewport_pos` (what a right click does).
@@ -92,6 +96,7 @@ private:
     TreeNode* last_selected_ = nullptr;
     std::filesystem::path tab_folder_;
     QPointer<QMenu> context_menu_;
+    MenuProvider menu_provider_;
     JobHandle quick_job_;
 };
 

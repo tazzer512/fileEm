@@ -22,6 +22,9 @@
 
 #include "core/fs_util.h"
 #include "core/os.h"
+#include "platform/clipboard.h"
+#include "platform/shell.h"
+#include "ui/context_menu.h"
 #include "ui/dialogs.h"
 #include "ui/properties_window.h"
 #include "ui/qt_text.h"
@@ -69,6 +72,7 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
     }
     services_ = std::make_unique<Services>(std::move(session));
     Session& s = *services_->session;
+    bookmarks_ = std::make_unique<Bookmarks>(s);
 
     show_hidden_ = s.get_bool("showHidden", false);
     resize(std::max(400, static_cast<int>(s.get_double("window.w", 1100))),
@@ -108,6 +112,8 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
     build_toolbar();
 
     for (ExplorerSide* side : {left_, right_}) {
+        side->set_menus([this](FileTab* t) { return build_file_menu(t); },
+                        [this, side](TreeNode* n) { return build_tree_menu(side, n); });
         connect(side, &ExplorerSide::tab_navigated, this, [this, side](FileTab*) {
             if (side == active_) {
                 update_toolbar();
@@ -327,11 +333,21 @@ bool exists_nofollow(const fs::path& p) {
 
 }  // namespace
 
-ops::Handle MainWindow::run_operation(ops::Kind kind, const std::vector<fs::path>& sources, const fs::path& target) {
+ops::Handle MainWindow::run_operation(ops::Kind kind, const std::vector<fs::path>& sources, const fs::path& target,
+                                      std::function<void(const ops::Handle&)> finished) {
     if (sources.empty()) {
         return {};
     }
-    return operations_->run(kind, sources, target, [this](const std::set<fs::path>& dirs) { refresh_dirs(dirs); });
+    // the operation ends later (the timer polls it), after the handle is stored here
+    auto handle = std::make_shared<ops::Handle>();
+    *handle = operations_->run(kind, sources, target,
+                               [this, handle, finished = std::move(finished)](const std::set<fs::path>& dirs) {
+                                   refresh_dirs(dirs);
+                                   if (finished && handle->valid()) {
+                                       finished(*handle);
+                                   }
+                               });
+    return *handle;
 }
 
 void MainWindow::refresh_dirs(const std::set<fs::path>& dirs) {
@@ -448,12 +464,16 @@ void MainWindow::rename(const fs::path& src, std::function<void(const fs::path&,
                 dialogs::error(this, "Rename", "Cannot rename \"" + old_name + "\":\n" + ec.message());
                 return;
             }
-            // tabs inside a renamed folder follow it
-            FileTab* t = tab();
-            const fs::path cur = t->current_dir();
-            if (!cur.empty() && fs_util::is_same_or_inside(cur, src)) {
-                t->navigate_to(target / cur.lexically_relative(src));
+            // tabs (of both sides) inside a renamed folder follow it, and so do the bookmarks
+            for (ExplorerSide* side : {left_, right_}) {
+                for (FileTab* t : side->tabs()) {
+                    const fs::path cur = t->current_dir();
+                    if (!cur.empty() && fs_util::is_same_or_inside(cur, src)) {
+                        t->navigate_to(cur == src ? target : target / cur.lexically_relative(src));
+                    }
+                }
             }
+            bookmarks_->relocate(src, target);
             show_created(src.parent_path(), target);
             if (on_renamed) {
                 on_renamed(src, target);
@@ -876,6 +896,8 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
         action = [this] { toggle_hidden(); };
     } else if (shortcut && !alt && key == Qt::Key_R) {
         action = [this] { refresh_active(); };
+    } else if (shortcut && !alt && !shift && key == Qt::Key_D) {
+        action = [this] { toggle_bookmark(tab()->current_dir()); };  // from the tree or the address bar too, as in Java
     } else if (!typing) {
         if (key == Qt::Key_Tab && !shortcut && !alt && !shift && dual_ && (in_list || in_tree)) {
             action = [this] { switch_side(); };
@@ -917,6 +939,254 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
     e->accept();
     action();
     return true;
+}
+
+// ---- commands the menus use ----
+
+void MainWindow::compress(const std::vector<fs::path>& paths) {
+    if (paths.empty() || !paths[0].has_parent_path()) {
+        return;
+    }
+    const fs::path dir = paths[0].parent_path();
+    run_operation(ops::Kind::Compress, paths, dir, [this, dir](const ops::Handle& op) {
+        if (op.state() == ops::State::Succeeded && op.result()) {
+            show_created(dir, *op.result());
+        }
+    });
+}
+
+void MainWindow::extract(const fs::path& zip, bool to_folder) {
+    if (!zip.has_parent_path()) {
+        return;
+    }
+    const fs::path dir = zip.parent_path();
+    run_operation(to_folder ? ops::Kind::ExtractToFolder : ops::Kind::Extract, {zip}, dir,
+                  [this, dir](const ops::Handle& op) {
+                      if (op.state() == ops::State::Succeeded && op.result()) {
+                          show_created(dir, *op.result());
+                      }
+                  });
+}
+
+void MainWindow::copy_paths(const std::vector<fs::path>& paths) {
+    std::vector<std::string> lines;
+    for (const fs::path& p : paths) {
+        lines.push_back(fs_util::to_utf8(p));
+    }
+    services_->clipboard.put_text(platform::clipboard::paths_text(lines, platform::current_os()));
+}
+
+void MainWindow::open_terminal(const fs::path& dir) {
+    if (!dir.empty()) {
+        services_->shell.open_terminal(dir, [this](const std::string& m) { dialogs::error(this, "Open in terminal", m); });
+    }
+}
+
+void MainWindow::reveal(const fs::path& p) {
+    services_->shell.reveal(p, [this](const std::string& m) {
+        dialogs::error(this, "Show in " + platform::Shell::file_manager_name(), m);
+    });
+}
+
+void MainWindow::toggle_bookmark(const fs::path& dir) {
+    if (dir.empty()) {
+        return;
+    }
+    if (bookmarks_->contains(dir)) {
+        bookmarks_->remove(dir);
+    } else {
+        bookmarks_->add(dir);
+    }
+}
+
+// ---- context menus ----
+
+menu::Environment MainWindow::menu_environment(bool bookmarked) const {
+    menu::Environment env;
+    env.can_paste = services_->clipboard.has_files();
+    env.dual = dual_;
+    env.trash = services_->trash && services_->trash->supported();
+    env.file_manager = platform::Shell::file_manager_name();
+    env.bookmarked = bookmarked;
+    return env;
+}
+
+menu::Items MainWindow::file_menu_items(FileTab* t) {
+    const std::vector<FileEntry> entries = t->selected_entries();
+    if (entries.empty()) {
+        const fs::path& dir = t->current_dir();
+        menu::BackgroundState state;
+        state.show_hidden = show_hidden_;
+        const columns::Sort& sort = t->table()->sort();
+        state.sort_id = sort.column ? columns::info(*sort.column).id : "";
+        state.ascending = sort.ascending;
+        state.view_id = t->view_id();
+        return menu::background_menu(dir, state, menu_environment(!dir.empty() && bookmarks_->contains(dir)));
+    }
+    std::vector<menu::Target> selection;
+    for (const FileEntry& e : entries) {
+        selection.push_back({e.path(), e.is_directory()});
+    }
+    const bool dir_bookmarked = entries.size() == 1 && entries[0].is_directory() && bookmarks_->contains(entries[0].path());
+    return menu::file_menu(selection, t->current_dir(), menu_environment(dir_bookmarked));
+}
+
+menu::Items MainWindow::tree_menu_items(const TreeNode* node) {
+    if (node == nullptr || node->path.empty()) {
+        return {};
+    }
+    menu::TreeTarget target;
+    target.path = node->path;
+    target.kind = node->kind == TreeNode::Kind::Quick    ? menu::TreeKind::Quick
+                  : node->kind == TreeNode::Kind::Volume ? menu::TreeKind::Volume
+                                                         : menu::TreeKind::Folder;
+    target.ejectable = node->ejectable;
+    return menu::tree_menu(target, menu_environment(bookmarks_->contains(node->path)));
+}
+
+QMenu* MainWindow::build_file_menu(FileTab* t) {
+    const menu::Items items = file_menu_items(t);
+    std::vector<fs::path> sel = t->selected_paths();
+    const std::vector<FileEntry> entries = t->selected_entries();
+    const bool single_dir = entries.size() == 1 && entries[0].is_directory();
+    sel.clear();
+    for (const FileEntry& e : entries) {
+        sel.push_back(e.path());  // in list order, like the menu's own reading of the selection
+    }
+    QPointer<FileTab> tab(t);
+    const fs::path dir = t->current_dir();
+    return render_menu(this, items, [this, tab, sel, single_dir, dir](const std::string& id) {
+        if (tab) {
+            run_file_command(id, tab, sel, single_dir, dir);
+        }
+    });
+}
+
+QMenu* MainWindow::build_tree_menu(ExplorerSide* side, TreeNode* node) {
+    const menu::Items items = tree_menu_items(node);
+    if (items.empty()) {
+        return nullptr;
+    }
+    QPointer<ExplorerSide> guard(side);
+    const fs::path dir = node->path;
+    return render_menu(this, items, [this, guard, dir](const std::string& id) {
+        if (guard) {
+            run_tree_command(id, guard, dir);
+        }
+    });
+}
+
+bool MainWindow::run_common_command(const std::string& id, const std::vector<fs::path>& paths) {
+    if (id == "cut" || id == "copy") {
+        clipboard_put(paths, id == "cut");
+    } else if (id == "duplicate") {
+        duplicate(paths);
+    } else if (id == "compress") {
+        compress(paths);
+    } else if (id == "rename") {
+        if (paths.size() == 1) {
+            rename(paths[0]);
+        }
+    } else if (id == "trash" || id == "delete") {
+        delete_paths(paths, id == "delete");
+    } else if (id == "copy-path") {
+        copy_paths(paths);
+    } else if (id == "properties") {
+        show_properties(paths);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+void MainWindow::run_file_command(const std::string& id, FileTab* t, const std::vector<fs::path>& sel, bool single_dir,
+                                  const fs::path& dir) {
+    if (ExplorerSide* side = side_of(t); side != nullptr) {
+        set_active_side(side);  // the commands below act on the side the menu was opened in
+    }
+    if (sel.empty()) {  // the folder's own menu
+        if (id == "paste") {
+            paste_into(dir);
+        } else if (id == "hidden") {
+            toggle_hidden();
+        } else if (id == "refresh") {
+            refresh_active();
+        } else if (id == "new-folder") {
+            new_folder_in(dir);
+        } else if (id == "new-file") {
+            new_file_in(dir);
+        } else if (id == "terminal") {
+            open_terminal(dir);
+        } else if (id == "open-folder") {
+            services_->shell.open(dir, [this](const std::string& m) { dialogs::error(this, "Open", m); });
+        } else if (id == "bookmark-add" || id == "bookmark-remove") {
+            toggle_bookmark(dir);
+        } else if (id == "copy-path" || id == "properties") {
+            run_common_command(id, {dir});
+        } else if (id.rfind("sort:", 0) == 0 || id == "sort-ascending" || id == "sort-descending") {
+            const columns::Sort& now = t->table()->sort();
+            if (id.rfind("sort:", 0) == 0) {
+                if (const auto c = columns::from_id(id.substr(5))) {
+                    t->table()->sort_by(*c, now.ascending);
+                }
+            } else {
+                t->table()->sort_by(now.column.value_or(columns::Column::Name), id == "sort-ascending");
+            }
+        }
+        return;
+    }
+    if (id == "open") {
+        open_selection();
+    } else if (id == "open-new-tab") {
+        side_of(t)->new_tab(sel[0], true);
+    } else if (id == "open-other-side") {
+        open_in_other_side(sel[0]);
+    } else if (id == "terminal") {
+        open_terminal(single_dir ? sel[0] : dir);
+    } else if (id == "reveal") {
+        reveal(sel[0]);
+    } else if (id == "paste-into") {
+        paste_into(sel[0]);
+    } else if (id == "paste") {
+        paste_into(dir);
+    } else if (id == "copy-other" || id == "move-other") {
+        transfer_to_other(sel, id == "move-other");
+    } else if (id == "extract-here" || id == "extract-folder") {
+        extract(sel[0], id == "extract-folder");
+    } else if (id == "bookmark-add" || id == "bookmark-remove") {
+        toggle_bookmark(sel[0]);
+    } else {
+        run_common_command(id, sel);
+    }
+}
+
+void MainWindow::run_tree_command(const std::string& id, ExplorerSide* side, const fs::path& dir) {
+    set_active_side(side);
+    if (id == "open") {
+        side->active_tab()->navigate_to(dir);
+    } else if (id == "open-new-tab") {
+        side->new_tab(dir, true);
+    } else if (id == "open-other-side") {
+        open_in_other_side(dir);
+    } else if (id == "terminal") {
+        open_terminal(dir);
+    } else if (id == "reveal") {
+        reveal(dir);
+    } else if (id == "paste-into") {
+        paste_into(dir);
+    } else if (id == "new-folder") {
+        new_folder_in(dir);
+    } else if (id == "new-file") {
+        new_file_in(dir);
+    } else if (id == "bookmark-add" || id == "bookmark-remove") {
+        toggle_bookmark(dir);
+    } else if (id == "bookmark-rename") {
+        // the bookmarks window and the tree section come with M14
+    } else if (id == "extract-here" || id == "extract-folder") {
+        extract(dir, id == "extract-folder");
+    } else {
+        run_common_command(id, {dir});
+    }
 }
 
 }  // namespace fileem::ui

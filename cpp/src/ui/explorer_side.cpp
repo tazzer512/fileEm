@@ -112,6 +112,11 @@ ExplorerSide::ExplorerSide(Services& services, std::function<bool()> show_hidden
 
 ExplorerSide::~ExplorerSide() = default;
 
+void ExplorerSide::set_menus(FileMenu file, TreeMenu tree) {
+    file_menu_ = std::move(file);
+    tree_->set_menu_provider(std::move(tree));
+}
+
 // ---- tabs ----
 
 FileTab* ExplorerSide::active_tab() const {
@@ -135,6 +140,7 @@ FileTab* ExplorerSide::new_tab(const fs::path& dir, bool select) {
     }
     const int index = tabs_->addTab(tab, QString());
     update_title(tab);
+    tab->table()->set_menu_provider([this, tab]() -> QMenu* { return file_menu_ ? file_menu_(tab) : nullptr; });
     connect(tab, &FileTab::navigated, this, [this](FileTab* t) {
         update_title(t);
         if (t == active_tab()) {

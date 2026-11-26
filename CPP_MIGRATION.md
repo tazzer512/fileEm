@@ -12,8 +12,8 @@ for **Windows 11 (x64)** and **Linux (X11 and Wayland)**. macOS is not a target.
 see `spec/README.md`). It was written before any C++ code. A milestone is done when its
 scenarios pass on Linux and Windows in CI, plus its unit tests.
 
-**Status (2026-11-26)**: M0–M8 done (Linux GCC verified locally; Windows/MSVC and Clang
-only through CI, not yet run). Next: M9 (the gate is 8; two @M8 scenarios end skipped on steps of M9 and M11, see M8's entry). M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
+**Status (2026-11-26)**: M0–M9 done (Linux GCC verified locally; Windows/MSVC and Clang
+only through CI, not yet run). Next: M10 (the gate is 9; the @M8 scenario "New tabs open in the current folder and view" still ends skipped at an M11 step, see M8's entry). M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
 `CPP.md`) is the last finished milestone: raise it when a milestone lands.
 
 | Milestone | Scope | Scenarios (highest `@M` tag) | Status |
@@ -26,8 +26,8 @@ only through CI, not yet run). Next: M9 (the gate is 8; two @M8 scenarios end sk
 | M5 | Image readers, preview text, file search | 44 | done |
 | M6 | Main window: tree, Details list, navigation, address, filter | 40 | done |
 | M7 | Dialogs, clipboard, progress window, properties | 26 | done |
-| M8 | Tabs, second side, F-key bar, session restore | 17 | done (2 scenarios skipped until M9 / M11) |
-| M9 | Context menus and their commands | 13 | open |
+| M8 | Tabs, second side, F-key bar, session restore | 17 | done (1 scenario skipped until M11) |
+| M9 | Context menus and their commands | 13 | done |
 | M10 | Drag & drop, selection box | 11 | open |
 | M11 | View modes, item sizes, thumbnails | 25 | open |
 | M12 | Preview pane | 14 | open |
@@ -391,7 +391,7 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   2 s autosave, SIGTERM handling on Linux, end-session handling on Windows.
 - **Done when**: scenarios pass; a session written by the Java app restores the same tabs.
 - **Carried over from M7**: done. The M8 stubs are gone; "Keep both", "Two operations ask at once" and "Our own operations refresh every tab and tree" run for real, and the SIGTERM hook exists.
-- **Status**: done, gate 8. All 17 @M8 scenarios are defined; 15 pass, 2 end *skipped* on steps that belong to later milestones (the features are frozen): "Copy and move to the other side need the second side" at `"Copy to other side" and "Move to other side" are disabled in the file menu` (needs the file menu, **M9**: define `... are disabled/enabled in the file menu`, then the scenario's F-key bar steps run too) and "New tabs open in the current folder and view" at `fileEm is showing "a" in the "Tiles" view` (needs view modes, **M11**: also define `the new tab shows ... in the ... view`; until then tabs only carry the view id string). The stubs are `needs_milestone(...)` in `steps/ui_tabs_steps.cpp`; replace them when those milestones land.
+- **Status**: done, gate 8. All 17 @M8 scenarios are defined; 15 pass, 2 end *skipped* on steps that belong to later milestones (the features are frozen): "Copy and move to the other side need the second side" at `"Copy to other side" and "Move to other side" are disabled in the file menu` (done in M9: `... are disabled/enabled in the file menu` are real steps, the scenario passes) and "New tabs open in the current folder and view" at `fileEm is showing "a" in the "Tiles" view` (needs view modes, **M11**: also define `the new tab shows ... in the ... view`; until then tabs only carry the view id string). The stubs are `needs_milestone(...)` in `steps/ui_tabs_steps.cpp`; replace them when those milestones land.
 
 ### M9 — Context menus
 
@@ -406,6 +406,31 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   tabs and bookmarks; tree delete; context-target outline while a tree menu is open.
 - **Watch out**: shortcuts (Quick access, bookmarks, drives) never offer cut, rename, delete or
   duplicate. Names in menus are shown literally (no `&` mnemonics: escape `&` as `&&`).
+- **Status**: done, gate 9. All 13 @M9 scenarios pass. `ui/menu_model` (toolkit-free: `file_menu`,
+  `background_menu`, `tree_menu`, `sort_items`, items with ids, hints, check state; unit-tested in
+  `tests/unit/ui_menus_test.cpp`), `ui/context_menu` (renders items into a `QMenu`, `find_action`),
+  `MainWindow::file_menu_items` / `tree_menu_items` / `build_file_menu` / `build_tree_menu` (the id -> command
+  mapping in `run_file_command` / `run_tree_command`). Menus are built per request: `FileTable` and `FolderTree`
+  hold a provider the `ExplorerSide` fills from the window, and call it at every opening. Decisions and
+  deviations:
+  - **Scenario fix (spec/features/ui/context_menus.feature, "File and folder menus")**: the line for the
+    selected folder expected "Paste into folder" with an empty clipboard. Java's `fileMenuItems` leaves Paste out
+    while `!FileClipboard.hasFiles()` and the traced test (`fileAndFolderMenusOfferTheUsualActions`) checks only
+    "Open in new tab" and "Add to bookmarks", so the scenario was wrong about Java. "Paste into folder" was
+    removed from that line (nothing else edited; `check_coverage.py` OK); the C++ file menu behaves like Java (Paste
+    only with files on the clipboard; the empty-space and tree menus keep a disabled item, as in Java).
+  - "Search in folder" and "Eject" are in the menus but disabled until M13 / M14 (the model's
+    `Environment::search` / `eject` switch them on). The View submenu has only Details until M11.
+  - The window now owns a `Bookmarks` (add/remove from the menus, Ctrl+D, rename relocates it); the trees' Bookmarks
+    section, its menu items in the tree and the Manage window are M14 (the model already has the bookmark menu).
+  - Rename moves the tabs of *both* sides (Java did too; the M7 port only moved the active tab) and the bookmarks.
+  - Tree commands act on the tree's own side, same as Java (a press in a side makes it active, and the command
+    sets it again): don't "fix" parity either way.
+  - Compress / Extract select their result through `run_operation(..., finished)`.
+  - Test driver: the default fake Trash has none, so the menu steps install a `TestTrash` (the Java machine has one).
+  - `fileem --snapshot` also writes `<out>-menu-light.png` / `-dark.png` (the file menu of the first row).
+  - The grid's menus (`"b.txt" is selected and the menu offers "Open"`) are an M11 step (stub).
+  - Open: the tree has no Menu-key handling (Java neither).
 
 ### M10 — Drag & drop and the selection box
 
@@ -496,6 +521,16 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
 ---
 
 ### Lessons
+
+- **M9 (menus)**: a menu is a provider called at every opening, never a `QMenu` filled once; a lambda that runs a menu
+  command copies what it needs (paths, the single-folder flag) when the menu is built and holds the tab in a
+  `QPointer`, since the selection can change before the user picks. `QTest::mousePress` on a widget sends no
+  context-menu event: the driver sends the `QContextMenuEvent` itself, like for the tree. `QTableView`'s own press
+  handler changes the selection on a right click, so the table handles the right button itself (`right_press`). The
+  scenarios' temp folder holds the HOME folder (`<tmp>/home`) too: unit tests that click rows must look rows up by
+  path, not by index. The menu scenarios assume a system with a Trash (the steps install a `TestTrash`). A scenario
+  that is wrong about the Java app is fixed (step 2 of "How to work a milestone"), never matched by making the C++
+  app diverge from Java: `context_menus.feature` expected "Paste into folder" with an empty clipboard, which Java hides.
 
 - M0: `CMAKE_CURRENT_LIST_DIR` inside a CMake function is the caller's folder; capture it at file scope. The runner counts each Examples row as a scenario (454 runs for 376 definitions).
 - M1: Qt sets the user's locale, so `std::stod`/`printf` read "0.25" as 0 under a comma-decimal

@@ -4,6 +4,7 @@
 #include <QHeaderView>
 #include <QItemSelection>
 #include <QKeyEvent>
+#include <QContextMenuEvent>
 #include <QMouseEvent>
 #include <algorithm>
 #include <unordered_set>
@@ -342,6 +343,11 @@ void FileTable::type_character(const QString& typed) {
 void FileTable::keyPressEvent(QKeyEvent* event) {
     const QString typed = event->text();
     const auto mods = event->modifiers();
+    if (event->key() == Qt::Key_Menu || (event->key() == Qt::Key_F10 && (mods & Qt::ShiftModifier))) {
+        open_context_menu(std::nullopt);  // at the focused row
+        event->accept();
+        return;
+    }
     if (!typed.isEmpty() && typed.at(0).isPrint() &&
         !(mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
         type_character(typed);
@@ -376,11 +382,62 @@ void FileTable::keyPressEvent(QKeyEvent* event) {
 }
 
 void FileTable::mousePressEvent(QMouseEvent* event) {
+    if (event->button() == Qt::RightButton) {
+        right_press(event->position().toPoint());
+        event->accept();
+        return;
+    }
     QTableView::mousePressEvent(event);
     if (!(event->modifiers() & Qt::ShiftModifier)) {
         const QModelIndex i = indexAt(event->position().toPoint());
         anchor_ = i.isValid() ? model_.index(i.row(), 0) : QModelIndex();
     }
+}
+
+void FileTable::right_press(const QPoint& pos) {
+    setFocus(Qt::MouseFocusReason);
+    type_ahead_.reset();
+    const QModelIndex i = indexAt(pos);
+    if (!i.isValid()) {
+        selectionModel()->clearSelection();  // the menu of the empty space is the folder's
+        return;
+    }
+    if (!selectionModel()->isRowSelected(i.row(), QModelIndex())) {
+        select_only(i.row());
+    }
+}
+
+QPoint FileTable::focused_row_point() const {
+    const int row = focused_row();
+    if (row < 0) {
+        return QPoint(20, 10);
+    }
+    const QRect r = visualRect(model_.index(row, 0));
+    return QPoint(std::min(viewport()->width() - 1, r.left() + 24), r.center().y());
+}
+
+void FileTable::open_context_menu(std::optional<QPoint> pos) {
+    if (!menu_provider_) {
+        return;
+    }
+    if (context_menu_ != nullptr) {
+        context_menu_->close();
+    }
+    QMenu* menu = menu_provider_();  // built now, filled before it is shown
+    if (menu == nullptr) {
+        return;
+    }
+    context_menu_ = menu;
+    menu->popup(viewport()->mapToGlobal(pos ? *pos : focused_row_point()));
+}
+
+void FileTable::contextMenuEvent(QContextMenuEvent* event) {
+    if (event->reason() == QContextMenuEvent::Keyboard) {
+        open_context_menu(std::nullopt);
+    } else {
+        open_context_menu(viewport()->mapFromGlobal(event->globalPos()));
+    }
+    event->accept();
 }
 
 }  // namespace fileem::ui

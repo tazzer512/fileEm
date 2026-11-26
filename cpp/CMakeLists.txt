@@ -17,7 +17,7 @@ include(cmake/FindFileemQt.cmake)
 
 option(FILEEM_FUZZ "Build the libFuzzer targets (clang; see the linux-fuzz preset)" OFF)
 option(FILEEM_BUILD_TESTS "Build the unit tests and the BDD runner" ON)
-set(FILEEM_BDD_MILESTONE 8 CACHE STRING
+set(FILEEM_BDD_MILESTONE 9 CACHE STRING
     "Scenarios whose highest @M tag is <= this run in the blocking 'bdd' test; the rest in 'bdd-pending'")
 
 # Git-independent repository root (the spec/ folder, pom.xml and Cargo.toml live there).

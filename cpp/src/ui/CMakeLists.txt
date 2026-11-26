@@ -4,12 +4,14 @@ add_library(fileem_ui STATIC
     operation_ui.cpp
     progress_window.cpp
     properties_window.cpp
+    context_menu.cpp
     explorer_side.cpp
     file_list_model.cpp
     file_tab.cpp
     file_table.cpp
     folder_tree.cpp
     main_window.cpp
+    menu_model.cpp
     qt_dispatcher.cpp
     snapshot.cpp
     termination.cpp

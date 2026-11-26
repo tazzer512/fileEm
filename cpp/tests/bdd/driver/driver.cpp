@@ -22,6 +22,7 @@
 #include "ops/trash.h"
 #include "platform/shell.h"
 #include "ui/file_tab.h"
+#include "ui/file_table.h"
 #include "ui/folder_tree.h"
 #include "ui/main_window.h"
 #include "ui/qt_text.h"
@@ -419,6 +420,48 @@ void Driver::right_click_in_tree(TreeNode* node) {
     QCoreApplication::sendEvent(t.viewport(), &ev);
     QTest::mouseRelease(t.viewport(), Qt::RightButton, Qt::NoModifier, pos);
     QCoreApplication::processEvents();
+}
+
+// ---- context menus ----
+
+QPoint Driver::row_point(const std::string& name) {
+    FileTable& t = table();
+    for (int r = 0; r < t.list_model().rowCount(); ++r) {
+        if (t.list_model().entry(r).name() == name) {
+            t.scrollTo(t.list_model().index(r, 0));
+            const QRect rect = t.visualRect(t.list_model().index(r, 0));
+            return QPoint(rect.left() + 40, rect.center().y());
+        }
+    }
+    throw std::runtime_error("\"" + name + "\" is not in the list");
+}
+
+namespace {
+void right_click_at(FileTable& t, const QPoint& pos) {
+    QTest::mousePress(t.viewport(), Qt::RightButton, Qt::NoModifier, pos);
+    QContextMenuEvent ev(QContextMenuEvent::Mouse, pos, t.viewport()->mapToGlobal(pos));
+    QCoreApplication::sendEvent(t.viewport(), &ev);
+    QTest::mouseRelease(t.viewport(), Qt::RightButton, Qt::NoModifier, pos);
+    QCoreApplication::processEvents();
+}
+}  // namespace
+
+void Driver::right_click_row(const std::string& name) {
+    right_click_at(table(), row_point(name));
+}
+
+void Driver::right_click_empty() {
+    FileTable& t = table();
+    right_click_at(t, QPoint(t.viewport()->width() / 2, t.viewport()->height() - 3));
+}
+
+QMenu* Driver::open_menu() {
+    for (QMenu* m : {table().context_menu(), tree().context_menu()}) {
+        if (m != nullptr && m->isVisible()) {
+            return m;
+        }
+    }
+    return nullptr;
 }
 
 // ---- the list ----

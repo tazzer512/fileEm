@@ -3,10 +3,10 @@ Feature: Skip stubs hide nothing in later milestones
   belongs to a later milestone skips a scenario of an earlier one, and stays undefined (pending) in
   a scenario of that milestone or later.
 
-  @M8
-  Scenario: A stub for M9 in an M8 scenario is skipped
-    Given "Copy to other side" and "Move to other side" are disabled in the file menu
+  @M10
+  Scenario: A stub for M11 in an M10 scenario is skipped
+    Given fileEm is showing "a" in the "Tiles" view
 
-  @M9
-  Scenario: A stub for M9 in an M9 scenario stays pending
-    Given "Copy to other side" and "Move to other side" are disabled in the file menu
+  @M11
+  Scenario: A stub for M11 in an M11 scenario stays pending
+    Given fileEm is showing "a" in the "Tiles" view

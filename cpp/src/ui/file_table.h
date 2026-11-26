@@ -8,6 +8,7 @@
 #include <QTableView>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -62,6 +63,21 @@ public:
     bool typing_ahead() const;
     void stop_typing() { type_ahead_.reset(); }
 
+    // ---- the context menu ----
+    /// Builds the menu for a request (the window knows the commands); called for every opening, so its
+    /// items always match the selection. Returns null for no menu.
+    using MenuProvider = std::function<QMenu*()>;
+    void set_menu_provider(MenuProvider provider) { menu_provider_ = std::move(provider); }
+    /// The context menu that is open, if any.
+    QMenu* context_menu() const { return context_menu_; }
+    /// Opens the menu at a point of the viewport, or at the focused row when `pos` is null (the Menu key).
+    void open_context_menu(std::optional<QPoint> pos);
+    /// What a right click does with the selection: on a selected row nothing, on another row that row
+    /// alone, on empty space nothing selected.
+    void right_press(const QPoint& viewport_pos);
+    /// The point of the focused row's name (viewport coordinates), for the menu key.
+    QPoint focused_row_point() const;
+
 signals:
     void open_requested();
     void layout_changed();
@@ -70,6 +86,7 @@ signals:
 protected:
     void keyPressEvent(QKeyEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
+    void contextMenuEvent(QContextMenuEvent* event) override;
 
 private:
     void apply_layout();
@@ -85,6 +102,8 @@ private:
     bool applying_ = false;
     TypeAhead type_ahead_;
     QPointer<QMenu> menu_;
+    QPointer<QMenu> context_menu_;
+    MenuProvider menu_provider_;
     /// Where a Shift range starts (Qt's own anchor can't reach rows outside the view).
     QPersistentModelIndex anchor_;
 };

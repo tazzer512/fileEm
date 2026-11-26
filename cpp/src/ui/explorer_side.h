@@ -59,6 +59,12 @@ public:
     QString tab_title(int index) const;
     std::unique_ptr<QMenu> tab_menu(FileTab* tab);
 
+    /// The context menus: built per request by the window (it knows the commands). The file menu gets the
+    /// tab the click was in, the tree's gets the item.
+    using FileMenu = std::function<QMenu*(FileTab*)>;
+    using TreeMenu = std::function<QMenu*(TreeNode*)>;
+    void set_menus(FileMenu file, TreeMenu tree);
+
     // ---- state ----
     void set_active(bool active);
     bool is_active() const { return active_; }
@@ -104,6 +110,7 @@ private:
     AccentBar* accent_ = nullptr;
     int wanted_tree_width_ = kDefaultTreeWidth;
     bool tree_width_applied_ = false;
+    FileMenu file_menu_;
 };
 
 }  // namespace fileem::ui

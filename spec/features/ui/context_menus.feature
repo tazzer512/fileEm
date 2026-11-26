@@ -23,7 +23,7 @@ Feature: Right-click menus
     When I select "z.zip"
     Then the file menu offers "Extract here" and "Extract to folder"
     When I select "sub"
-    Then the file menu offers "Open in new tab", "Open in other side", "Paste into folder" and "Add to bookmarks"
+    Then the file menu offers "Open in new tab", "Open in other side" and "Add to bookmarks"
     When I select "a.txt, sub"
     Then "Rename" is disabled
 

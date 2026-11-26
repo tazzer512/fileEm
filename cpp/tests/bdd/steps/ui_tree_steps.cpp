@@ -303,17 +303,6 @@ const fileem::bdd::Step right_click("I right-click {string} in the tree", [](Wor
     d.right_click_in_tree(n);
 });
 
-const fileem::bdd::Step menu_offers("the menu offers {string}", [](World& w, const StepArgs& a) {
-    Driver& d = w.app();
-    expect(d.wait_until([&] { return d.tree().context_menu() != nullptr && d.tree().context_menu()->isVisible(); }),
-           "no menu is open");
-    bool found = false;
-    for (const QAction* act : d.tree().context_menu()->actions()) {
-        found = found || act->text() == QString::fromStdString(a.str(0));
-    }
-    expect(found, "the menu doesn't offer \"" + a.str(0) + "\"");
-});
-
 const fileem::bdd::Step outlined("{string} is outlined while the menu is open", [](World& w, const StepArgs& a) {
     Driver& d = w.app();
     TreeNode* n = node_of(w, w.path(a.str(0)));

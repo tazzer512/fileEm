@@ -4,11 +4,13 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QFileInfo>
+#include <QMenu>
 #include <QPalette>
 #include <QPixmap>
 #include <QStyleFactory>
 #include <cstdio>
 
+#include "ui/file_table.h"
 #include "ui/main_window.h"
 
 namespace fileem::ui {
@@ -58,6 +60,20 @@ bool save(MainWindow& w, const QString& path) {
     return shot.save(path, "PNG");
 }
 
+/// The file menu of the first row (or the empty-space menu when the folder is empty), grabbed as a picture.
+bool save_menu(MainWindow& w, const QString& path) {
+    FileTab* tab = w.tab();
+    if (tab->list_model().rowCount() > 0) {
+        tab->table()->select_only(0);
+    }
+    QMenu* menu = w.build_file_menu(tab);
+    menu->ensurePolished();
+    menu->adjustSize();
+    const bool ok = menu->grab().save(path, "PNG");
+    delete menu;
+    return ok;
+}
+
 }  // namespace
 
 int render_snapshots(MainWindow& window, const QString& out_png) {
@@ -71,7 +87,9 @@ int render_snapshots(MainWindow& window, const QString& out_png) {
     QApplication::setPalette(dark_palette());
     settle(window);
     ok = save(window, stem + QStringLiteral("-dark.png")) && ok;
+    ok = save_menu(window, stem + QStringLiteral("-menu-dark.png")) && ok;
     QApplication::setPalette(light);
+    ok = save_menu(window, stem + QStringLiteral("-menu-light.png")) && ok;
     if (!ok) {
         std::fputs("fileem: could not write the snapshots\n", stderr);
     }

@@ -7,6 +7,7 @@
 
 #include <QDialog>
 #include <QPoint>
+#include <QMenu>
 #include <QWidget>
 #include <chrono>
 #include <condition_variable>
@@ -105,6 +106,16 @@ public:
     std::vector<std::string> selected_names();
     /// Selects exactly these names (like clicking them).
     void select_names(const std::vector<std::string>& names);
+
+    // ---- context menus ----
+    /// A right click on the row of `name` (its name cell), the way a user gives it; the menu opens.
+    void right_click_row(const std::string& name);
+    /// A right click below the last row.
+    void right_click_empty();
+    /// The menu that is open (the list's or the tree's), or null.
+    QMenu* open_menu();
+    /// The row's point in the viewport (the name cell).
+    QPoint row_point(const std::string& name);
 
     // ---- dialogs (they open window-modal and never block: see ui/dialogs.h) ----
     /// The open dialog, or null.

@@ -219,21 +219,18 @@ void FolderTree::showEvent(QShowEvent* event) {
 
 void FolderTree::open_context_menu(const QPoint& pos) {
     TreeNode* n = node_at(pos);
-    if (n == nullptr || n->path.empty()) {
+    if (n == nullptr || n->path.empty() || !menu_provider_) {
         return;
     }
     if (context_menu_ != nullptr) {
         context_menu_->close();
     }
-    model_->set_context_target(n);
-    auto* menu = new QMenu(this);
-    menu->setAttribute(Qt::WA_DeleteOnClose);
-    const fs::path path = n->path;
-    menu->addAction(QStringLiteral("Open"), this, [this, path] { emit navigate_requested(path); });
-    // M8 brings tabs, M9 the real menus: for now the item is only offered
-    QAction* tab = menu->addAction(QStringLiteral("Open in new tab"), this,
-                                   [this, path] { emit open_in_new_tab_requested(path); });
-    tab->setEnabled(false);
+    // built now, for this item, and filled before it is shown (a menu that is still empty never opens)
+    QMenu* menu = menu_provider_(n);
+    if (menu == nullptr) {
+        return;
+    }
+    model_->set_context_target(n);  // outlined while the menu is open; a right click doesn't select
     connect(menu, &QMenu::aboutToHide, this, [this] { model_->set_context_target(nullptr); });
     context_menu_ = menu;
     menu->popup(viewport()->mapToGlobal(pos));
