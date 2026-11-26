@@ -65,7 +65,8 @@ Every milestone is sized for one focused session (M3 and M6 may take two). Work 
    - tests: `rtk ctest --preset <p>` (pass/fail summary plus each failure's output; exit code
      kept). Rerun a failing test plainly (`ctest --preset <p> -R <name> --output-on-failure`)
      to read it in full, or `rtk recall <id>` from the footer;
-   - `rtk git status|diff|log`, `rtk grep` / `rtk find` for searches with many hits;
+   - `rtk git status|diff|log`, `rtk gh run|pr ...` (CI), `rtk grep` / `rtk find` for searches
+     with many hits; `rtk bypass <cmd>` when a filter hides something you need;
    - `mvn test` is not run through rtk: `mvn test 2>&1 | grep -E "Tests run:|FAIL|ERROR\]|BUILD" | tail -15`.
 5. **Visual check** for UI milestones: `fileem --snapshot <out.png>` renders the main window
    offscreen (light and dark) — look at it.

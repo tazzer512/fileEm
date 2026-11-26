@@ -39,6 +39,15 @@ missing; `SLINT_BACKEND=winit-software` picks it to save memory.
   FOLDER` renders the window after the folder loaded, writes it as PPM and quits. Don't type while
   it runs: the window takes keyboard focus as it opens and your keys reach it.
 
+## rtk
+
+Where [rtk](https://github.com/rtk-ai/rtk) is installed (`command -v rtk`), agents run cargo
+through it: `rtk cargo build|test|clippy ...` keeps failures, warnings and the summary and drops
+the compile noise (the exit code is kept). Read what a filter left out with `rtk recall <id>` (the
+id is in the footer) or rerun with `rtk bypass <cmd>`. Where rtk is missing, run the plain commands
+above. Never make the build, packaging scripts or CI depend on rtk. All rtk rules:
+`AGENTS.md` → "Shell commands: use rtk wherever possible".
+
 ## Packages
 
 All from the release build (`cargo build --release -p fileem`), written to `target/dist/`;

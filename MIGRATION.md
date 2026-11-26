@@ -26,7 +26,10 @@ deb, Windows exe, macOS bundle, CI) done; open: the cutover, after daily use.
 4. Check visually with `FILEEM_SNAPSHOT` (light and dark), measure memory if the stage could
    change it.
 5. `cargo test --workspace`, `cargo clippy --workspace --all-targets` (warning free) and
-   `mvn test` (Java stays green) before committing.
+   `mvn test` (Java stays green) before committing. Run them through rtk where it is installed
+   (`rtk cargo test --workspace`, `rtk cargo clippy --workspace --all-targets`; `mvn test` with
+   the grep filter from `AGENTS.md`), plus `rtk git` / `rtk grep` for the rest; plain commands
+   where rtk is missing. Read a hidden failure with `rtk recall <id>` or `rtk bypass <cmd>`.
 6. Update this file: tick the stage, add decisions and lessons learned; update `RUST.md` if the
    layout or commands changed, and `README.md` once the Rust app is the shipped one.
 

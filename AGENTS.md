@@ -4,6 +4,38 @@ Guidance for coding agents working on fileEm, a cross-platform (Linux, macOS, Wi
 explorer with an Explorer-style tree + detail list and an optional Commander-style second side.
 User-facing features and shortcuts are in `README.md`.
 
+## Shell commands: use rtk wherever possible
+
+[rtk](https://github.com/rtk-ai/rtk) is a CLI proxy that trims command output before it reaches the
+agent's context (fewer tokens, same information). **Use it for every command it has a filter for**,
+in all three apps (Java, Rust, C++) and for git, GitHub and searches; fall back to the plain command
+only where rtk isn't installed or a rule below says so:
+
+- Check once per session: `command -v rtk`. If it's missing, run every command below without the
+  `rtk` prefix. Never install it or change hooks yourself; never make the build, CMake presets,
+  CI or scripts depend on it (documented commands in `CPP.md`, `RUST.md` and CI stay plain).
+- A Claude Code `PreToolUse` hook (`rtk hook claude`) may already rewrite Bash commands to rtk; then
+  plain commands are filtered automatically. Writing the `rtk` prefix yourself is still right (it
+  works without the hook and in other agents). `rtk gain` shows what it saved.
+- What to run through rtk:
+  - **git / GitHub**: `rtk git status|diff|log|show`, `rtk gh pr|run|issue ...`.
+  - **Searching and reading**: `rtk grep` / `rtk rg` / `rtk find` for searches with many hits,
+    `rtk ls` / `rtk tree`, `rtk log <file>` (deduplicated logs), `rtk wc`, `rtk diff a b`.
+  - **Java**: `rtk err mvn -q compile` (only errors and warnings; a clean compile prints nothing).
+  - **Rust**: `rtk cargo build|test|clippy ...` (compact output, failures and warnings kept).
+  - **C++**: `rtk err cmake --build --preset <p>` and `rtk ctest --preset <p>` (summary plus each
+    failure's output); details in `CPP.md` → "rtk".
+  - Short, quiet commands (`mkdir`, `mv`, `command -v`) gain nothing; plain is fine.
+- Exception, Maven tests: **don't** use `rtk test mvn test` (it keeps only the last lines, which
+  are test log noise, and drops the summary) or `rtk err` (a green run prints nothing). Filter
+  instead; this works with or without rtk:
+  `mvn test 2>&1 | grep -E "Tests run:|FAIL|ERROR\]|BUILD" | tail -15`
+  and rerun the failing class plainly (`mvn test -Dtest=Name`) to read a failure in full.
+- If filtered output hides something you need (a full stack trace, a complete diff before
+  committing, a failing test's full log), read it with `rtk recall <id>` (the id is in the
+  output's footer) or rerun it unfiltered with `rtk bypass <cmd>`.
+- Test results are still reported faithfully: the rules under "Tests are mandatory" apply unchanged.
+
 ## Rust port (branch `rust`)
 
 A Rust + Slint port is in progress next to the Java app (`crates/`, Cargo workspace at the
@@ -17,7 +49,9 @@ remove or break it.
 - The test rules below apply to the Rust code too: `cargo test --workspace` and
   `cargo clippy --workspace --all-targets` (warning free) next to `mvn test`, Java tests ported
   as Rust tests, UI behavior covered in `crates/fileem/tests/ui.rs`.
-- Cargo isn't on the default PATH here: `export PATH=$HOME/.cargo/bin:$PATH`.
+- Cargo isn't on the default PATH here: `export PATH=$HOME/.cargo/bin:$PATH`. Run cargo through
+  rtk (`rtk cargo test --workspace`, `rtk cargo clippy --workspace --all-targets`); see
+  "Shell commands: use rtk wherever possible".
 - Slint repeaters: repeat over models from Rust that keep their identity; an int count or a
   `cond ? model : []` expression rebuilds every instance on each update and loses presses in
   progress (see MIGRATION.md's lessons). So does `VecModel::set_vec`: fill row models with
@@ -88,7 +122,7 @@ acceptance tests are the Gherkin features in `spec/features` (see `spec/README.m
 the Java app before any C++ code. When a Java test is added or renamed, trace it in a scenario
 (`@java:<Class>.<method>`) and run `python3 spec/check_coverage.py`.
 Never edit `spec/features` to make the C++ port pass. C++ builds and tests go through rtk where
-it is installed (`rtk err cmake --build …`, `rtk ctest …`), plain commands otherwise; see
+it is installed (`rtk err cmake --build …`, `rtk ctest …`, `rtk git …`), plain commands otherwise; see
 `CPP_MIGRATION.md` → "How to work a milestone". Build, run and test reference: `CPP.md`
 (presets under `cpp/`, local Qt 6.8 in `~/Qt`; BDD runner and milestone gate
 `FILEEM_BDD_MILESTONE`, raised when a milestone lands).
@@ -116,29 +150,6 @@ Treat it as part of every change, not an afterthought:
   (open, terminal, reveal) only record requests in `Shell.launched()`; assert on that. Watch for
   accidental double-clicks: a robot click right before a drag's press on the same item opens it
   (this once opened `drag.txt` in the user's editor on every test run).
-
-## Shell commands: use rtk when available
-
-[rtk](https://github.com/rtk-ai/rtk) is a CLI proxy that trims command output before it reaches the
-agent's context (fewer tokens, same information). Use it where it helps, and fall back to the plain
-command when it isn't installed:
-
-- Check once per session: `command -v rtk`. If it's missing, run every command below without the
-  `rtk` prefix. Never install it or change hooks yourself; never make the build or scripts depend on it.
-- Where it pays off (noisy output): `rtk err mvn -q compile` (only errors/warnings),
-  `rtk git status|diff|log`, `rtk grep`/`rtk find` for searches with many hits, `rtk ls`/`rtk tree`,
-  `rtk log <file>`. Short, quiet commands gain nothing; plain is fine.
-- Maven tests: **don't** use `rtk test mvn test` (it keeps only the last lines, which are test log
-  noise, and drops the summary) or `rtk err` (a green run prints nothing). Filter instead; this
-  works with or without rtk:
-  `mvn test 2>&1 | grep -E "Tests run:|FAIL|ERROR\]|BUILD" | tail -15`
-  and rerun the failing class plainly (`mvn test -Dtest=Name`) to read a failure in full.
-- If filtered output hides something you need (a full stack trace, a complete diff before
-  committing), rerun the plain command, or `rtk proxy <cmd>` for unfiltered output. `rtk recall` can
-  show what a filter left out.
-- A Claude Code `PreToolUse` hook (`rtk hook claude`) may already rewrite Bash commands to rtk; then
-  plain commands are filtered automatically. `rtk gain` shows what it did.
-- Test results are still reported faithfully: the rules under "Tests are mandatory" apply unchanged.
 
 ## Build, run, test
 

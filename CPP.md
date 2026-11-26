@@ -345,5 +345,6 @@ Where [rtk](https://github.com/rtk-ai/rtk) is installed (`command -v rtk`) it tr
 output: `rtk err cmake --build --preset <p>` (only warnings and errors; the exit code is kept) and
 `rtk ctest --preset <p>` (summary plus the output of each failure). Rerun a failing test plainly
 (`ctest --preset <p> -R <name> --output-on-failure`) or read it with `rtk recall <id>` (the id is in
-the footer). Where rtk is missing, run the plain commands. Never make the build, the presets, CI or
-scripts depend on rtk.
+the footer). Use rtk for git, gh and searches too. Where rtk is missing, run the plain commands. Never make the
+build, the presets, CI or scripts depend on rtk. All rtk rules: `AGENTS.md` → "Shell commands: use
+rtk wherever possible".
