@@ -9,7 +9,7 @@ What exists: milestones M0 (build, test and CI scaffolding), M1 (core utilities 
 M2 (background jobs, session file, bookmarks, search history; no UI), M3 (the file operation engine:
 copy, move, delete, Trash, ZIP; no UI) and M4 (platform services: shell, drives and eject, folder
 watcher, file clipboard; no UI), M5 (image readers, preview text, file search; no UI) and M6 (the main window:
-folder tree, Details list, navigation; the first milestone with a usable window), M7 (file commands, dialogs, clipboard, progress window, Properties) and M8 (tabs, the second side, F-key bar, the whole session, SIGTERM). M9 (context menus), M10 (drag & drop, selection box) and M11 (the eight view modes, item sizes, thumbnails). `fileem` starts and browses folders; everything else (M12 to M16) is still to do: preview, search window, bookmarks UI, themes and icons yet (see "Main window (M6)" below).
+folder tree, Details list, navigation; the first milestone with a usable window), M7 (file commands, dialogs, clipboard, progress window, Properties) and M8 (tabs, the second side, F-key bar, the whole session, SIGTERM). M9 (context menus), M10 (drag & drop, selection box) and M11 (the eight view modes, item sizes, thumbnails) and M12 (the preview, floating or docked). `fileem` starts and browses folders; everything else (M13 to M16) is still to do: search window, bookmarks UI, themes and icons yet (see "Main window (M6)" below).
 
 ## Prerequisites
 
@@ -104,7 +104,7 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
 - **Skips**: `@manual` always; `@linux` on Windows; `@windows` on Linux. A step can skip its
   scenario (`throw SkipScenario{"reason"}`), e.g. when the OS refuses symlinks.
 - **Milestone gating**: a scenario's milestone is its highest `@M<n>` tag. The CMake cache
-  variable `FILEEM_BDD_MILESTONE` (default 11 since M11; set it to the last finished milestone, e.g.
+  variable `FILEEM_BDD_MILESTONE` (default 12 since M12; set it to the last finished milestone, e.g.
   `cmake --preset linux-gcc-debug -DFILEEM_BDD_MILESTONE=1`) splits the scenarios in two ctest tests:
   - `bdd`: scenarios with milestone <= `FILEEM_BDD_MILESTONE`. **Blocking**: an undefined step
     fails the scenario, like a failing step.
@@ -224,8 +224,8 @@ move every executable of the project). `fileem_img_qt` is the Qt adapter.
   `bad_alloc`) is `nullopt` and costs one picture. `decode(Source&, extension, ...)` does the same over bytes. Formats
   by extension (`format_of`); everything unknown goes to the common decoder by content.
 - `CommonDecoder` (injected with `set_common_decoder`; `img::install_qt_decoder()` from `fileem_img_qt`): PNG, JPEG,
-  GIF, BMP ... through `QImageReader` over a `QIODevice` reading a `Source`. The header size is checked against
-  `MAX_DECODE_BYTES` before `read()`, Qt's allocation limit is raised to the same value, and the adapter does not
+  GIF, BMP ... through `QImageReader` over a `QIODevice` reading a `Source`. The size to be decoded is checked against
+  `MAX_DECODE_BYTES` before `read()` (JPEG decodes reduced to `max_side` first, so its check is on the reduced size), Qt's allocation limit is raised to the same value, and the adapter does not
   apply the EXIF orientation: it reports it (`QImageReader::transformation()` mapped back to 1-8) and `img::oriented`
   turns the pixels (also used for raw previews, whose orientation comes from the container).
 - Readers: `psd` (composite rows sampled; JPEG thumbnail fallback; `Stats::psd_rows_decompressed` for the test that only
@@ -293,15 +293,15 @@ in view is not decoded (the running decode is stopped), a file that has no pictu
   `seen_ranges`, `marquee_active`, `drop_index`; `Thumbnails::set_decoder` swaps the decoder threads' decoder, `decodes()`
   lists what was decoded.
 - **Visual check**: `FILEEM_CONFIG_DIR` is a temp folder and `HOME` can point at a folder of sample files: `fileem --snapshot
-  <out>` writes `<out>-light.png`, `-dark.png`, the menus and `<out>-view-<id>-light|dark.png` for the eight views.
+  <out>` writes `<out>-light.png`, `-dark.png`, the menus and `<out>-view-<id>-light|dark.png` for the eight views and `<out>-preview-floating|floating-text|docked-light|dark.png` for the preview.
 - Not compiled on Windows yet (CI). The file type icons are still the Qt style's stock ones (M15).
 
 ## Main window (M6)
 
 `fileem` shows one side: the folder tree, and next to it the tab (address bar, filter box, the Details list, status
-line); the toolbar has Back, Forward, Up, Refresh and the hidden-files toggle. Two sides, preview, theme and About are
-disabled placeholders in the toolbar (M8 added tabs, the second side and the F-key bar, see below).
-**What the C++ app still lacks** (open milestones): the preview (M12),
+line); the toolbar has Back, Forward, Up, Refresh and the hidden-files toggle. Theme and About are
+disabled placeholders in the toolbar (M8 added tabs, the second side and the F-key bar, M12 the preview, see below).
+**What the C++ app still lacks** (open milestones): the
 search window (M13), bookmarks and the eject flow (M14), themes, icons (the Qt style's stock icons stand in) and About
 (M15), packaging (M16).
 
@@ -396,11 +396,10 @@ the second hidden until F9 (`set_dual`; hiding it while active hands the focus t
 Tab switches (`switch_side`, only from the list or tree), F5/F6 (`transfer_to_other`) ask `dialogs::ask_target`
 (prefilled with the other side's folder, all selected) and check the folder in a `Jobs` job before running the
 operation. The F-key bar (`build_function_bar`, buttons named `fkey-F2` ... `fkey-Tab`, text "F2 Rename") sends the
-command and puts the focus in the list first; F5/F6 are disabled without the second side; F3 (preview) is disabled
-until M12. `refresh_dirs` and `show_created` refresh every tab and tree on both sides. The window title is
+command and puts the focus in the list first; F5/F6 are disabled without the second side; F3 toggles the preview (M12). `refresh_dirs` and `show_created` refresh every tab and tree on both sides. The window title is
 "<folder> — fileEm" (Java's tabChanged). Session: both sides save `<id>.tabs`, `.selected`, `.tab.<i>` (+ `.view`,
 `.size`, parsed since M11), `.treeWidth`; `dual`, `split.sides`;
-tab entries of other keys (theme, preview, ...) are untouched, `remove_prefix("<id>.tab.")` drops the tabs that are
+tab entries of other keys (theme, ...) are untouched, the preview's keys are written since M12, `remove_prefix("<id>.tab.")` drops the tabs that are
 gone. A tab that is still being opened saves the folder it was asked to open (`FileTab::saved_dir`), never the home
 folder. Window geometry reads the doubles Java writes (`window.w` is "1100.0": `get_int` returned the default, so the
 size never came back before M8). The tree width and the sides' split are pixels only once laid out: they are kept
@@ -411,8 +410,29 @@ asking. `commitDataRequest` (Windows logoff/shutdown query, and X11 XSMP when Qt
 (`end_session()`), since the end can still be vetoed; the operations are stopped on `QCoreApplication::aboutToQuit`
 (`cancel_all_and_wait`, 3 s). Both paths are unverified on Windows until CI. Tests: `ui_tabs_test` (34 cases),
 `steps/ui_tabs_steps.cpp` (tabs and dual-pane, the session scenarios, the Java-shared session), the SIGTERM and refresh
-steps at the end of `steps/ui_progress_steps.cpp`. Not done (later milestones): theme and preview keys in the session are only preserved, not written (M12/M15), Windows
+steps at the end of `steps/ui_progress_steps.cpp`. Not done (later milestones): the theme keys in the session are only preserved, not written (M15), Windows
 end-of-session and `ReadDirectoryChangesW` unverified until CI.
+
+## The preview (M12)
+
+F3, the toolbar's Preview button (checkable) or the F-key bar's F3 show the preview of the active tab's selection (the
+focused item when it is selected, else the first selected one): in a window of its own (first to the right of the main
+window; size and place in `preview.width/height/x/y`) or docked on the right of the sides (`preview.docked`, the
+divider as a fraction in `split.preview`; the docked pane is the fixed-width side of `MainWindow::outer_splitter()`).
+`preview.enabled` brings it back at the next start. F3 and Escape in its window, closing it, the docked pane's close
+button and F3 again switch it off. A selection change waits 120 ms (arrow keys through a folder load only the last
+item); a new load cancels the one before. Pictures come from `img::decode` at 4096 px (Photoshop, JPEG 2000 and Netpbm
+at 2048), never enlarged and fitted to the pane until the user zooms; Ctrl+wheel, the buttons (Zoom out/in, Fit, 100%,
+the four pan arrows) and a drag on the picture zoom and pan; text (UTF-8 then Latin-1, 256 KB, binary refused) zooms
+by font size. Folders, binary files and pictures a decoder cannot show give a message with the name, type and size.
+Showing the window hands the activation back to the main window and keys pressed in it go on to the file list.
+- **Layers**: toolkit-free `core/preview_zoom` (limits, steps, fit, pan, decode sides, messages) over `core/preview_text`;
+  Qt `ui/preview_pane` (the content: a message, a picture or text, and the buttons), `ui/preview_window` (the window,
+  settle timer, generation counter, load job and the docking callbacks), `MainWindow` (the splitter, the actions, the
+  session), `FileTab::preview_entry` and `ExplorerSide::tab_selection_changed`.
+- **Tests**: `preview_pane_test` (`[preview]`), the 14 scenarios of `ui/preview` (`steps/ui_preview_steps.cpp`).
+  `PreviewWindow::set_load_hook` stalls a load on its job thread (tests hold a decode there).
+- A JPEG over 512 MB of RGBA is decoded reduced (`max_side` reaches `QtDecoder`); a PNG or TIFF that needs more than that to decode in full (`MAX_DECODE_BYTES`) is refused ("Cannot show this image"). The preview, progress and Properties windows are parentless and raised by `ui/keep_above` when the main window is activated.
 
 ## Context menus (M9)
 

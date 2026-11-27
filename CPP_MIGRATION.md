@@ -12,8 +12,8 @@ for **Windows 11 (x64)** and **Linux (X11 and Wayland)**. macOS is not a target.
 see `spec/README.md`). It was written before any C++ code. A milestone is done when its
 scenarios pass on Linux and Windows in CI, plus its unit tests.
 
-**Status (2026-11-26)**: M0–M11 done (Linux GCC verified locally, Clang built locally; Windows/MSVC
-only through CI, not yet run). Next: M12 (the gate is 11). M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
+**Status (2026-11-27)**: M0–M12 done (Linux GCC verified locally, Clang built locally; Windows/MSVC
+only through CI, not yet run). Next: M13 (the gate is 12). M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
 `CPP.md`) is the last finished milestone: raise it when a milestone lands.
 
 | Milestone | Scope | Scenarios (highest `@M` tag) | Status |
@@ -30,7 +30,7 @@ only through CI, not yet run). Next: M12 (the gate is 11). M4's manual clipboard
 | M9 | Context menus and their commands | 13 | done |
 | M10 | Drag & drop, selection box | 11 | done (1 @manual scenario: drags with other programs) |
 | M11 | View modes, item sizes, thumbnails | 25 | done |
-| M12 | Preview pane | 14 | open |
+| M12 | Preview pane | 14 | done |
 | M13 | Search window | 8 | open |
 | M14 | Bookmarks UI, drives in the tree, eject flow | 14 | open |
 | M15 | Themes, icons, About | 14 | open |
@@ -114,7 +114,7 @@ cpp/
     core/       natural_order, formats, fs_util (unique names, validation, matcher, inside, hidden),
                 file_types, file_entry (+ lazy owner), listing, eta, jobs (thread-per-job + cancel),
                 session (.properties reader/writer, atomic + change-only + ordered background saves),
-                autosave, bookmarks, search_history, file_search, preview_text, app_info
+                autosave, bookmarks, search_history, file_search, preview_text, preview_zoom, app_info
     ops/        file_operation (copy, move, delete, trash, compress, extract; pause/cancel; conflicts),
                 names (rename, new folder/file), clipboard_model, durable (syncfs / FlushFileBuffers)
     img/        decode(path, max_side) facade, common (via an injected QImageReader adapter), psd,
@@ -152,7 +152,7 @@ implementation (the fakes live in `tests/` but are linked by the driver).
 | `fs.Trash` | `platform/trash` | Linux: `gio trash` batched per 100, freedesktop spec fallback (or `QFile::moveToTrash`); Windows: `IFileOperation` + `FOFX_RECYCLEONDELETE`. |
 | `fs.Shell` | `platform/shell` | Linux: `xdg-open`, terminal list, FileManager1 D-Bus (`QDBus`); Windows: `ShellExecuteW`, `wt.exe -d` (`;` escaped) else `cmd.exe`, `explorer.exe /select,`. `FILEEM_NO_LAUNCH=1` records instead. |
 | `fs.Volumes` | `platform/volumes` | Linux `/proc/self/mountinfo` + sysfs; Windows `GetLogicalDriveStringsW`, `GetDriveTypeW`, `GetDiskFreeSpaceExW`, `GetVolumeInformationW`. Eject: Linux udisksctl/gio/umount; Windows the Shell "Eject" verb via COM (`Shell.Application` Namespace 17) — not through PowerShell — then wait for the drive to go. |
-| `fs.Preview` | `core/preview_text` | |
+| `fs.Preview` | `core/preview_text`, `core/preview_zoom` | |
 | `fs.PsdReader`, `RawReader`, `NetpbmReader`, `ImageIoReader` | `img/psd`, `img/raw`, `img/netpbm`, `img/jpeg2000` | Port line by line with their tests; OpenJPEG `opj_set_decoded_resolution_factor` replaces `J2KImageReadParam.setResolution`. |
 | `fs.FileSearch`, `SearchHistory` | `core/file_search`, `core/search_history` | |
 | `ops.FileOperation` | `ops/file_operation` | The biggest port (1288 lines + 881 lines of tests). See M3. |
@@ -492,8 +492,7 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   item change.
 - **Status**: done, gate 11. All 25 @M11 scenarios pass (the 24 of `ui/view_modes_and_thumbnails` run as 31 with the
   size-button outline's examples, plus the Space-marking scenario of `ui/columns_and_keyboard`); the stubs of the
-  M8 and M9 scenarios are real steps and the `bdd-stubs` fixture now uses an M12 stub (`fileEm is showing <tmp> with
-  the preview on`, skipped in @M11, pending in @M12; its ctest runs at `--milestone 11`). Toolkit-free: `core/view_mode`
+  M8 and M9 scenarios are real steps and the `bdd-stubs` fixture used an M12 stub then (now an M13 one, see M12). Toolkit-free: `core/view_mode`
   (the eight modes in Explorer's order, icon sizes, steps x1.25 clamped 16-320, the slider mapping, `SizeSteps` with the
   Java session format `large-icons:2,tiles:-0.5`), `core/grid_layout` (the geometry of Java's `FileGrid`: slots, lanes,
   the scroll bar's room only when the items overflow, `index_at`, `box_hits`, `visible`, `offset_to_show`, key targets,
@@ -552,6 +551,65 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   `split.preview`; keys in the preview window still drive the list.
 - **Watch out**: decode at natural size or bounded (4096 px; Photoshop, JPEG 2000 and Netpbm
   2048 px); fit never enlarges.
+- **Status**: done, gate 12. All 14 @M12 scenarios of `ui/preview` pass; the `bdd-stubs` fixture now uses an M13 stub
+  (`fileEm is showing <tmp> with a search window open`, skipped in @M12, pending in @M13; its ctest runs at
+  `--milestone 12`). Toolkit-free: `core/preview_zoom` (limits 0.05-32, step 1.25, fit never above 1, the pan step = a
+  quarter of the viewport, the decode sides 4096 / 2048 for Photoshop, JPEG 2000 and Netpbm, the messages: file name, type,
+  size, reason; the truncation note); `core/preview_text` (kinds, text reading) was M5. Qt: `ui/preview_pane` (header with
+  title, dock and close buttons; a stack of message / picture in a `QScrollArea` / text in a read-only `QPlainTextEdit`;
+  zoom and pan buttons on two rows; the picture is an `ImageCanvas` that paints only the exposed part, shrinking through a
+  cached smooth copy; drag on the picture pans, Ctrl+wheel zooms; a resized pane refits while fitting), `ui/preview_window`
+  (the top-level window and the controller: the 120 ms settle timer, a `Generation` counter, one `JobHandle` cancelled by
+  the next load, the load job decoding with `img::decode` at the kind's side and reading text with `read_text`; docking
+  through `DockHost` callbacks into `MainWindow`), `MainWindow` (`outer_` splitter = sides + docked pane, `split.preview`
+  as a fraction, the toolbar's checkable Preview action, the F-key bar's F3, F3 in the key filter before the "typing"
+  test, `tab_selection_changed` forwarding the active tab's `FileTab::preview_entry()`), `FileTab` (`selection_changed`
+  now also fires on focus changes and on a new listing), `ExplorerSide::tab_selection_changed`. Unit tests:
+  `tests/unit/preview_pane_test.cpp` (the arithmetic; the settle; a late decode; switching off while loading; closing the
+  window with a load in flight (ASan); a header that lies; Latin-1, binary and unreadable text; refit on resize and zoom
+  limits; drag pans; the active window goes back to the main window; keys in the preview window; F3 from a text field;
+  following tabs and folders; docking keeps the one pane; `split.preview`; the session on closing; a docked restore).
+  `fileem --snapshot` also writes `<out>-preview-floating-<mode>.png`, `-floating-text-`, and `-docked-` for both palettes.
+  Decisions and deviations:
+  - **Java is the spec, nothing in the scenarios was changed.**
+  - The window is parentless with `WA_QuitOnClose` off (see the lessons), owned by `MainWindow` (a `unique_ptr`, reset in
+    its destructor before the services go). `hide_docked` only hides the pane; the window takes it back into its layout
+    with `addWidget`, which reparents it out of the splitter (Java used a placeholder node).
+  - **Above the owner without a transient parent** (review): Java's owned stage stays above the main window, but a native
+    transient parent (`setTransientParent`) makes a window-modal dialog on the main window block the window too (tested:
+    the click on the preview's dock button was ignored), and the progress and Properties windows must stay usable under
+    such dialogs (M7b). So the windows stay parentless and `ui/keep_above` (`KeepAbove`, a filter on the owner) raises
+    them without activating whenever the owner gets `WindowActivate` (the activation that buried them on Windows and
+    most X11 window managers). Preview, Properties and progress windows use it; test: the preview is raised on the
+    owner's activation, not while docked, and a click through the window system still reaches it under a modal dialog.
+  - **Window place** (review): `preview.x/y` are the frame position (`pos()`, the space `move()` uses), read while the
+    window shows and remembered when it hides or docks. A `QMoveEvent`'s position leaves the frame out and the window
+    crept down with every restart; the first placement happens while hidden, which no move event reports.
+  - **Forwarded keys** (review) go through `MainWindow::handle_key` first (Enter, Delete, F2, Ctrl+C ...), then to the
+    list, and not at all while a modal dialog is open (`activeModalWidget`), since the preview is not blocked by it.
+  - Ctrl+wheel over the text uses the pane's zoom (a read-only `QPlainTextEdit` zooms its own font otherwise).
+  - Showing the window calls `activateWindow()` on the main window (deferred one event) so the keys keep driving the list;
+    keys pressed in the preview window that are not its own (Escape and F3 switch it off) are sent on to the active
+    tab's list (the plan's "keys in the preview window still drive the list"; Java only returns the focus).
+  - The session is written at once on each switch (`preview.enabled`, `preview.docked`) like `dual`, and by
+    `save` (size and place of the window, in the Java keys `preview.width/height/x/y`; `split.preview` is a fraction of the
+    sides' share). Closing the main window hides the preview window with `hide_for_exit` and does **not** switch the
+    preview off, or the session would forget it was on (test: fails with a plain `close()`).
+  - Restoring `preview.enabled` happens at the first `showEvent` (Java: `WINDOW_SHOWN`), so the window is placed next to a
+    shown main window; a docked one waits for the splitter's first width and then takes `split.preview`.
+  - Images (review fix): `CommonDecoder::decode` gets `max_side`; `QtDecoder` reads the header size and, for a format that
+    scales while decoding (JPEG's DCT scaling), sets `setScaledSize` (the longer side exactly, the other rounded up) and
+    applies the 512 MB limit to the *reduced* size, so a 12000x12000 JPEG previews at 4096 px (test: fails without it).
+    Formats that decode in full inside Qt (PNG, TIFF) are still refused when their full size is over the limit. `full_width`
+    keeps the stored size. Raw files ask `raw::read` for 4096 px: the smallest embedded JPEG at least
+    that big, else the biggest (Java asks for the biggest; the shown picture is bounded to 4096 px in both).
+  - A preview switched off while its load was in flight forgets that file, so switching on again loads it (Java stays on
+    "Loading..." there: `same(e, shown)`).
+  - Text zoom is the font's point size (10 pt x zoom), the picture's zoom is its scale; both clamp to 0.05-32. Pan buttons
+    move the scroll bars by a quarter of the viewport (for text, of the page step).
+  - Buttons show text for now ("-", "+", "Fit", "100%", arrows, a dock glyph); M15 brings the icons.
+  - Not done on purpose: nothing of M12's list is open. Visual checks were made on the snapshots of the pane floating and
+    docked with a picture and with text, in both palettes.
 
 ### M13 — Search window
 
@@ -757,6 +815,23 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   in a tool command kills the shell running it (the pattern is in its own command line). (8) Scenario steps that click
   item names must not clash with the existing `I click {string}` (the progress row's button): that step is now the one
   dispatcher (`click_in_view` first, the progress button otherwise).
+- M12: done, gate raised to 12. Lessons: (1) A load's work function copies the path, the kind and the hook on the UI
+  thread and never reads the window; the success callback may use `this` because the destructor cancels the job
+  (dropped callbacks) and a `Generation` check covers a result that was already queued; the ASan test closes the window
+  with a decode held in flight. (2) The generation check and the cancel are two guards for the same race: the tests
+  hold a decode that ignores the stop request (a real reader inside a system call does) so that only the generation
+  check can save it, and removing both makes them fail. (3) The offscreen platform activates a window when it is shown:
+  a floating preview takes the activation from the main window, `QApplication::focusWidget()` is then empty and the
+  application-wide key filter (which needs `watched == focusWidget`) silently ignores every key, so showing it must give
+  the activation back (`activateWindow()` after the show; the widget focus inside the main window is kept). The test
+  fails without it. (4) Hiding a window in `closeEvent` is "switching off" to the controller: closing the main window
+  must hide the preview without changing `preview.enabled` (`hide_for_exit`). (5) `QItemSelectionModel` emits nothing
+  when the model is reset, so a new listing needs its own `selection_changed`, or the preview keeps the old folder's
+  file; focus moves (`currentChanged`) change what the preview shows too. (6) `std::stod` in a step reads "1.25" as 1
+  under a comma locale (M1 again): steps parse numbers with `std::from_chars`. (7) A widget that is the only child
+  of a splitter item keeps its identity when moved: `QSplitter::addWidget` reparents it from the window's layout and
+  `QWidget::setParent` back to the window's layout hides it, so call `show()` after placing it. (8) A pane's fit must
+  round its canvas down: one pixel more than the viewport raises a scroll bar, shrinks the viewport and refits forever.
 - M11 review fixes: (1) A grid that is not shown must ask for nothing: `want_thumbnails` forgets and returns while the
   grid is hidden and `hideEvent` drops its queued decodes (a Details tab, a background tab, a restored tab whose
   `new_tab` first inherited an icon view all decoded pictures nobody saw, ahead of the visible ones). Test: a held

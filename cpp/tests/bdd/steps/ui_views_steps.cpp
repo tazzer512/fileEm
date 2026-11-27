@@ -147,6 +147,9 @@ bool click_in_view(World& w, const std::string& text) {
         click_size_button(w, text);
         return true;
     }
+    if (click_preview_button(w, text)) {
+        return true;
+    }
     Driver& d = w.app();
     const auto names = d.list_names();
     if (std::find(names.begin(), names.end(), text) == names.end()) {
@@ -395,6 +398,9 @@ const fileem::bdd::Step icons_between("the icons are between {int} and {int} px"
 });
 
 const fileem::bdd::Step click_twice("I click {string} twice", [](World& w, const StepArgs& a) {
+    if (click_preview_button(w, a.str(0)) && click_preview_button(w, a.str(0))) {
+        return;
+    }
     click_size_button(w, a.str(0));
     click_size_button(w, a.str(0));
 });

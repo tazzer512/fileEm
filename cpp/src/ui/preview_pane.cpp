@@ -1,0 +1,388 @@
+#include "ui/preview_pane.h"
+
+#include <QFontDatabase>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPaintEvent>
+#include <QVBoxLayout>
+#include <QWheelEvent>
+#include <algorithm>
+#include <cmath>
+
+#include "core/preview_zoom.h"
+
+namespace fileem::ui {
+
+namespace pv = fileem::preview_view;
+
+/// Draws the picture at the pane's zoom: the widget has the picture's shown size and paints only what is exposed
+/// (a picture at zoom 32 would be a pixmap of gigabytes). Shrinking uses a smooth, cached copy.
+class ImageCanvas : public QWidget {
+public:
+    explicit ImageCanvas(QWidget* parent = nullptr) : QWidget(parent) {
+        setObjectName(QStringLiteral("preview-canvas"));
+        setCursor(Qt::OpenHandCursor);
+        setAttribute(Qt::WA_OpaquePaintEvent, false);
+    }
+
+    void set_image(const QImage& image) {
+        image_ = image;
+        reduced_ = QImage();
+        update();
+    }
+
+    void set_zoom(double zoom, bool fitting) {
+        // fitting rounds down: a canvas a pixel bigger than its viewport would raise a scroll bar and shrink the viewport
+        const auto side = [&](int n) {
+            const double v = n * zoom;
+            return std::max(1, static_cast<int>(fitting ? std::floor(v + 1e-6) : std::lround(v)));
+        };
+        zoom_ = zoom;
+        if (!image_.isNull()) {
+            setFixedSize(side(image_.width()), side(image_.height()));
+        }
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent* event) override {
+        if (image_.isNull()) {
+            return;
+        }
+        QPainter p(this);
+        const QRect exposed = event->rect();
+        if (zoom_ < 1 && width() < image_.width()) {
+            if (reduced_.size() != size()) {
+                reduced_ = image_.scaled(size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            }
+            p.drawImage(exposed, reduced_, exposed);
+            return;
+        }
+        const double sx = static_cast<double>(width()) / image_.width();
+        const double sy = static_cast<double>(height()) / image_.height();
+        p.setRenderHint(QPainter::SmoothPixmapTransform, zoom_ < 4);
+        const QRectF source(exposed.x() / sx, exposed.y() / sy, exposed.width() / sx, exposed.height() / sy);
+        p.drawImage(QRectF(exposed), image_, source);
+    }
+
+private:
+    QImage image_;
+    QImage reduced_;
+    double zoom_ = 1;
+};
+
+QToolButton* PreviewPane::make_button(const QString& text, const QString& tip, const QString& id) {
+    auto* b = new QToolButton(this);
+    b->setText(text);
+    b->setToolTip(tip);
+    b->setAccessibleName(tip);
+    b->setObjectName(id);
+    b->setAutoRaise(true);
+    b->setFocusPolicy(Qt::NoFocus);  // the keys keep driving the file list
+    return b;
+}
+
+PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
+    setObjectName(QStringLiteral("preview-window"));
+    setMinimumWidth(200);
+    auto* column = new QVBoxLayout(this);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->setSpacing(0);
+
+    // header
+    auto* header = new QWidget(this);
+    header->setObjectName(QStringLiteral("preview-header"));
+    auto* head = new QHBoxLayout(header);
+    head->setContentsMargins(8, 4, 6, 4);
+    head->setSpacing(2);
+    title_ = new QLabel(header);
+    title_->setObjectName(QStringLiteral("preview-title"));
+    title_->setTextFormat(Qt::PlainText);
+    title_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);  // a long name never widens the pane
+    QFont bold = title_->font();
+    bold.setBold(true);
+    title_->setFont(bold);
+    dock_ = make_button(QStringLiteral("⧉"), QStringLiteral("Dock in the main window"), QStringLiteral("preview-dock"));
+    close_ = make_button(QStringLiteral("✕"), QStringLiteral("Close the preview (F3)"), QStringLiteral("preview-close"));
+    close_->setVisible(false);
+    head->addWidget(title_, 1);
+    head->addWidget(dock_);
+    head->addWidget(close_);
+    column->addWidget(header);
+
+    auto line = [this] {
+        auto* f = new QFrame(this);
+        f->setFrameShape(QFrame::HLine);
+        f->setFrameShadow(QFrame::Plain);
+        f->setForegroundRole(QPalette::Mid);
+        return f;
+    };
+    column->addWidget(line());
+
+    // the shown thing
+    stack_ = new QStackedWidget(this);
+    message_ = new QLabel(stack_);
+    message_->setObjectName(QStringLiteral("preview-message"));
+    message_->setTextFormat(Qt::PlainText);
+    message_->setWordWrap(true);
+    message_->setAlignment(Qt::AlignCenter);
+    message_->setMargin(16);
+    message_->setForegroundRole(QPalette::PlaceholderText);
+    scroll_ = new QScrollArea(stack_);
+    scroll_->setObjectName(QStringLiteral("preview-scroll"));
+    scroll_->setFrameShape(QFrame::NoFrame);
+    scroll_->setAlignment(Qt::AlignCenter);  // a picture smaller than the pane sits in the middle
+    scroll_->setWidgetResizable(false);
+    scroll_->setBackgroundRole(QPalette::Base);
+    canvas_ = new ImageCanvas;
+    scroll_->setWidget(canvas_);
+    text_ = new QPlainTextEdit(stack_);
+    text_->setObjectName(QStringLiteral("preview-text"));
+    text_->setReadOnly(true);
+    text_->setFrameShape(QFrame::NoFrame);
+    text_->setLineWrapMode(QPlainTextEdit::NoWrap);
+    QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    mono.setPointSizeF(pv::TEXT_POINTS);
+    text_->setFont(mono);
+    stack_->addWidget(message_);
+    stack_->addWidget(scroll_);
+    stack_->addWidget(text_);
+    column->addWidget(stack_, 1);
+    column->addWidget(line());
+
+    // zoom and pan, on two rows so a narrow docked pane never pushes a button out of sight
+    auto* tools = new QWidget(this);
+    tools->setObjectName(QStringLiteral("preview-tools"));
+    auto* rows = new QVBoxLayout(tools);
+    rows->setContentsMargins(6, 4, 6, 4);
+    rows->setSpacing(2);
+    auto* zoom_row = new QHBoxLayout;
+    auto* pan_row = new QHBoxLayout;
+    zoom_row->setSpacing(2);
+    pan_row->setSpacing(2);
+    zoom_row->addStretch();
+    pan_row->addStretch();
+    const struct {
+        const char* text;
+        const char* tip;
+        const char* id;
+        bool zoom_row;
+    } tool_defs[] = {
+        {"−", "Zoom out", "preview-zoom-out", true},   {"+", "Zoom in", "preview-zoom-in", true},
+        {"Fit", "Fit to window", "preview-fit", true},      {"100%", "Actual size (100%)", "preview-actual", true},
+        {"←", "Pan left", "preview-pan-left", false},  {"→", "Pan right", "preview-pan-right", false},
+        {"↑", "Pan up", "preview-pan-up", false},      {"↓", "Pan down", "preview-pan-down", false},
+    };
+    for (const auto& d : tool_defs) {
+        QToolButton* b = make_button(QString::fromUtf8(d.text), QString::fromLatin1(d.tip), QString::fromLatin1(d.id));
+        (d.zoom_row ? zoom_row : pan_row)->addWidget(b);
+        tools_.push_back(b);
+    }
+    zoom_row->addStretch();
+    pan_row->addStretch();
+    rows->addLayout(zoom_row);
+    rows->addLayout(pan_row);
+    column->addWidget(tools);
+
+    connect(button(QStringLiteral("preview-zoom-in")), &QToolButton::clicked, this, [this] { zoom_by(pv::ZOOM_STEP); });
+    connect(button(QStringLiteral("preview-zoom-out")), &QToolButton::clicked, this,
+            [this] { zoom_by(1 / pv::ZOOM_STEP); });
+    connect(button(QStringLiteral("preview-fit")), &QToolButton::clicked, this, [this] { fit_to_window(); });
+    connect(button(QStringLiteral("preview-actual")), &QToolButton::clicked, this, [this] { set_zoom(1); });
+    connect(button(QStringLiteral("preview-pan-left")), &QToolButton::clicked, this, [this] { pan(-1, 0); });
+    connect(button(QStringLiteral("preview-pan-right")), &QToolButton::clicked, this, [this] { pan(1, 0); });
+    connect(button(QStringLiteral("preview-pan-up")), &QToolButton::clicked, this, [this] { pan(0, -1); });
+    connect(button(QStringLiteral("preview-pan-down")), &QToolButton::clicked, this, [this] { pan(0, 1); });
+    connect(dock_, &QToolButton::clicked, this, &PreviewPane::dock_clicked);
+    connect(close_, &QToolButton::clicked, this, &PreviewPane::close_clicked);
+
+    // Ctrl + wheel zooms like the file views; a drag on the picture pans; a resized pane refits
+    scroll_->viewport()->installEventFilter(this);
+    canvas_->installEventFilter(this);
+    text_->viewport()->installEventFilter(this);  // a read-only QPlainTextEdit zooms its own font on Ctrl+wheel otherwise
+    set_docked(false);
+    show_message(QStringLiteral("Select a file to preview it."));
+}
+
+void PreviewPane::set_title(const QString& title) {
+    title_->setText(title);
+    title_->setToolTip(title);
+}
+
+void PreviewPane::set_docked(bool docked) {
+    docked_ = docked;
+    dock_->setText(docked ? QStringLiteral("❐") : QStringLiteral("⧉"));
+    dock_->setToolTip(docked ? QStringLiteral("Float in its own window") : QStringLiteral("Dock in the main window"));
+    dock_->setAccessibleName(dock_->toolTip());
+    close_->setVisible(docked);
+}
+
+QToolButton* PreviewPane::button(const QString& id) const {
+    return findChild<QToolButton*>(id);
+}
+
+void PreviewPane::set_tools_enabled(bool on) {
+    for (QToolButton* b : tools_) {
+        b->setEnabled(on);
+    }
+}
+
+void PreviewPane::show_message(const QString& message) {
+    content_ = Content::Message;
+    image_ = QImage();
+    canvas_->set_image(QImage());
+    text_->clear();
+    message_->setText(message);
+    stack_->setCurrentWidget(message_);
+    set_tools_enabled(false);
+}
+
+void PreviewPane::show_image(const QImage& image) {
+    content_ = Content::Image;
+    image_ = image;
+    text_->clear();
+    canvas_->set_image(image);
+    stack_->setCurrentWidget(scroll_);
+    set_tools_enabled(true);
+    fit_to_window();
+}
+
+void PreviewPane::show_text(const QString& text) {
+    content_ = Content::Text;
+    image_ = QImage();
+    canvas_->set_image(QImage());
+    text_->setPlainText(text);
+    stack_->setCurrentWidget(text_);
+    set_tools_enabled(true);
+    fitting_ = false;
+    set_zoom(1);
+    text_->horizontalScrollBar()->setValue(0);
+    text_->verticalScrollBar()->setValue(0);
+}
+
+QString PreviewPane::text() const {
+    return content_ == Content::Text ? text_->toPlainText() : QString();
+}
+
+QString PreviewPane::message() const {
+    return content_ == Content::Message ? message_->text() : QString();
+}
+
+double PreviewPane::text_point_size() const {
+    return text_->font().pointSizeF();
+}
+
+QScrollBar* PreviewPane::h_bar() const {
+    return content_ == Content::Text ? text_->horizontalScrollBar() : scroll_->horizontalScrollBar();
+}
+
+QScrollBar* PreviewPane::v_bar() const {
+    return content_ == Content::Text ? text_->verticalScrollBar() : scroll_->verticalScrollBar();
+}
+
+QWidget* PreviewPane::image_viewport() const {
+    return scroll_->viewport();
+}
+
+QSize PreviewPane::canvas_size() const {
+    return canvas_->size();
+}
+
+void PreviewPane::zoom_by(double factor) {
+    set_zoom(zoom_ * factor);
+}
+
+void PreviewPane::set_zoom(double zoom) {
+    fitting_ = false;
+    zoom_ = pv::clamp_zoom(zoom);
+    apply_zoom();
+}
+
+void PreviewPane::fit_to_window() {
+    if (content_ == Content::Text) {
+        set_zoom(1);
+        return;
+    }
+    fitting_ = true;
+    apply_zoom();
+}
+
+void PreviewPane::apply_zoom() {
+    if (content_ == Content::Image && !image_.isNull()) {
+        if (fitting_) {
+            const QSize vp = scroll_->viewport()->size();
+            zoom_ = pv::fit_zoom(image_.width(), image_.height(), vp.width(), vp.height());
+        }
+        canvas_->set_zoom(zoom_, fitting_);
+    } else if (content_ == Content::Text) {
+        QFont f = text_->font();
+        f.setPointSizeF(pv::TEXT_POINTS * zoom_);
+        text_->setFont(f);
+    }
+}
+
+void PreviewPane::pan(int dx, int dy) {
+    if (content_ == Content::Message) {
+        return;
+    }
+    QScrollBar* h = h_bar();
+    QScrollBar* v = v_bar();
+    if (dx != 0 && h->maximum() > 0) {
+        h->setValue(h->value() + pv::pan_step(dx, h->pageStep()));
+    }
+    if (dy != 0 && v->maximum() > 0) {
+        v->setValue(v->value() + pv::pan_step(dy, v->pageStep()));
+    }
+}
+
+bool PreviewPane::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == scroll_->viewport()) {
+        if (event->type() == QEvent::Resize && fitting_ && content_ == Content::Image) {
+            apply_zoom();
+        } else if (event->type() == QEvent::Wheel) {
+            auto* w = static_cast<QWheelEvent*>(event);
+            if ((w->modifiers() & Qt::ControlModifier) && w->angleDelta().y() != 0) {
+                zoom_by(w->angleDelta().y() > 0 ? pv::ZOOM_STEP : 1 / pv::ZOOM_STEP);
+                return true;
+            }
+        }
+    } else if (watched == text_->viewport()) {
+        // only Ctrl+wheel: the mouse stays the text edit's (selecting and copying text)
+        if (event->type() == QEvent::Wheel) {
+            auto* w = static_cast<QWheelEvent*>(event);
+            if ((w->modifiers() & Qt::ControlModifier) && w->angleDelta().y() != 0) {
+                zoom_by(w->angleDelta().y() > 0 ? pv::ZOOM_STEP : 1 / pv::ZOOM_STEP);
+                return true;
+            }
+        }
+    } else if (watched == canvas_) {
+        const auto type = event->type();
+        if (type == QEvent::Wheel) {
+            auto* w = static_cast<QWheelEvent*>(event);
+            if ((w->modifiers() & Qt::ControlModifier) && w->angleDelta().y() != 0) {
+                zoom_by(w->angleDelta().y() > 0 ? pv::ZOOM_STEP : 1 / pv::ZOOM_STEP);
+                return true;
+            }
+        } else if (type == QEvent::MouseButtonPress && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton) {
+            dragging_ = true;
+            drag_from_ = static_cast<QMouseEvent*>(event)->globalPosition().toPoint();
+            drag_h_v_ = QPoint(scroll_->horizontalScrollBar()->value(), scroll_->verticalScrollBar()->value());
+            canvas_->setCursor(Qt::ClosedHandCursor);
+            return true;
+        } else if (type == QEvent::MouseMove && dragging_) {
+            const QPoint delta = static_cast<QMouseEvent*>(event)->globalPosition().toPoint() - drag_from_;
+            scroll_->horizontalScrollBar()->setValue(drag_h_v_.x() - delta.x());
+            scroll_->verticalScrollBar()->setValue(drag_h_v_.y() - delta.y());
+            return true;
+        } else if (type == QEvent::MouseButtonRelease && dragging_) {
+            dragging_ = false;
+            canvas_->setCursor(Qt::OpenHandCursor);
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+}  // namespace fileem::ui

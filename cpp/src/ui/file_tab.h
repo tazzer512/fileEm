@@ -117,6 +117,8 @@ public:
     // ---- selection and focus ----
     std::vector<std::filesystem::path> selected_paths() const { return table_->selected_paths(); }
     std::vector<FileEntry> selected_entries() const { return table_->selected_entries(); }
+    /// What the preview shows: the focused item when it is selected, else the first selected one.
+    std::optional<FileEntry> preview_entry() const;
     void select_all();
     void focus_table();
     void edit_address() { address_->edit(); }
@@ -147,6 +149,7 @@ signals:
     void navigated(FileTab* tab);
     /// The folders below the shown folder changed (the tree should reload it).
     void folders_changed(const std::filesystem::path& dir);
+    /// The selection, the focused item or the listing changed (the status line and the preview follow).
     void selection_changed();
     void history_changed();
     void open_requested();

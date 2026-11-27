@@ -87,6 +87,8 @@ signals:
     void active_tab_changed(FileTab* tab);
     /// The active tab's back/forward/up state changed.
     void tab_history_changed(FileTab* tab);
+    /// The selection or focus of one of the tabs changed (the window forwards the active tab's to the preview).
+    void tab_selection_changed(FileTab* tab);
     void open_requested();
     void open_in_other_side_requested(const std::filesystem::path& dir);
 

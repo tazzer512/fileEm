@@ -26,6 +26,7 @@ add_executable(fileem_unit_tests
     names_test.cpp
     natural_order_test.cpp
     places_test.cpp
+    preview_pane_test.cpp
     preview_test.cpp
     properties_test.cpp
     psd_reader_test.cpp

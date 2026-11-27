@@ -12,6 +12,7 @@
 #include "core/formats.h"
 #include "core/fs_util.h"
 #include "ui/dialogs.h"
+#include "ui/keep_above.h"
 #include "ui/progress_window.h"
 #include "ui/qt_text.h"
 
@@ -176,6 +177,7 @@ void OperationUi::show_row(Entry& e) {
     ++rows_shown_;
     if (!window_) {
         window_ = std::make_unique<ProgressWindow>(owner_ != nullptr ? owner_->windowIcon() : QIcon());
+        new KeepAbove(owner_, window_.get());
     }
     window_->add_row(e.id, e.title, e.handle);
 }

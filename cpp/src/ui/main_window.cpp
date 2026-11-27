@@ -10,6 +10,7 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QScreen>
+#include <QShowEvent>
 #include <QSessionManager>
 #include <QStyle>
 #include <QTextEdit>
@@ -28,6 +29,7 @@
 #include "ui/context_menu.h"
 #include "ui/dialogs.h"
 #include "ui/dnd.h"
+#include "ui/preview_window.h"
 #include "ui/properties_window.h"
 #include "ui/qt_text.h"
 #include "ui/view_icons.h"
@@ -108,12 +110,45 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
     auto* column = new QVBoxLayout(central);
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(0);
-    column->addWidget(sides_, 1);
+    // the sides, and the preview on their right while it is docked (Java's `outer` SplitPane)
+    outer_ = new QSplitter(Qt::Horizontal);
+    outer_->setObjectName(QStringLiteral("outer-split"));
+    outer_->setChildrenCollapsible(false);
+    outer_->addWidget(sides_);
+    outer_->setStretchFactor(0, 1);
+    outer_->installEventFilter(this);
+    column->addWidget(outer_, 1);
     function_bar_ = build_function_bar();
     column->addWidget(function_bar_);
     setCentralWidget(central);
     setMinimumSize(640, 400);
     build_toolbar();
+
+    PreviewWindow::DockHost host;
+    host.show_docked = [this](QWidget* pane) { show_docked_preview(pane); };
+    host.hide_docked = [this](QWidget* pane) { hide_docked_preview(pane); };
+    host.focus_main = [this] {
+        activateWindow();  // the widget that had the focus keeps it: the keys go on driving the list
+    };
+    host.forward_key = [this](QKeyEvent* e) {
+        QWidget* view = tab() != nullptr ? tab()->view() : nullptr;
+        // a window-modal dialog on the main window blocks the list; the unblocked preview must not reach under it
+        if (view == nullptr || QApplication::activeModalWidget() != nullptr) {
+            return false;
+        }
+        activateWindow();
+        if (handle_key(e, view)) {  // the window's own shortcuts: Enter, Delete, F2, Ctrl+C ...
+            return true;
+        }
+        QKeyEvent copy(e->type(), e->key(), e->modifiers(), e->text(), e->isAutoRepeat(), e->count());
+        return QCoreApplication::sendEvent(view, &copy);
+    };
+    preview_ = std::make_unique<PreviewWindow>(*services_, this, std::move(host));
+    connect(preview_.get(), &PreviewWindow::enabled_changed, this, [this](bool on) {
+        if (QAction* a = toolbar_action(QStringLiteral("preview"))) {
+            a->setChecked(on);
+        }
+    });
 
     for (ExplorerSide* side : {left_, right_}) {
         side->set_menus([this](FileTab* t) { return build_file_menu(t); },
@@ -133,6 +168,8 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
                 update_toolbar();
             }
         });
+        connect(side, &ExplorerSide::tab_selection_changed, this,
+                [this, side](FileTab* t) { tab_selection_changed(side, t); });
         connect(side, &ExplorerSide::open_requested, this, [this] { open_selection(); });
         connect(side, &ExplorerSide::open_in_other_side_requested, this,
                 [this](const fs::path& dir) { open_in_other_side(dir); });
@@ -187,11 +224,12 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
 
 MainWindow::~MainWindow() {
     QApplication::instance()->removeEventFilter(this);
+    autosave_->stop();
+    collect_session();
+    preview_.reset();  // its job uses the services; a docked pane stays in the splitter until that goes
     for (const QPointer<PropertiesWindow>& p : properties_) {
         delete p.data();  // top-level windows that use the services below
     }
-    autosave_->stop();
-    collect_session();
     services_->session->save();
     volumes_.reset();
     for (JobHandle& job : target_jobs_) {
@@ -264,13 +302,17 @@ void MainWindow::build_toolbar() {
             }
         });
     });
-    // Placeholders: they come with later milestones (M12 preview, M15 theme and About).
+    QAction* preview = add_action(QStringLiteral("preview"), QStringLiteral("Preview"), QIcon(),
+                                  QStringLiteral("Preview (F3)"));
+    preview->setCheckable(true);
+    preview->setChecked(false);  // on once the window is shown (the session says)
+    connect(preview, &QAction::triggered, this, [this](bool on) { preview_->set_enabled(on); });
+    // Placeholders: they come with later milestones (M15 theme and About).
     const struct {
         const char* name;
         const char* text;
         const char* tip;
     } later[] = {
-        {"preview", "Preview", "Preview (F3): not in the C++ app yet"},
         {"theme", "Theme", "Theme: not in the C++ app yet"},
         {"about", "About", "About fileEm: not in the C++ app yet"},
     };
@@ -317,6 +359,7 @@ void MainWindow::update_toolbar() {
     const fs::path dir = t != nullptr ? t->current_dir() : fs::path();
     setWindowTitle(dir.empty() ? QStringLiteral("fileEm")
                                : qstr(fs_util::display_name(dir)) + QStringLiteral(" \u2014 fileEm"));
+    tab_selection_changed(active_, t);  // the preview follows the active tab
 }
 
 // ---- commands ----
@@ -642,6 +685,13 @@ void MainWindow::collect_session() {
             s.put_double("split.sides", static_cast<double>(sizes[0]) / (sizes[0] + sizes[1]));
         }
     }
+    preview_->save(s);
+    if (outer_->count() > 1 && !preview_split_pending_) {
+        const QList<int> sizes = outer_->sizes();
+        if (sizes.size() == 2 && sizes[0] + sizes[1] > 0) {
+            s.put_double("split.preview", static_cast<double>(sizes[0]) / (sizes[0] + sizes[1]));
+        }
+    }
     left_->save(s);
     right_->save(s);
 }
@@ -672,6 +722,7 @@ void MainWindow::close_satellite_windows() {
         }
     }
     operations_->hide_progress();
+    preview_->hide_for_exit();
 }
 
 void MainWindow::prepare_abandon() {
@@ -762,6 +813,65 @@ void MainWindow::set_dual(bool on) {
     for (QPushButton* b : fkeys_) {
         if (b->objectName() == QStringLiteral("fkey-F5") || b->objectName() == QStringLiteral("fkey-F6")) {
             b->setEnabled(dual_);  // copy and move go to the other side
+        }
+    }
+}
+
+void MainWindow::toggle_preview() {
+    preview_->set_enabled(!preview_->enabled());
+}
+
+void MainWindow::tab_selection_changed(ExplorerSide* side, FileTab* t) {
+    if (t != nullptr && side == active_ && t == side->active_tab()) {
+        preview_->select(t->preview_entry());
+    }
+}
+
+void MainWindow::show_docked_preview(QWidget* pane) {
+    if (outer_->indexOf(pane) >= 0) {
+        return;
+    }
+    // add and remove only the pane: re-adding the sides would restyle all of them
+    outer_->addWidget(pane);
+    outer_->setStretchFactor(0, 1);  // a wider window widens the files, not the preview
+    outer_->setStretchFactor(1, 0);
+    pane->show();
+    preview_split_pending_ = true;
+    apply_preview_split();
+}
+
+void MainWindow::hide_docked_preview(QWidget* pane) {
+    if (outer_->indexOf(pane) < 0) {
+        return;
+    }
+    if (!preview_split_pending_) {
+        const QList<int> sizes = outer_->sizes();
+        if (sizes.size() == 2 && sizes[0] + sizes[1] > 0) {
+            services_->session->put_double("split.preview", static_cast<double>(sizes[0]) / (sizes[0] + sizes[1]));
+        }
+    }
+    pane->hide();  // the preview window takes it back into its own layout (which reparents it)
+}
+
+void MainWindow::apply_preview_split() {
+    // the saved fraction becomes pixels once the splitter has a width (the first resize of a window)
+    const int width = outer_->width();
+    if (outer_->count() < 2 || !isVisible() || width <= 1) {
+        return;
+    }
+    const double fraction = std::clamp(services_->session->get_double("split.preview", 0.7), 0.1, 0.9);
+    const int first = static_cast<int>(width * fraction);
+    outer_->setSizes({first, width - first});
+    preview_split_pending_ = false;
+}
+
+void MainWindow::showEvent(QShowEvent* event) {
+    QMainWindow::showEvent(event);
+    if (!shown_once_) {
+        shown_once_ = true;
+        // once the window is on screen, so the preview can be placed next to it
+        if (services_->session->get_bool("preview.enabled", false)) {
+            preview_->set_enabled(true);
         }
     }
 }
@@ -860,7 +970,7 @@ QWidget* MainWindow::build_function_bar() {
         const char* label;
         std::function<void()> action;
     } keys[] = {
-        {"F2", "Rename", [this] { rename_selection(); }},     {"F3", "Preview", [] {}},  // M12
+        {"F2", "Rename", [this] { rename_selection(); }},     {"F3", "Preview", [this] { toggle_preview(); }},
         {"F5", "Copy", [this] { transfer_to_other(false); }}, {"F6", "Move", [this] { transfer_to_other(true); }},
         {"F7", "New folder", [this] { new_folder(); }},       {"F8", "Delete", [this] { delete_selection(false); }},
         {"F9", "Dual pane", [this] { toggle_dual(); }},       {"Tab", "Switch side", [this] { switch_side(); }},
@@ -871,10 +981,6 @@ QWidget* MainWindow::build_function_bar() {
         b->setFlat(true);
         b->setFocusPolicy(Qt::NoFocus);
         b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        if (std::string_view(k.key) == "F3") {
-            b->setEnabled(false);
-            b->setToolTip(QStringLiteral("Preview (F3): not in the C++ app yet"));
-        }
         if (std::string_view(k.key) == "F5" || std::string_view(k.key) == "F6") {
             b->setEnabled(dual_);
         }
@@ -943,6 +1049,9 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     if (watched == sides_ && event->type() == QEvent::Resize && sides_split_pending_) {
         QTimer::singleShot(0, this, [this] { apply_sides_split(); });  // after the layout settled
     }
+    if (watched == outer_ && event->type() == QEvent::Resize && preview_split_pending_) {
+        QTimer::singleShot(0, this, [this] { apply_preview_split(); });
+    }
     if (event->type() == QEvent::MouseButtonPress) {
         // a press anywhere in a side makes it the active one (focus follows for lists and the tree)
         auto* w = qobject_cast<QWidget*>(watched);
@@ -976,7 +1085,9 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
     const bool shift = mods & Qt::ShiftModifier;
 
     std::function<void()> action;
-    if (shortcut && !alt && key == Qt::Key_T) {
+    if (key == Qt::Key_F3 && !shortcut && !alt) {
+        action = [this] { toggle_preview(); };  // also from a text field, like Java's scene filter
+    } else if (shortcut && !alt && key == Qt::Key_T) {
         action = [this] { new_tab(); };
     } else if (shortcut && !alt && key == Qt::Key_W) {
         action = [this] { close_tab(); };

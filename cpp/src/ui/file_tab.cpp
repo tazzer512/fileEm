@@ -204,7 +204,12 @@ FileTab::FileTab(Services& services, std::function<bool()> show_hidden, const fs
         update_status();
         emit selection_changed();
     });
-    connect(&model_, &QAbstractItemModel::modelReset, this, [this] { update_status(); });
+    // the focus moves the preview too; a new listing clears the selection without a selection signal
+    connect(table_->selectionModel(), &QItemSelectionModel::currentChanged, this, [this] { emit selection_changed(); });
+    connect(&model_, &QAbstractItemModel::modelReset, this, [this] {
+        update_status();
+        emit selection_changed();
+    });
 
     update_predicate();
     update_icons();
@@ -624,6 +629,19 @@ void FileTab::select_all() {
     table_->stop_typing();
     table_->stop_marking();
     table_->selectAll();
+}
+
+std::optional<FileEntry> FileTab::preview_entry() const {
+    const int focus = table_->focused_row();
+    if (focus >= 0 && focus < model_.rowCount() &&
+        table_->selectionModel()->isRowSelected(focus, QModelIndex())) {
+        return model_.entry(focus);
+    }
+    const std::vector<FileEntry> selected = table_->selected_entries();
+    if (selected.empty()) {
+        return std::nullopt;
+    }
+    return selected.front();
 }
 
 void FileTab::focus_table() {

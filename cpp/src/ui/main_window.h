@@ -1,7 +1,7 @@
 #pragma once
 // The main window (port of MainWindow): toolbar, one or two sides (folder tree + tabs), the F-key
-// bar, the commands and the one key filter. The preview, theme and About are placeholders in the
-// toolbar until their milestones.
+// bar, the commands and the one key filter, and the preview (floating, or docked on the right of the sides).
+// Theme and About are placeholders in the toolbar until their milestones.
 
 #include <QAction>
 #include <QDialog>
@@ -32,6 +32,7 @@
 namespace fileem::ui {
 
 class PropertiesWindow;
+class PreviewWindow;
 class DragGesture;
 
 class MainWindow : public QMainWindow {
@@ -51,6 +52,11 @@ public:
     ExplorerSide& other_side() { return active_ == left_ ? *right_ : *left_; }
     bool is_dual() const { return dual_; }
     QSplitter* sides_splitter() const { return sides_; }
+    /// The splitter of the sides and, while docked, the preview pane on its right.
+    QSplitter* outer_splitter() const { return outer_; }
+    PreviewWindow& preview() { return *preview_; }
+    /// F3 / the toolbar's eye button: shows or hides the preview.
+    void toggle_preview();
 
     // ---- the second side, tabs ----
     /// Shows or hides the second side (F9). Hiding it while it is active hands the focus to the left.
@@ -189,12 +195,18 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
     void changeEvent(QEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
 private:
     bool handle_key(QKeyEvent* e, QWidget* focus);
     void build_toolbar();
     QWidget* build_function_bar();
     void apply_sides_split();
+    void apply_preview_split();
+    void show_docked_preview(QWidget* pane);
+    void hide_docked_preview(QWidget* pane);
+    /// The active tab's selection (or focus) changed: the preview follows it.
+    void tab_selection_changed(ExplorerSide* side, FileTab* tab);
     void update_toolbar();
     void create_in(const std::filesystem::path& dir, bool folder);
     menu::Environment menu_environment(bool bookmarked) const;
@@ -232,6 +244,10 @@ private:
     ExplorerSide* right_ = nullptr;
     ExplorerSide* active_ = nullptr;
     QSplitter* sides_ = nullptr;
+    QSplitter* outer_ = nullptr;
+    bool preview_split_pending_ = false;
+    bool shown_once_ = false;
+    std::unique_ptr<PreviewWindow> preview_;
     QWidget* function_bar_ = nullptr;
     std::vector<QPushButton*> fkeys_;
     QToolBar* toolbar_ = nullptr;

@@ -1,0 +1,630 @@
+// The preview (M12): the zoom arithmetic, and the pane, its window and the docking inside a real main window.
+// The scenarios in spec/features/ui/preview.feature drive the same code; these pin the details and the regressions
+// (a late decode, switching off while loading, focus back to the file list, the session on closing).
+#include <QApplication>
+#include <QCloseEvent>
+#include <QCoreApplication>
+#include <QDialog>
+#include <QWindow>
+#include <QElapsedTimer>
+#include <QKeyEvent>
+#include <QLineEdit>
+#include <QMouseEvent>
+#include <QPlainTextEdit>
+#include <QWheelEvent>
+#include <QTest>
+#include <atomic>
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <fstream>
+#include <thread>
+
+#include "../fixtures/fixtures_qt.h"
+#include "core/preview_zoom.h"
+#include "core/session.h"
+#include "qt_app.h"
+#include "temp_dir.h"
+#include "ui/dialogs.h"
+#include "ui/explorer_side.h"
+#include "ui/keep_above.h"
+#include "ui/main_window.h"
+#include "ui/properties_window.h"
+#include "ui/preview_window.h"
+
+using namespace fileem;
+using fileem::testing::TempDir;
+using ui::PreviewPane;
+namespace fs = std::filesystem;
+namespace pv = fileem::preview_view;
+
+TEST_CASE("the zoom never leaves its limits and a fitted picture is never enlarged", "[preview]") {
+    CHECK(pv::clamp_zoom(100) == pv::MAX_ZOOM);
+    CHECK(pv::clamp_zoom(0.0001) == pv::MIN_ZOOM);
+    CHECK(pv::clamp_zoom(1) == 1);
+    CHECK(pv::step_zoom(1, true) == 1.25);
+    CHECK(pv::step_zoom(1.25, false) == 1);
+    CHECK(pv::step_zoom(pv::MAX_ZOOM, true) == pv::MAX_ZOOM);
+    CHECK(pv::fit_zoom(20, 10, 500, 400) == 1);        // a small picture stays at 100%
+    CHECK(pv::fit_zoom(2000, 1500, 500, 300) == 0.2);  // the height decides
+    CHECK(pv::fit_zoom(2000, 1500, 400, 3000) == 0.2);
+    CHECK(pv::fit_zoom(100, 100, 0, 0) == 0.01);       // a pane without a size still gives a usable number
+    CHECK(pv::fit_zoom(0, 0, 100, 100) == 1);
+}
+
+TEST_CASE("a pan button moves a quarter of the viewport", "[preview]") {
+    CHECK(pv::pan_step(1, 400) == 100);
+    CHECK(pv::pan_step(-1, 400) == -100);
+    CHECK(pv::pan_step(0, 400) == 0);
+    CHECK(pv::pan_step(1, -5) == 0);
+}
+
+TEST_CASE("pictures are decoded at the Java sizes", "[preview]") {
+    CHECK(pv::decode_side(preview::Kind::Image) == 4096);
+    CHECK(pv::decode_side(preview::Kind::Raw) == 4096);
+    CHECK(pv::decode_side(preview::Kind::Psd) == 2048);
+    CHECK(pv::decode_side(preview::Kind::ImageIo) == 2048);
+}
+
+TEST_CASE("the messages name the file, its type and size, and the reason", "[preview]") {
+    CHECK(pv::info_message("a.psd", "PSD File", 1536, false, "No preview.") == "a.psd\nPSD File\n1.50 KB\n\nNo preview.");
+    CHECK(pv::info_message("sub", "Folder", -1, true, "x") == "sub\nFolder\n\nx");
+    CHECK(pv::no_picture_reason(preview::Kind::Raw) == "This raw file has no embedded preview to show.");
+    CHECK(pv::no_picture_reason(preview::Kind::Psd) == "No preview available for this Photoshop file.");
+    CHECK(pv::no_picture_reason(preview::Kind::Image) == "Cannot show this image.");
+    CHECK(pv::truncated_note().find("256 KB") != std::string::npos);
+}
+
+namespace {
+
+bool wait_for(const std::function<bool()>& done, int timeout_ms = 10000) {
+    QElapsedTimer t;
+    t.start();
+    while (!done() && t.elapsed() < timeout_ms) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    return done();
+}
+
+void write(const fs::path& p, const std::string& content = "x") {
+    fs::create_directories(p.parent_path());
+    std::ofstream(p, std::ios::binary) << content;
+}
+
+void write_bytes(const fs::path& p, const fixtures::Bytes& bytes) {
+    fs::create_directories(p.parent_path());
+    std::ofstream out(p, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+}
+
+/// Puts the hook back when a test ends (the hook is process-wide).
+struct HookGuard {
+    ~HookGuard() { ui::PreviewWindow::set_load_hook(nullptr); }
+};
+
+/// A window on a temp session and a temp home (never the user's own).
+struct Fixture {
+    TempDir tmp;
+    fs::path session_file = tmp.path() / "config" / "session.properties";
+    fs::path dir = tmp.path() / "files";
+    std::unique_ptr<ui::MainWindow> window;
+
+    Fixture() {
+        testing::qt_app();
+        fs::create_directories(tmp.path() / "home");
+        fs::create_directories(tmp.path() / "config");
+        fs::create_directories(dir);
+        qputenv("HOME", QByteArray::fromStdString((tmp.path() / "home").string()));
+        qputenv("USERPROFILE", QByteArray::fromStdString((tmp.path() / "home").string()));
+        qputenv("FILEEM_CONFIG_DIR", QByteArray::fromStdString((tmp.path() / "config").string()));
+        qputenv("FILEEM_NO_LAUNCH", "1");
+    }
+    ~Fixture() { ui::PreviewWindow::set_load_hook(nullptr); }
+    void start() {
+        window = std::make_unique<ui::MainWindow>(Session::load(session_file));
+        window->resize(1000, 700);
+        window->show();
+        window->activateWindow();
+        show(dir);
+    }
+    ui::FileTab* tab() { return window->tab(); }
+    ui::PreviewWindow& preview() { return window->preview(); }
+    PreviewPane& pane() { return preview().pane(); }
+    void show(const fs::path& d) {
+        tab()->navigate_to(d);
+        REQUIRE(wait_for([&] { return tab()->current_dir() == d && !tab()->navigating(); }));
+        wait_idle();
+    }
+    void wait_idle() {
+        wait_for([&] { return !window->busy(); });
+        for (int i = 0; i < 3; ++i) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+    }
+    void select(const std::string& name) {
+        for (int r = 0; r < tab()->list_model().rowCount(); ++r) {
+            if (tab()->list_model().entry(r).name() == name) {
+                tab()->table()->select_only(r);
+                return;
+            }
+        }
+        FAIL("no row " << name);
+    }
+    /// Waits until the settle passed and the content of the wanted file arrived.
+    bool settled() {
+        return wait_for([&] { return !preview().settling() && !preview().loading(); });
+    }
+    void on() {
+        preview().set_enabled(true);
+        REQUIRE(wait_for([&] { return preview().isVisible(); }));
+    }
+    void key(Qt::Key key, QWidget* in, Qt::KeyboardModifiers mods = {}) {
+        QTest::keyClick(in->windowHandle(), key, mods);
+        QCoreApplication::processEvents();
+    }
+};
+
+}  // namespace
+
+TEST_CASE("selection changes within the settle time load only the last file", "[ui][qt][preview]") {
+    Fixture f;
+    for (const char* n : {"a.txt", "b.txt", "c.txt"}) {
+        write(f.dir / n, n);
+    }
+    f.start();
+    f.on();
+    for (const char* n : {"a.txt", "b.txt", "c.txt"}) {
+        f.select(n);  // no event loop in between
+    }
+    REQUIRE(f.preview().settling());
+    REQUIRE(f.settled());
+    CHECK(f.pane().text().toStdString() == "c.txt");
+    CHECK(f.preview().loads() == std::vector<fs::path>{f.dir / "c.txt"});
+}
+
+TEST_CASE("a decode that comes back late never replaces what is shown", "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "slow.txt", "slow");
+    write(f.dir / "fast.txt", "fast");
+    f.start();
+    f.on();
+    std::atomic<bool> release{false};
+    std::atomic<bool> entered{false};
+    HookGuard guard;
+    // a decode that ignores the stop request, like a reader inside a long system call
+    ui::PreviewWindow::set_load_hook([&](const fs::path& p, const std::stop_token&) {
+        if (p.filename() == "slow.txt") {
+            entered = true;
+            while (!release) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+        }
+    });
+    f.select("slow.txt");
+    REQUIRE(wait_for([&] { return entered.load(); }));
+    f.select("fast.txt");
+    REQUIRE(wait_for([&] { return f.pane().text().toStdString() == "fast"; }));
+    release = true;
+    // give the late result every chance to arrive
+    for (int i = 0; i < 20; ++i) {
+        QTest::qWait(10);
+    }
+    CHECK(f.pane().text().toStdString() == "fast");
+    CHECK(f.preview().shown()->name() == "fast.txt");
+}
+
+TEST_CASE("switching the preview off while it loads drops the result, and switching on shows the file", "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "a.txt", "alpha");
+    f.start();
+    std::atomic<bool> release{false};
+    std::atomic<bool> entered{false};
+    HookGuard guard;
+    ui::PreviewWindow::set_load_hook([&](const fs::path&, const std::stop_token&) {
+        entered = true;
+        while (!release) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    });
+    f.on();
+    f.select("a.txt");
+    REQUIRE(wait_for([&] { return entered.load(); }));
+    f.preview().set_enabled(false);
+    release = true;
+    for (int i = 0; i < 20; ++i) {
+        QTest::qWait(10);
+    }
+    CHECK(f.pane().content() == PreviewPane::Content::Message);  // the result of the load that was switched off
+    CHECK_FALSE(f.preview().isVisible());
+    ui::PreviewWindow::set_load_hook(nullptr);
+    f.preview().set_enabled(true);  // the same file again: it must load, not stay on "Loading..."
+    REQUIRE(wait_for([&] { return f.pane().text().toStdString() == "alpha"; }));
+}
+
+TEST_CASE("closing the window with a load in flight leaves nothing for the load to touch", "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "a.txt", "alpha");
+    f.start();
+    std::atomic<bool> entered{false};
+    HookGuard guard;
+    // the decode waits for the stop request the destructor sends; it never reads the window
+    ui::PreviewWindow::set_load_hook([&](const fs::path&, const std::stop_token& stop) {
+        entered = true;
+        while (!stop.stop_requested()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    });
+    f.on();
+    f.select("a.txt");
+    REQUIRE(wait_for([&] { return entered.load(); }));
+    f.window.reset();  // under ASan: a read of the destroyed window in the job is reported
+    SUCCEED();
+}
+
+TEST_CASE("a picture whose header promises gigabytes is refused, not allocated", "[ui][qt][preview]") {
+    Fixture f;
+    write_bytes(f.dir / "lie.png", fixtures::png_claiming(60000, 60000));
+    f.start();
+    f.on();
+    f.select("lie.png");
+    REQUIRE(wait_for([&] {
+        return f.pane().content() == PreviewPane::Content::Message &&
+               f.pane().message().contains(QStringLiteral("Cannot show this image"));
+    }));
+    CHECK(f.pane().message().contains(QStringLiteral("lie.png")));
+}
+
+TEST_CASE("text: Latin-1, binary and unreadable files", "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "latin.txt", std::string("caf\xE9"));  // not UTF-8
+    write(f.dir / "bin.dat", std::string("\0\1\2\3", 4));
+    write(f.dir / "locked.txt", "secret");
+    std::error_code ec;
+    fs::permissions(f.dir / "locked.txt", fs::perms::none, ec);
+    f.start();
+    f.on();
+    f.select("latin.txt");
+    REQUIRE(wait_for([&] { return f.pane().text() == QString::fromUtf8("caf\xC3\xA9"); }));
+    f.select("bin.dat");
+    REQUIRE(wait_for([&] { return f.pane().message().contains(QStringLiteral("No preview available")); }));
+    if (!ec && ::geteuid() != 0) {
+        f.select("locked.txt");
+        REQUIRE(wait_for([&] { return f.pane().message().contains(QStringLiteral("Cannot read this file")); }));
+    }
+    fs::permissions(f.dir / "locked.txt", fs::perms::owner_all, ec);
+}
+
+TEST_CASE("an image fits again when the pane is resized, until the user zooms", "[ui][qt][preview]") {
+    Fixture f;
+    write_bytes(f.dir / "big.png", fixtures::png(2000, 1500, 1, 2, 3));
+    f.start();
+    f.on();
+    f.preview().resize(500, 500);
+    f.select("big.png");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Image; }));
+    wait_for([] { return false; }, 50);
+    const double small = f.pane().zoom();
+    f.preview().resize(900, 800);
+    REQUIRE(wait_for([&] { return f.pane().zoom() > small * 1.2; }));
+    CHECK(f.pane().fitting());
+    f.pane().zoom_by(1.25);
+    CHECK_FALSE(f.pane().fitting());
+    const double manual = f.pane().zoom();
+    f.preview().resize(500, 500);
+    QTest::qWait(30);
+    CHECK(f.pane().zoom() == manual);
+    for (int i = 0; i < 40; ++i) {
+        f.pane().zoom_by(1.25);
+    }
+    CHECK(f.pane().zoom() == pv::MAX_ZOOM);
+    for (int i = 0; i < 80; ++i) {
+        f.pane().zoom_by(0.8);
+    }
+    CHECK(f.pane().zoom() == pv::MIN_ZOOM);
+}
+
+TEST_CASE("dragging the picture pans it", "[ui][qt][preview]") {
+    Fixture f;
+    write_bytes(f.dir / "big.png", fixtures::png(2000, 1500, 1, 2, 3));
+    f.start();
+    f.on();
+    f.select("big.png");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Image; }));
+    f.pane().set_zoom(1);
+    QWidget* canvas = f.pane().findChild<QWidget*>(QStringLiteral("preview-canvas"));
+    REQUIRE(canvas != nullptr);
+    REQUIRE(f.pane().h_bar()->maximum() > 100);
+    CHECK(f.pane().h_bar()->value() == 0);
+    // a hand's drag from right to left shows what lies to the right
+    QTest::mousePress(canvas, Qt::LeftButton, Qt::NoModifier, QPoint(300, 300));
+    QMouseEvent move(QEvent::MouseMove, QPointF(250, 280), canvas->mapToGlobal(QPointF(250, 280)), Qt::NoButton,
+                     Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(canvas, &move);
+    QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, QPoint(250, 280));
+    CHECK(f.pane().h_bar()->value() == 50);
+    CHECK(f.pane().v_bar()->value() == 20);
+}
+
+TEST_CASE("showing the window gives the file list the active window back", "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "a.txt");
+    write(f.dir / "b.txt");
+    f.start();
+    f.select("a.txt");
+    f.preview().set_enabled(true);
+    REQUIRE(wait_for([&] { return f.preview().isVisible(); }));
+    // the keys keep driving the list: the main window, not the preview, is the active one
+    REQUIRE(wait_for([&] { return QApplication::activeWindow() == f.window.get(); }));
+    f.key(Qt::Key_Down, f.window.get());
+    REQUIRE(wait_for([&] { return f.tab()->selected_entries().size() == 1 && f.tab()->selected_entries()[0].name() == "b.txt"; }));
+    f.key(Qt::Key_F3, f.window.get());
+    CHECK_FALSE(f.preview().enabled());
+}
+
+TEST_CASE("keys pressed in the preview window drive the file list, F3 and Escape switch it off", "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "a.txt");
+    write(f.dir / "b.txt");
+    f.start();
+    f.select("a.txt");
+    f.on();
+    f.key(Qt::Key_Down, &f.preview());
+    REQUIRE(wait_for([&] { return f.tab()->selected_entries().size() == 1 && f.tab()->selected_entries()[0].name() == "b.txt"; }));
+    f.key(Qt::Key_Escape, &f.preview());
+    CHECK_FALSE(f.preview().enabled());
+    f.on();
+    f.key(Qt::Key_F3, &f.preview());
+    CHECK_FALSE(f.preview().enabled());
+}
+
+TEST_CASE("F3 works from a text field too", "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "a.txt");
+    f.start();
+    f.tab()->filter()->setFocus();
+    REQUIRE(wait_for([&] { return QApplication::focusWidget() == f.tab()->filter(); }));
+    f.key(Qt::Key_F3, f.window.get());
+    CHECK(f.preview().enabled());
+    f.key(Qt::Key_F3, f.window.get());
+    CHECK_FALSE(f.preview().enabled());
+}
+
+TEST_CASE("the preview follows the active tab and clears when the folder changes", "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "a.txt", "alpha");
+    fs::create_directories(f.dir / "sub");
+    write(f.dir / "sub" / "s.txt", "sub text");
+    f.start();
+    f.on();
+    f.select("a.txt");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("alpha"); }));
+    f.show(f.dir / "sub");
+    REQUIRE(wait_for([&] { return f.pane().message().contains(QStringLiteral("Select a file")); }));
+    f.select("s.txt");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("sub text"); }));
+    // a second tab on another folder: the preview shows what that tab selects, and the first tab's again on return
+    ui::FileTab* second = f.window->left().new_tab(f.dir, true);
+    REQUIRE(wait_for([&] { return second->current_dir() == f.dir && !second->navigating(); }));
+    second->table()->select_only(second->list_model().row_of(f.dir / "a.txt"));
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("alpha"); }));
+    f.window->left().select_tab(f.window->left().tabs()[0]);
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("sub text"); }));
+}
+
+TEST_CASE("docking moves the one pane between its window and the main window's splitter", "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "a.txt", "docked text");
+    f.start();
+    f.on();
+    f.select("a.txt");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("docked text"); }));
+    PreviewPane* before = &f.pane();
+    f.preview().set_docked(true);
+    CHECK(f.window->outer_splitter()->indexOf(&f.pane()) == 1);
+    CHECK_FALSE(f.preview().isVisible());
+    CHECK(f.pane().window() == f.window.get());
+    CHECK(f.pane().text() == QStringLiteral("docked text"));  // the same content, not a rebuilt one
+    CHECK(&f.pane() == before);
+    // the sides keep their width when the window grows (the pane is the fixed one)
+    f.window->resize(1300, 700);
+    QTest::qWait(30);
+    const QList<int> sizes = f.window->outer_splitter()->sizes();
+    REQUIRE(sizes.size() == 2);
+    CHECK(sizes[0] > sizes[1]);
+    f.preview().set_enabled(false);
+    CHECK(f.window->outer_splitter()->indexOf(&f.pane()) < 0);
+    CHECK(f.window->outer_splitter()->count() == 1);
+    f.preview().set_enabled(true);
+    CHECK(f.window->outer_splitter()->indexOf(&f.pane()) == 1);  // docked on again
+    f.preview().set_docked(false);
+    CHECK(f.pane().window() == &f.preview());
+    CHECK(f.window->outer_splitter()->count() == 1);
+}
+
+TEST_CASE("the divider's place is remembered as a fraction in split.preview", "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "a.txt");
+    f.start();
+    f.on();
+    f.preview().set_docked(true);
+    wait_for([&] { return f.window->outer_splitter()->sizes().size() == 2 && f.window->outer_splitter()->sizes()[1] > 0; });
+    wait_for([] { return false; }, 50);
+    const int total = f.window->outer_splitter()->width();
+    f.window->outer_splitter()->setSizes({total * 3 / 5, total - total * 3 / 5});
+    f.preview().set_docked(false);  // hides the pane: the fraction goes into the session
+    CHECK(f.window->services().session->get_double("split.preview", 0) == Catch::Approx(0.6).margin(0.01));
+    f.preview().set_docked(true);
+    wait_for([] { return false; }, 50);
+    const QList<int> sizes = f.window->outer_splitter()->sizes();
+    CHECK(static_cast<double>(sizes[0]) / (sizes[0] + sizes[1]) == Catch::Approx(0.6).margin(0.01));
+}
+
+TEST_CASE("closing the main window with the preview on keeps it on in the session", "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "a.txt");
+    f.start();
+    f.on();
+    f.preview().resize(640, 410);
+    QTest::qWait(20);
+    f.window->close();
+    REQUIRE(wait_for([&] { return !f.window->isVisible(); }));
+    CHECK_FALSE(f.preview().isVisible());  // it went with the main window ...
+    f.window.reset();
+    auto session = Session::load(f.session_file);
+    CHECK(session->get_bool("preview.enabled", false));  // ... but is still on for the next start
+    CHECK(session->get_int("preview.width", 0) == 640);
+    CHECK(session->get_int("preview.height", 0) == 410);
+}
+
+TEST_CASE("a docked preview is restored docked and a floating one at its size", "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "a.txt");
+    f.start();
+    f.on();
+    f.preview().set_docked(true);
+    f.window.reset();
+    f.start();
+    REQUIRE(wait_for([&] { return f.preview().enabled(); }));
+    CHECK(f.preview().docked());
+    CHECK(f.window->outer_splitter()->indexOf(&f.pane()) == 1);
+    CHECK_FALSE(f.preview().isVisible());
+}
+
+TEST_CASE("the preview is raised when the main window is activated and stays usable under a modal dialog", "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "a.txt");
+    f.start();
+    f.on();
+    // a parentless window: a native transient parent would let a window-modal dialog on the main window block it
+    CHECK(f.preview().windowHandle()->transientParent() == nullptr);
+    auto* keep = ui::KeepAbove::of(&f.preview());
+    REQUIRE(keep != nullptr);
+    const int before = keep->raised();
+    QEvent activate(QEvent::WindowActivate);
+    QCoreApplication::sendEvent(f.window.get(), &activate);  // the window manager raised the main window over it
+    CHECK(keep->raised() == before + 1);
+    f.preview().set_docked(true);  // docked: no window to raise
+    QCoreApplication::sendEvent(f.window.get(), &activate);
+    CHECK(keep->raised() == before + 1);
+    f.preview().set_docked(false);
+    REQUIRE(wait_for([&] { return f.preview().isVisible(); }));
+    QDialog* modal = ui::dialogs::error(f.window.get(), "Busy", "A dialog is open.");
+    REQUIRE(wait_for([&] { return modal->isVisible(); }));
+    // a click through the window system reaches the preview's dock button although the dialog blocks the main window
+    QWidget* dock = f.pane().button(QStringLiteral("preview-dock"));
+    QTest::mouseClick(f.preview().windowHandle(), Qt::LeftButton, Qt::NoModifier,
+                      dock->mapTo(&f.preview(), dock->rect().center()));
+    QCoreApplication::processEvents();
+    CHECK(f.preview().docked());
+    modal->close();
+}
+
+TEST_CASE("the preview window's place is the frame position and comes back unchanged", "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "a.txt");
+    f.start();
+    f.on();
+    // first opening: placed next to the main window and saved as it is, though no move event follows the show
+    f.window->save_session();
+    auto session = Session::load(f.session_file);
+    CHECK(session->get_int("preview.x", -1) == f.preview().pos().x());
+    CHECK(session->get_int("preview.y", -1) == f.preview().pos().y());
+    CHECK(f.preview().pos().y() != 0);  // 60 px below the main window's top
+    f.preview().move(123, 97);
+    f.preview().set_docked(true);  // a stay in the docked state keeps the floating place
+    f.window->save_session();
+    session = Session::load(f.session_file);
+    CHECK(session->get_int("preview.x", -1) == 123);
+    CHECK(session->get_int("preview.y", -1) == 97);
+    f.preview().set_docked(false);
+    f.window.reset();
+    f.start();
+    REQUIRE(wait_for([&] { return f.preview().isVisible(); }));
+    CHECK(f.preview().pos() == QPoint(123, 97));  // frame to frame: no creeping
+}
+
+TEST_CASE("keys from the preview window run the window's commands, and none reaches the list under a dialog", "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "a.txt");
+    write(f.dir / "b.txt");
+    fs::create_directories(f.dir / "sub");
+    f.start();
+    f.select("a.txt");
+    f.on();
+    // F2 renames: the window's own handler, which a plain key event sent to the list would not run
+    f.key(Qt::Key_F2, &f.preview());
+    REQUIRE(wait_for([&] { return QApplication::activeModalWidget() != nullptr; }));
+    auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+    REQUIRE(dialog != nullptr);
+    dialog->reject();
+    REQUIRE(wait_for([&] { return QApplication::activeModalWidget() == nullptr; }));
+    // Delete asks before deleting
+    f.key(Qt::Key_Delete, &f.preview());
+    REQUIRE(wait_for([&] { return QApplication::activeModalWidget() != nullptr; }));
+    // with that dialog open the unblocked preview window must not move the selection under it
+    f.key(Qt::Key_Down, &f.preview());
+    CHECK(f.tab()->selected_entries().size() == 1);
+    CHECK(f.tab()->selected_entries()[0].name() == "a.txt");
+    qobject_cast<QDialog*>(QApplication::activeModalWidget())->reject();
+    REQUIRE(wait_for([&] { return QApplication::activeModalWidget() == nullptr; }));
+    // Enter opens the selection (recorded, never launched)
+    f.select("sub");
+    f.key(Qt::Key_Return, &f.preview());
+    REQUIRE(wait_for([&] { return f.tab()->current_dir() == f.dir / "sub"; }));
+}
+
+TEST_CASE("Ctrl+wheel zooms text by the same steps as the buttons", "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "a.txt", "some text");
+    f.start();
+    f.on();
+    f.select("a.txt");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text; }));
+    QWidget* v = f.window == nullptr ? nullptr : f.pane().findChild<QPlainTextEdit*>(QStringLiteral("preview-text"))->viewport();
+    const auto wheel = [&](int delta) {
+        QWheelEvent e(QPointF(10, 10), QPointF(v->mapToGlobal(QPoint(10, 10))), QPoint(), QPoint(0, delta), Qt::NoButton,
+                      Qt::ControlModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(v, &e);
+    };
+    wheel(120);
+    CHECK(f.pane().zoom() == 1.25);
+    CHECK(f.pane().text_point_size() == Catch::Approx(pv::TEXT_POINTS * 1.25));
+    f.pane().button(QStringLiteral("preview-zoom-in"))->click();  // continues from the wheel's zoom, no jump back
+    CHECK(f.pane().zoom() == Catch::Approx(1.5625));
+    CHECK(f.pane().text_point_size() == Catch::Approx(pv::TEXT_POINTS * 1.5625));
+    for (int i = 0; i < 60; ++i) {
+        wheel(-120);
+    }
+    CHECK(f.pane().zoom() == pv::MIN_ZOOM);
+}
+
+TEST_CASE("Properties windows are raised with the main window too", "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "a.txt");
+    f.start();
+    f.window->show_properties({f.dir / "a.txt"});
+    const auto windows = f.window->properties_windows();
+    REQUIRE(windows.size() == 1);
+    auto* keep = ui::KeepAbove::of(windows[0]);
+    REQUIRE(keep != nullptr);
+    QEvent activate(QEvent::WindowActivate);
+    QCoreApplication::sendEvent(f.window.get(), &activate);
+    CHECK(keep->raised() == 1);
+}
+
+TEST_CASE("the mouse selects text in the text preview", "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "a.txt", "select this text with the mouse");
+    f.start();
+    f.on();
+    f.select("a.txt");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text; }));
+    auto* edit = f.pane().findChild<QPlainTextEdit*>(QStringLiteral("preview-text"));
+    QWidget* v = edit->viewport();
+    QTest::mousePress(v, Qt::LeftButton, Qt::NoModifier, QPoint(5, 8));
+    QMouseEvent move(QEvent::MouseMove, QPointF(120, 8), v->mapToGlobal(QPointF(120, 8)), Qt::NoButton, Qt::LeftButton,
+                     Qt::NoModifier);
+    QCoreApplication::sendEvent(v, &move);
+    QTest::mouseRelease(v, Qt::LeftButton, Qt::NoModifier, QPoint(120, 8));
+    CHECK(edit->textCursor().hasSelection());
+    CHECK_FALSE(edit->textCursor().selectedText().isEmpty());
+}

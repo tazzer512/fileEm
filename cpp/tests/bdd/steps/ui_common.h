@@ -37,6 +37,10 @@ inline void expect(bool condition, const std::string& message) {
 /// (steps/ui_views_steps.cpp).
 bool click_in_view(World& w, const std::string& text);
 
+/// "I click ..." on the preview pane's buttons ("Zoom in", "100%", "Pan left" ...) while the preview shows; false
+/// when the text is none of them (steps/ui_preview_steps.cpp).
+bool click_preview_button(World& w, const std::string& text);
+
 /// "a, b, c" -> {"a", "b", "c"} (an empty text is an empty list).
 inline std::vector<std::string> split_names(const std::string& text) {
     std::vector<std::string> out;

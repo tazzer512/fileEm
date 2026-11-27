@@ -34,8 +34,10 @@ struct CommonDecoded {
 class CommonDecoder {
 public:
     virtual ~CommonDecoder() = default;
-    /// Decodes whatever the bytes are by content (not by name); nullopt for what it can't show.
-    virtual std::optional<CommonDecoded> decode(Source& source) = 0;
+    /// Decodes whatever the bytes are by content (not by name); nullopt for what it can't show. `max_side` is the longer
+    /// side the caller will keep: a decoder that can (JPEG's DCT scaling) decodes at most that big, and the size limit
+    /// then applies to what it allocates, not to the picture's full size.
+    virtual std::optional<CommonDecoded> decode(Source& source, int max_side) = 0;
 };
 
 /// Installs the decoder for common formats (null: none, they give nullopt). Install it once at

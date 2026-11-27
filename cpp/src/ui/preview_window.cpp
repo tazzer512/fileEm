@@ -1,0 +1,354 @@
+#include "ui/preview_window.h"
+
+#include <QCloseEvent>
+#include <QCoreApplication>
+#include <QKeyEvent>
+#include <QMoveEvent>
+#include <QResizeEvent>
+#include <QScreen>
+#include <QWindow>
+#include <algorithm>
+#include <mutex>
+
+#include "core/fs_util.h"
+#include "core/preview_zoom.h"
+#include "img/decode.h"
+#include "ui/keep_above.h"
+#include "ui/qt_text.h"
+
+namespace fileem::ui {
+
+namespace fs = std::filesystem;
+namespace pv = fileem::preview_view;
+
+namespace {
+
+std::mutex g_hook_mutex;
+PreviewWindow::Loader g_hook;
+
+/// What a load hands back: a picture, or the start of a text file; either may be missing.
+struct Loaded {
+    QImage image;
+    std::optional<preview::Text> text;
+};
+
+bool is_picture(preview::Kind kind) {
+    return kind == preview::Kind::Image || kind == preview::Kind::Psd || kind == preview::Kind::Raw ||
+           kind == preview::Kind::ImageIo;
+}
+
+}  // namespace
+
+void PreviewWindow::set_load_hook(Loader hook) {
+    const std::lock_guard lock(g_hook_mutex);
+    g_hook = std::move(hook);
+}
+
+PreviewWindow::PreviewWindow(Services& services, QWidget* owner, DockHost host)
+    : QWidget(nullptr, Qt::Window), services_(services), owner_(owner), host_(std::move(host)) {
+    setObjectName(QStringLiteral("preview-window-frame"));
+    // A top-level window of its own, like Properties: a window-modal dialog on the main window must not block it,
+    // and it never decides when the application quits.
+    setAttribute(Qt::WA_QuitOnClose, false);
+    setWindowTitle(QStringLiteral("Preview"));
+    if (owner != nullptr) {
+        setWindowIcon(owner->windowIcon());
+    }
+    setMinimumSize(260, 200);
+    new KeepAbove(owner, this);  // Java's owned stage stays above its owner
+    Session& s = *services.session;
+    resize(std::max(260, static_cast<int>(s.get_double("preview.width", 560))),
+           std::max(200, static_cast<int>(s.get_double("preview.height", 480))));
+    last_size_ = size();
+    if (s.get("preview.x") && s.get("preview.y")) {
+        last_pos_ = QPoint(static_cast<int>(s.get_double("preview.x", 0)), static_cast<int>(s.get_double("preview.y", 0)));
+        move(last_pos_);
+        placed_ = true;
+    }
+    layout_ = new QVBoxLayout(this);
+    layout_->setContentsMargins(0, 0, 0, 0);
+    pane_ = new PreviewPane(this);
+    layout_->addWidget(pane_);
+    pane_->hide();
+
+    settle_.setSingleShot(true);
+    settle_.setInterval(pv::SETTLE_MS);
+    settle_.setTimerType(Qt::PreciseTimer);
+    connect(&settle_, &QTimer::timeout, this, [this] { load(wanted_); });
+    connect(pane_, &PreviewPane::dock_clicked, this, [this] { set_docked(!docked_); });
+    connect(pane_, &PreviewPane::close_clicked, this, [this] { set_enabled(false); });
+
+    docked_ = s.get_bool("preview.docked", false);
+    pane_->set_docked(docked_);
+}
+
+PreviewWindow::~PreviewWindow() {
+    load_.cancel();  // closing the app stops a decode in progress; its result is dropped
+}
+
+void PreviewWindow::set_enabled(bool on) {
+    if (on == enabled_) {
+        return;
+    }
+    enabled_ = on;
+    services_.session->put_bool("preview.enabled", on);  // like the other switches: the session knows at once
+    place();
+    if (on) {
+        load(wanted_);
+    } else {
+        // a load stopped half way must not count as shown, or switching on again would keep "Loading..."
+        if (loading_ || settle_.isActive()) {
+            shown_.reset();
+            kind_.reset();
+        }
+        settle_.stop();
+        stop_loading();
+    }
+    emit enabled_changed(on);
+}
+
+void PreviewWindow::set_docked(bool docked) {
+    if (docked == docked_) {
+        return;
+    }
+    remember_geometry();  // the floating place survives a stay in the docked state
+    docked_ = docked;
+    services_.session->put_bool("preview.docked", docked);
+    place();
+    emit docked_changed(docked);
+}
+
+/// Puts the pane where enabled and docked say it belongs.
+void PreviewWindow::place() {
+    pane_->set_docked(docked_);
+    const auto take_back = [this] {
+        if (host_.hide_docked) {
+            host_.hide_docked(pane_);
+        }
+        if (layout_->indexOf(pane_) < 0) {
+            layout_->addWidget(pane_);  // reparents it from the main window's splitter
+        }
+    };
+    remember_geometry();
+    if (!enabled_) {
+        hide();
+        take_back();
+        pane_->hide();
+        return;
+    }
+    if (docked_) {
+        hide();
+        if (host_.show_docked) {
+            host_.show_docked(pane_);
+        }
+        return;
+    }
+    take_back();
+    if (!placed_) {
+        place_next_to_owner();
+    }
+    pane_->show();
+    show();
+    // keep typing in the file list: arrow keys through files update the preview
+    if (host_.focus_main) {
+        QTimer::singleShot(0, this, [this] {
+            if (enabled_ && !docked_) {
+                host_.focus_main();
+            }
+        });
+    }
+}
+
+/// First opening: to the right of the main window, or inside it near its right edge.
+void PreviewWindow::place_next_to_owner() {
+    QWidget* o = owner_;
+    if (o == nullptr || o->width() <= 0) {
+        return;
+    }
+    const QScreen* screen = o->screen();
+    const QRect bounds = screen != nullptr ? screen->availableGeometry() : QRect(0, 0, 1920, 1080);
+    const QRect frame = o->frameGeometry();
+    const int w = width();
+    int x = frame.right() + 8;
+    if (x + w > bounds.right()) {
+        x = std::max(bounds.left(), frame.right() - w - 24);
+    }
+    move(x, frame.top() + 60);
+    last_pos_ = pos();
+    placed_ = true;
+}
+
+void PreviewWindow::save(Session& session) {
+    remember_geometry();
+    session.put_bool("preview.enabled", enabled_);
+    session.put_bool("preview.docked", docked_);
+    if (last_size_.isValid() && !last_size_.isEmpty()) {
+        session.put_int("preview.width", last_size_.width());
+        session.put_int("preview.height", last_size_.height());
+    }
+    if (placed_ || isVisible()) {
+        session.put_int("preview.x", last_pos_.x());
+        session.put_int("preview.y", last_pos_.y());
+    }
+}
+
+void PreviewWindow::hide_for_exit() {
+    remember_geometry();
+    exiting_ = true;
+    settle_.stop();
+    stop_loading();
+    hide();
+}
+
+void PreviewWindow::keyPressEvent(QKeyEvent* event) {
+    const auto mods = event->modifiers() & ~Qt::KeypadModifier;
+    if (mods == Qt::NoModifier && (event->key() == Qt::Key_Escape || event->key() == Qt::Key_F3)) {
+        set_enabled(false);
+        event->accept();
+        return;
+    }
+    // any other key belongs to the file list: it drives it from here too
+    if (host_.forward_key && host_.forward_key(event)) {
+        event->accept();
+        return;
+    }
+    QWidget::keyPressEvent(event);
+}
+
+void PreviewWindow::closeEvent(QCloseEvent* event) {
+    if (!exiting_) {
+        set_enabled(false);  // closing switches the preview off
+    }
+    event->accept();
+}
+
+void PreviewWindow::resizeEvent(QResizeEvent* event) {
+    QWidget::resizeEvent(event);
+    remember_geometry();
+}
+
+/// The floating window's size and frame position, kept while it shows (`pos()` is the frame's: the space `move()` uses;
+/// a QMoveEvent's position leaves the title bar and borders out, so the window would creep with every restart).
+void PreviewWindow::remember_geometry() {
+    if (isVisible() && !docked_) {
+        last_size_ = size();
+        last_pos_ = pos();
+        placed_ = true;
+    }
+}
+
+// ---- loading ----
+
+bool PreviewWindow::same(const std::optional<FileEntry>& a, const std::optional<FileEntry>& b) {
+    if (!a || !b) {
+        return a.has_value() == b.has_value();
+    }
+    return a->path() == b->path() && a->size() == b->size() && a->modified() == b->modified();
+}
+
+void PreviewWindow::select(const std::optional<FileEntry>& entry) {
+    if (same(entry, wanted_)) {
+        return;
+    }
+    wanted_ = entry;
+    if (enabled_) {
+        settle_.start();
+    }
+}
+
+void PreviewWindow::stop_loading() {
+    load_.cancel();
+    load_ = JobHandle();
+}
+
+void PreviewWindow::show_info(const FileEntry& e, const std::string& reason) {
+    kind_ = preview::Kind::Other;
+    pane_->show_message(qstr(pv::info_message(e.name(), e.type(), e.size(), e.is_directory(), reason)));
+}
+
+void PreviewWindow::load(const std::optional<FileEntry>& entry) {
+    settle_.stop();
+    if (same(entry, shown_) && kind_) {
+        return;
+    }
+    stop_loading();
+    const auto gen = generation_.next();
+    shown_ = entry;
+    loading_ = false;
+    if (!entry) {
+        kind_.reset();
+        pane_->set_title(QString());
+        setWindowTitle(QStringLiteral("Preview"));
+        pane_->show_message(QStringLiteral("Select a file to preview it."));
+        return;
+    }
+    const FileEntry e = *entry;
+    loads_.push_back(e.path());
+    pane_->set_title(qstr(e.name()));
+    setWindowTitle(qstr(e.name()) + QStringLiteral(" — Preview"));
+    const preview::Kind kind = preview::kind_of(e.extension(), e.is_directory());
+    kind_ = kind;
+    if (kind == preview::Kind::Folder) {
+        pane_->show_message(qstr(e.name() + "\nFolder"));
+        return;
+    }
+    pane_->show_message(QStringLiteral("Loading…"));
+    loading_ = true;
+    Loader hook;
+    {
+        const std::lock_guard lock(g_hook_mutex);
+        hook = g_hook;
+    }
+    // The job copies what it needs: it never reads this window (a late decode must not touch a closed one).
+    const fs::path path = e.path();
+    const bool picture = is_picture(kind);
+    const int side = pv::decode_side(kind);
+    load_ = services_.jobs.io(
+        [path, picture, side, hook = std::move(hook)](std::stop_token stop) -> Loaded {
+            if (hook) {
+                hook(path, stop);
+            }
+            Loaded out;
+            if (picture) {
+                const auto decoded = img::decode(path, side, stop);
+                if (decoded && decoded->width > 0 && decoded->height > 0) {
+                    const QImage view(decoded->rgba.data(), decoded->width, decoded->height, decoded->width * 4,
+                                      QImage::Format_RGBA8888);
+                    out.image = view.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+                }
+            } else {
+                out.text = preview::read_text(path, preview::MAX_TEXT_BYTES);
+            }
+            return out;
+        },
+        [this, gen, e, kind, picture](Loaded loaded) {
+            if (!generation_.is_current(gen)) {
+                return;
+            }
+            loading_ = false;
+            if (picture) {
+                if (loaded.image.isNull()) {
+                    show_info(e, pv::no_picture_reason(kind));
+                } else {
+                    pane_->show_image(loaded.image);
+                }
+            } else if (!loaded.text) {
+                show_info(e, "No preview available.");
+            } else {
+                kind_ = preview::Kind::Text;
+                std::string content = loaded.text->content;
+                if (loaded.text->truncated) {
+                    content += pv::truncated_note();
+                }
+                pane_->show_text(qstr(content));
+            }
+        },
+        [this, gen, e](const std::string& error) {
+            if (generation_.is_current(gen)) {
+                loading_ = false;
+                show_info(e, "Cannot read this file: " + error);
+            }
+        });
+}
+
+}  // namespace fileem::ui

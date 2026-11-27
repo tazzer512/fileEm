@@ -5,6 +5,8 @@
 #include <QImage>
 #include <QImageIOHandler>
 #include <QImageReader>
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace fileem::img {
@@ -67,14 +69,24 @@ int exif_of(QImageIOHandler::Transformations t) {
 
 class QtDecoder final : public CommonDecoder {
 public:
-    std::optional<CommonDecoded> decode(Source& source) override {
+    std::optional<CommonDecoded> decode(Source& source, int max_side) override {
         SourceDevice device(source);
         if (!device.open(QIODevice::ReadOnly)) {
             return std::nullopt;
         }
         QImageReader reader(&device);    // the format comes from the content, not from a name
         reader.setAutoTransform(false);  // img applies the orientation itself (and swaps full sizes)
-        const QSize size = reader.size();
+        QSize size = reader.size();
+        const QSize full = size;
+        if (size.isValid() && max_side > 0 && reader.supportsOption(QImageIOHandler::ScaledSize) &&
+            std::max(size.width(), size.height()) > max_side) {
+            // decode reduced (JPEG scales while decoding): the limit applies to what is allocated
+            // the longer side exactly, the other rounded up: img::fit then rounds like it does for a whole picture
+            const double ratio = static_cast<double>(max_side) / std::max(size.width(), size.height());
+            size = QSize(std::max(1, static_cast<int>(std::ceil(size.width() * ratio - 1e-9))),
+                         std::max(1, static_cast<int>(std::ceil(size.height() * ratio - 1e-9))));
+            reader.setScaledSize(size);
+        }
         if (size.isValid() && rgba_bytes(size.width(), size.height()) == 0) {
             return std::nullopt;  // the header promises more than we decode: never allocate it
         }
@@ -96,6 +108,10 @@ public:
         }
         CommonDecoded out;
         out.image = Image(std::move(rgba), w, h);
+        if (full.isValid() && (full.width() != w || full.height() != h)) {
+            out.image.full_width = full.width();  // the whole picture's size, as stored
+            out.image.full_height = full.height();
+        }
         out.orientation = orientation;
         return out;
     }

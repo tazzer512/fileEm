@@ -26,6 +26,7 @@ add_library(fileem_core STATIC
     os.cpp
     places.cpp
     preview_text.cpp
+    preview_zoom.cpp
     progress_line.cpp
     properties.cpp
     search_history.cpp

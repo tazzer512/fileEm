@@ -37,7 +37,7 @@ std::optional<Image> decode_jpeg(const std::vector<std::uint8_t>& jpeg, int max_
         return std::nullopt;
     }
     MemSource src(jpeg);
-    auto decoded = decoder->decode(src);
+    auto decoded = decoder->decode(src, max_side);
     if (!decoded) {
         return std::nullopt;
     }
@@ -56,7 +56,7 @@ std::optional<Image> decode_any(Source& source, std::string_view ext, int max_si
             if (!decoder) {
                 return std::nullopt;
             }
-            auto decoded = decoder->decode(source);
+            auto decoded = decoder->decode(source, max_side);
             if (!decoded) {
                 return std::nullopt;
             }

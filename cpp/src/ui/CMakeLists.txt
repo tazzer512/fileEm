@@ -3,9 +3,12 @@ add_library(fileem_ui STATIC
     dialogs.cpp
     operation_ui.cpp
     progress_window.cpp
+    preview_pane.cpp
+    preview_window.cpp
     properties_window.cpp
     context_menu.cpp
     explorer_side.cpp
+    keep_above.cpp
     file_grid.cpp
     file_list_model.cpp
     file_tab.cpp

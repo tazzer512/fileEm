@@ -12,6 +12,7 @@
 using namespace fileem;
 using namespace fileem::fixtures;
 using namespace fileem::testing;
+namespace fs = std::filesystem;
 
 namespace {
 
@@ -170,11 +171,11 @@ TEST_CASE("a Netpbm header claiming 100000 x 100000 px decodes to nothing withou
 namespace {
 class ThrowingDecoder final : public img::CommonDecoder {
 public:
-    std::optional<img::CommonDecoded> decode(img::Source&) override { throw std::bad_alloc(); }
+    std::optional<img::CommonDecoded> decode(img::Source&, int) override { throw std::bad_alloc(); }
 };
 class WrongDecoder final : public img::CommonDecoder {
 public:
-    std::optional<img::CommonDecoded> decode(img::Source&) override { throw 42; }
+    std::optional<img::CommonDecoded> decode(img::Source&, int) override { throw 42; }
 };
 }  // namespace
 
@@ -221,4 +222,21 @@ TEST_CASE("orientation helper turns pixels and swaps the full size", "[img][imag
     CHECK(turned.pixel(0, 1) == rgb(255, 255, 255));
     CHECK(img::oriented(image, 1) == image);
     CHECK(img::oriented(image, 99) == image);
+}
+
+TEST_CASE("a JPEG over the allocation limit is decoded reduced, not refused", "[img][decode][qt]") {
+    with_qt();
+    TempDir dir;
+    // 12000 x 12000 grey: 144 Mpx, so 576 MB as RGBA (over MAX_DECODE_BYTES) but only 144 MB to encode here
+    QImage image(12000, 12000, QImage::Format_Grayscale8);
+    image.fill(Qt::gray);
+    const fs::path file = dir.path() / "huge.jpg";
+    REQUIRE(image.save(QString::fromStdString(file.string()), "JPEG", 50));
+    image = QImage();
+    const auto p = img::decode(file, 4096);
+    REQUIRE(p.has_value());  // refused before the reduced decode
+    CHECK(p->width == 4096);
+    CHECK(p->height == 4096);
+    // the limit still guards a decode that is not reduced
+    CHECK(!img::decode(file, 12000).has_value());
 }

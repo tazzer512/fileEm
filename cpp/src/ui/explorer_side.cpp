@@ -152,6 +152,7 @@ FileTab* ExplorerSide::new_tab(const fs::path& dir, bool select) {
             emit tab_history_changed(tab);
         }
     });
+    connect(tab, &FileTab::selection_changed, this, [this, tab] { emit tab_selection_changed(tab); });
     connect(tab, &FileTab::open_requested, this, [this, tab] {
         if (tab == active_tab()) {
             emit open_requested();

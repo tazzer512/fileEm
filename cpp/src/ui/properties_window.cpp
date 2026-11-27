@@ -11,6 +11,7 @@
 #include "core/file_entry.h"
 #include "core/formats.h"
 #include "core/fs_util.h"
+#include "ui/keep_above.h"
 #include "ui/qt_text.h"
 
 namespace fileem::ui {
@@ -54,6 +55,7 @@ PropertiesWindow::PropertiesWindow(Services& services, QWidget* owner, std::vect
     if (owner != nullptr) {
         setWindowIcon(owner->windowIcon());
     }
+    new KeepAbove(owner, this);
     setAttribute(Qt::WA_DeleteOnClose);
     auto* outer = new QVBoxLayout(this);
     form_ = new QFormLayout;

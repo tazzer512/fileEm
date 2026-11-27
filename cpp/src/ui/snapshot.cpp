@@ -6,12 +6,18 @@
 #include <QFileInfo>
 #include <QMenu>
 #include <QPalette>
+#include <QImage>
+#include <QLinearGradient>
+#include <QPainter>
 #include <QPixmap>
 #include <QStyleFactory>
+#include <QTemporaryDir>
+#include <fstream>
 #include <cstdio>
 
 #include "ui/file_table.h"
 #include "ui/main_window.h"
+#include "ui/preview_window.h"
 
 namespace fileem::ui {
 
@@ -83,6 +89,82 @@ bool save_views(MainWindow& w, const QString& stem, const QString& mode) {
     return ok;
 }
 
+/// A picture and a text in a folder of their own, for the preview's snapshots.
+bool make_preview_samples(const QString& dir) {
+    QImage img(1200, 800, QImage::Format_RGB32);
+    QPainter p(&img);
+    QLinearGradient g(0, 0, 1200, 800);
+    g.setColorAt(0, QColor(0x2f, 0x6f, 0xd6));
+    g.setColorAt(1, QColor(0xf0, 0xa0, 0x30));
+    p.fillRect(img.rect(), g);
+    p.setPen(Qt::white);
+    p.drawEllipse(QPoint(600, 400), 300, 300);
+    p.end();
+    if (!img.save(dir + QStringLiteral("/photo.png"))) {
+        return false;
+    }
+    std::ofstream text((dir + QStringLiteral("/notes.txt")).toStdString());
+    for (int i = 1; i <= 40; ++i) {
+        text << "line " << i << ": the preview shows text in a monospace font\n";
+    }
+    return text.good();
+}
+
+void wait_preview(MainWindow& w) {
+    QElapsedTimer timer;
+    timer.start();
+    PreviewWindow& pw = w.preview();
+    while (timer.elapsed() < 5000 && (pw.settling() || pw.loading() || timer.elapsed() < 400)) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+}
+
+void select_by_name(MainWindow& w, const std::string& name) {
+    FileTab* tab = w.tab();
+    const int row = tab->list_model().row_of(tab->current_dir() / name);
+    if (row >= 0) {
+        tab->table()->select_only(row);
+    }
+}
+
+/// The preview floating (its window alone) and docked, with a picture and with text: `<stem>-preview-<what>-<mode>.png`.
+bool save_preview(MainWindow& w, const QString& stem, const QString& mode, const QString& samples) {
+    bool ok = true;
+    FileTab* tab = w.tab();
+    const std::filesystem::path before = tab->current_dir();
+    tab->navigate_to(std::filesystem::path(samples.toStdString()));
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < 5000 && (w.busy() || timer.elapsed() < 300)) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    PreviewWindow& pw = w.preview();
+    pw.set_docked(false);
+    pw.set_enabled(true);
+    pw.resize(560, 480);
+    select_by_name(w, "photo.png");
+    wait_preview(w);
+    ok = pw.grab().save(stem + QStringLiteral("-preview-floating-") + mode + QStringLiteral(".png"), "PNG") && ok;
+    select_by_name(w, "notes.txt");
+    wait_preview(w);
+    ok = pw.grab().save(stem + QStringLiteral("-preview-floating-text-") + mode + QStringLiteral(".png"), "PNG") && ok;
+    pw.set_docked(true);
+    select_by_name(w, "photo.png");
+    wait_preview(w);
+    for (int i = 0; i < 5; ++i) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    ok = save(w, stem + QStringLiteral("-preview-docked-") + mode + QStringLiteral(".png")) && ok;
+    pw.set_enabled(false);
+    pw.set_docked(false);
+    tab->navigate_to(before);
+    timer.restart();
+    while (timer.elapsed() < 5000 && (w.busy() || timer.elapsed() < 300)) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    return ok;
+}
+
 bool save_menu(MainWindow& w, const QString& path) {
     FileTab* tab = w.tab();
     if (tab->list_model().rowCount() > 0) {
@@ -110,9 +192,13 @@ int render_snapshots(MainWindow& window, const QString& out_png) {
     settle(window);
     ok = save(window, stem + QStringLiteral("-dark.png")) && ok;
     ok = save_views(window, stem, QStringLiteral("dark")) && ok;
+    QTemporaryDir samples;
+    ok = samples.isValid() && make_preview_samples(samples.path()) && ok;
+    ok = save_preview(window, stem, QStringLiteral("dark"), samples.path()) && ok;
     ok = save_menu(window, stem + QStringLiteral("-menu-dark.png")) && ok;
     QApplication::setPalette(light);
     ok = save_menu(window, stem + QStringLiteral("-menu-light.png")) && ok;
+    ok = save_preview(window, stem, QStringLiteral("light"), samples.path()) && ok;
     ok = save_views(window, stem, QStringLiteral("light")) && ok;
     if (!ok) {
         std::fputs("fileem: could not write the snapshots\n", stderr);

@@ -339,11 +339,6 @@ const fileem::bdd::Step click_fkey("I click the F-key bar's {string}", [](World&
     throw std::runtime_error("the F-key bar has no \"" + a.str(0) + "\"");
 });
 
-// ---- scenarios that need a later milestone: skipped up to the gate, pending after it ----
-
-const fileem::bdd::Step preview_on("fileEm is showing <tmp> with the preview on",
-                                   [](World& w, const StepArgs&) { needs_milestone(w, 12, "the preview pane"); });
-
 // ---- the session ----
 
 void start_two_tabs(World& w, const std::string& a, const std::string& b, int selected) {
@@ -511,16 +506,19 @@ const fileem::bdd::Step java_names("every key it writes uses the Java app's name
     const std::regex side_key("(left|right)\\.(tabs|selected|treeWidth|tab\\.[0-9]+(\\.view|\\.size)?)");
     const std::set<std::string> known = {
         "window.x",    "window.y",        "window.w",      "window.h",   "window.maximized", "showHidden", "dual",
-        "split.sides", "preview.enabled", "split.preview", "theme.name", "theme.dark",       "future.key"};
+        "split.sides", "preview.enabled", "preview.docked", "preview.width", "preview.height", "preview.x",
+        "preview.y",   "split.preview",   "theme.name",    "theme.dark",   "future.key"};
     for (const auto& [key, value] : parsed.entries) {
         const bool columns = key.rfind("columns.", 0) == 0 || key.rfind("sort.", 0) == 0;
         expect(known.count(key) > 0 || std::regex_match(key, side_key) || columns, "unexpected key \"" + key + "\"");
         if (key == "window.maximized" || key == "showHidden" || key == "dual" || key == "preview.enabled" ||
-            key == "theme.dark") {
+            key == "preview.docked" || key == "theme.dark") {
             expect(std::regex_match(value, boolean), key + " = \"" + value + "\" is not a boolean");
         } else if (key == "window.x" || key == "window.y" || key == "window.w" || key == "window.h" ||
-                   key == "split.sides") {
+                   key == "split.sides" || key == "split.preview") {
             expect(std::regex_match(value, real), key + " = \"" + value + "\" is not a Java double");
+        } else if (key == "preview.width" || key == "preview.height" || key == "preview.x" || key == "preview.y") {
+            expect(std::regex_match(value, integer), key + " = \"" + value + "\" is not an integer");  // Java rounds to a long
         } else if (std::regex_match(key, side_key) && key.find(".view") == std::string::npos &&
                    key.find(".size") == std::string::npos && key.find(".tab.") == std::string::npos) {
             expect(std::regex_match(value, integer), key + " = \"" + value + "\" is not an integer");

@@ -623,7 +623,7 @@ const Step pbm_claim("a Netpbm header claiming {int}×{int} px decodes to nothin
 
 class FailingDecoder final : public img::CommonDecoder {
 public:
-    std::optional<img::CommonDecoded> decode(img::Source&) override { throw std::runtime_error("the decoder broke"); }
+    std::optional<img::CommonDecoded> decode(img::Source&, int) override { throw std::runtime_error("the decoder broke"); }
 };
 
 const Step crash_given("a file that makes its decoder fail internally", [](World& w, const StepArgs&) {

@@ -1,0 +1,113 @@
+#pragma once
+// The preview (port of PreviewWindow): previews the active tab's selected file in a window of its own or,
+// docked, in a pane on the right of the main window. It owns the pane, the settle timer and the background
+// loading: a selection change waits 120 ms (arrow keys through a folder load only the last item), every load
+// bumps a generation and cancels the one before, and what a decoder gives is shown only if it is still wanted.
+// Switching it off (F3, the toolbar, Escape, closing the window, the docked close button) stops the loading.
+
+#include <QKeyEvent>
+#include <QPointer>
+#include <QTimer>
+#include <QVBoxLayout>
+#include <QWidget>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <vector>
+
+#include "core/file_entry.h"
+#include "core/jobs.h"
+#include "core/preview_text.h"
+#include "core/session.h"
+#include "ui/preview_pane.h"
+#include "ui/services.h"
+
+namespace fileem::ui {
+
+class PreviewWindow : public QWidget {
+    Q_OBJECT
+
+public:
+    /// Where the docked preview goes: the main window shows or removes the pane (the pane stays a child of
+    /// whoever has it; this window takes it back when the host lets go).
+    struct DockHost {
+        std::function<void(QWidget* pane)> show_docked;
+        std::function<void(QWidget* pane)> hide_docked;
+        /// The preview was shown as a window: the main window gets the focus back so the keys keep driving the list.
+        std::function<void()> focus_main;
+        /// A key pressed in the preview window that isn't the preview's own: the file list gets it. True when taken.
+        std::function<bool(QKeyEvent*)> forward_key;
+    };
+
+    /// `owner` is only looked at (its icon, where the window first opens); the window is a top-level one of its
+    /// own, so a dialog on the main window never blocks it.
+    PreviewWindow(Services& services, QWidget* owner, DockHost host);
+    ~PreviewWindow() override;
+
+    bool enabled() const { return enabled_; }
+    void set_enabled(bool on);
+    bool docked() const { return docked_; }
+    void set_docked(bool docked);
+    PreviewPane& pane() { return *pane_; }
+
+    /// The selection changed: preview `entry` (nullopt: nothing selected) once the selection settles.
+    void select(const std::optional<FileEntry>& entry);
+    /// Session keys preview.*: on/off, docked, size and position of the window.
+    void save(Session& session);
+    /// The main window closes: hides the window without switching the preview off (the session says it is on).
+    void hide_for_exit();
+
+    // ---- test hooks ----
+    std::optional<preview::Kind> kind() const { return kind_; }
+    const std::optional<FileEntry>& shown() const { return shown_; }
+    /// The files a load was started for, in order (a selection that never settled is not in it).
+    const std::vector<std::filesystem::path>& loads() const { return loads_; }
+    /// Whether the wanted file's content is still on its way (a load started and nothing was shown for it yet).
+    bool loading() const { return loading_; }
+    /// Replaces the decoding of text and pictures (tests make a load wait or fail).
+    using Loader = std::function<void(const std::filesystem::path&, const std::stop_token&)>;
+    /// Called first in a load's job (on its thread) with the file; tests block in it to hold the load.
+    static void set_load_hook(Loader hook);
+    bool settling() const { return settle_.isActive(); }
+
+signals:
+    void enabled_changed(bool on);
+    void docked_changed(bool docked);
+
+protected:
+    void keyPressEvent(QKeyEvent* event) override;
+    void closeEvent(QCloseEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
+
+private:
+    void place();
+    void place_next_to_owner();
+    void remember_geometry();
+    void load(const std::optional<FileEntry>& entry);
+    void stop_loading();
+    void show_info(const FileEntry& e, const std::string& reason);
+    static bool same(const std::optional<FileEntry>& a, const std::optional<FileEntry>& b);
+
+    Services& services_;
+    QPointer<QWidget> owner_;
+    DockHost host_;
+    PreviewPane* pane_ = nullptr;
+    QVBoxLayout* layout_ = nullptr;
+    QTimer settle_;
+    bool enabled_ = false;
+    bool docked_ = false;
+    bool placed_ = false;
+    bool exiting_ = false;
+    bool loading_ = false;
+    QSize last_size_;
+    QPoint last_pos_;
+
+    std::optional<FileEntry> wanted_;
+    std::optional<FileEntry> shown_;
+    std::optional<preview::Kind> kind_;
+    Generation generation_;
+    JobHandle load_;
+    std::vector<std::filesystem::path> loads_;
+};
+
+}  // namespace fileem::ui

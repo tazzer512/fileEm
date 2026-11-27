@@ -127,10 +127,12 @@ it is installed (`rtk err cmake --build …`, `rtk ctest …`, `rtk git …`), p
 (presets under `cpp/`, local Qt 6.8 in `~/Qt`; BDD runner and milestone gate
 `FILEEM_BDD_MILESTONE`, raised when a milestone lands).
 C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → lessons):
-- Secondary windows (progress, Properties, and later preview/search/bookmarks) are parentless
+- Secondary windows (progress, Properties, preview, and later search/bookmarks) are parentless
   top-level windows with `WA_QuitOnClose` off, closed by `MainWindow` when its close is accepted:
   a window parented to the main window is blocked by every window-modal dialog on it, and a
-  parentless one left with `WA_QuitOnClose` keeps `exec()` from returning.
+  parentless one left with `WA_QuitOnClose` keeps `exec()` from returning. A native transient parent
+  (`setTransientParent`) blocks them just the same (tested), so keep them above the owner with
+  `ui/keep_above` (`new KeepAbove(owner, window)`: raised, not activated, on the owner's activation).
 - Quitting never waits forever on an operation thread: after the cancel timeout `main()` stops
   the autosave and leaves with `quick_exit` (Java's daemon threads); `.part` files keep originals safe.
 - BDD steps for a later milestone's feature are stubs (`needs_milestone(w, N, what)`) that skip only
@@ -161,6 +163,10 @@ C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → les
   worker threads that stop decodes nobody wants) behind `Services::thumbnails`; a grid says what it shows with `want`.
   `QTest::mouseDClick(QWidget*)` sends only the double-click event (the driver clicks first) and a drag event needs an
   enter before it, like the platform's.
+- C++ preview: `ui/preview_window` is the top-level window and the controller (settle, generation, one cancellable load job whose
+  work function copies what it needs), `ui/preview_pane` the one content widget that moves between the window and
+  `MainWindow::outer_splitter()`; showing the window must hand the activation back to the main window (the app-wide key
+  filter needs `focusWidget()`), and closing the main window uses `hide_for_exit` so `preview.enabled` survives.
 - Regression tests must fail without the fix: check by reverting it once (a test that only
   passes by timing, like a row already gone, doesn't count). Click through the window system
   (`QTest::mouseClick(QWindow*, ...)`) when modality matters; widget clicks bypass it.
