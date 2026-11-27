@@ -155,6 +155,12 @@ C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → les
   Copy; widgets never keep raw `TreeNode*`/row pointers across events (copy the path).
 - Helpers that report "refused" need a positive control in the same test, or they pass by never
   delivering the event.
+- C++ view modes: Details is `FileTable`, every other view is the tab's `FileGrid`, which has no model of its own (it
+  draws the table's items and uses its selection and focus models, so new commands need no view-specific code); Space
+  marking lives in `FileTable`. Thumbnails: `img/thumbs` (keys by file version + load size, pixel-bounded LRU, two
+  worker threads that stop decodes nobody wants) behind `Services::thumbnails`; a grid says what it shows with `want`.
+  `QTest::mouseDClick(QWidget*)` sends only the double-click event (the driver clicks first) and a drag event needs an
+  enter before it, like the platform's.
 - Regression tests must fail without the fix: check by reverting it once (a test that only
   passes by timing, like a row already gone, doesn't count). Click through the window system
   (`QTest::mouseClick(QWindow*, ...)`) when modality matters; widget clicks bypass it.

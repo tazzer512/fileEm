@@ -163,6 +163,8 @@ public:
     platform::volumes::VolumeMonitor& volume_monitor() { return *volumes_; }
 
     QToolBar* toolbar() const { return toolbar_; }
+    /// The toolbar's View menu: Explorer's views with the active tab's checked (rebuilt now, and at every opening).
+    QMenu* view_menu();
     /// The toolbar's actions by object name ("back", "forward", "up", "refresh", "hidden", ...).
     QAction* toolbar_action(const QString& name) const;
     /// Whether anything is still loading (tabs, the tree).
@@ -186,6 +188,7 @@ public:
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
+    void changeEvent(QEvent* event) override;
 
 private:
     bool handle_key(QKeyEvent* e, QWidget* focus);
@@ -232,6 +235,7 @@ private:
     QWidget* function_bar_ = nullptr;
     std::vector<QPushButton*> fkeys_;
     QToolBar* toolbar_ = nullptr;
+    QMenu* view_menu_ = nullptr;
     QtTicker ticker_;
     std::unique_ptr<Autosave> autosave_;
     std::unique_ptr<platform::volumes::VolumeMonitor> volumes_;

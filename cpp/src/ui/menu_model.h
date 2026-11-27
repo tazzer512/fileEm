@@ -10,6 +10,8 @@
 #include <string_view>
 #include <vector>
 
+#include "core/view_mode.h"
+
 namespace fileem::ui::menu {
 
 struct Item {
@@ -71,6 +73,10 @@ struct BackgroundState {
 
 /// The menu of the empty space in the list: the folder itself.
 Items background_menu(const std::filesystem::path& dir, const BackgroundState& state, const Environment& env);
+
+/// Explorer's eight views with the shortcut of each, the one with `view_id` checked (the View submenu, the view
+/// button and the toolbar's View menu).
+Items view_items(const std::string& view_id);
 
 /// The Sort by choices of a list: the columns, then the direction (the submenu of the empty-space menu).
 Items sort_items(const std::string& sort_id, bool ascending);

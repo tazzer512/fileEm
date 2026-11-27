@@ -9,8 +9,7 @@ What exists: milestones M0 (build, test and CI scaffolding), M1 (core utilities 
 M2 (background jobs, session file, bookmarks, search history; no UI), M3 (the file operation engine:
 copy, move, delete, Trash, ZIP; no UI) and M4 (platform services: shell, drives and eject, folder
 watcher, file clipboard; no UI), M5 (image readers, preview text, file search; no UI) and M6 (the main window:
-folder tree, Details list, navigation; the first milestone with a usable window), M7 (file commands, dialogs, clipboard, progress window, Properties) and M8 (tabs, the second side, F-key bar, the whole session, SIGTERM). M9 (context menus) and M10 (drag & drop, selection box). `fileem` starts and browses folders; everything else (M11 to M16) is still to do: view
-modes other than Details, preview, search window, bookmarks UI, themes and icons yet (see "Main window (M6)" below).
+folder tree, Details list, navigation; the first milestone with a usable window), M7 (file commands, dialogs, clipboard, progress window, Properties) and M8 (tabs, the second side, F-key bar, the whole session, SIGTERM). M9 (context menus), M10 (drag & drop, selection box) and M11 (the eight view modes, item sizes, thumbnails). `fileem` starts and browses folders; everything else (M12 to M16) is still to do: preview, search window, bookmarks UI, themes and icons yet (see "Main window (M6)" below).
 
 ## Prerequisites
 
@@ -105,7 +104,7 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
 - **Skips**: `@manual` always; `@linux` on Windows; `@windows` on Linux. A step can skip its
   scenario (`throw SkipScenario{"reason"}`), e.g. when the OS refuses symlinks.
 - **Milestone gating**: a scenario's milestone is its highest `@M<n>` tag. The CMake cache
-  variable `FILEEM_BDD_MILESTONE` (default 8 since M8; set it to the last finished milestone, e.g.
+  variable `FILEEM_BDD_MILESTONE` (default 11 since M11; set it to the last finished milestone, e.g.
   `cmake --preset linux-gcc-debug -DFILEEM_BDD_MILESTONE=1`) splits the scenarios in two ctest tests:
   - `bdd`: scenarios with milestone <= `FILEEM_BDD_MILESTONE`. **Blocking**: an undefined step
     fails the scenario, like a failing step.
@@ -270,14 +269,39 @@ once the drag ended; internal drags are accepted as Move, drops from other appli
 sources itself after copying). The data is `text/uri-list`, so file managers accept it. Tests: `QDrag::exec` does
 nothing on the offscreen platform, so `ui::drag::set_executor` replaces it (`Driver::drag` delivers enter, move and
 drop inside the drag); the real drag loop and drags to and from other programs are manual checks (the @manual
-scenario). Tabs are not drop targets (Java's neither); grid-view drops come with M11.
+scenario). Tabs are not drop targets (Java's neither); the grid views take drops the same way (M11).
+
+## View modes, item sizes and thumbnails (M11)
+
+Each tab has one of Explorer's eight views (Extra large / Large / Medium / Small icons, List, Details, Tiles, Content;
+view button, toolbar View menu, Ctrl+Shift+1..8, Ctrl+wheel). Details is the `FileTable`; the others are one `FileGrid`
+per tab, made on first use, that draws the table's items and uses its selection and focus models (so commands, status
+line, sorting and Space marking are the same everywhere). The view and sort buttons sit between the address bar and the
+filter; the bottom bar has the size controls (- / slider / +, shown for the icon views and Tiles: steps of x1.25 within
+16-320 px, the slider's middle is the view's own size, a double-click on it resets). Sizes are kept per view and tab,
+the session keys are Java's (`<side>.tab.<i>.view` = `xl-icons`, `large-icons`, ..., `.size` = `large-icons:2,tiles:-0.5`).
+Icons of 48 px and up show thumbnails of images (PNG, JPEG, GIF, BMP, Photoshop, camera raw, JPEG 2000, Netpbm) decoded by
+`img::decode` on two threads at load sizes that are multiples of 32, kept in an LRU bounded by 16M pixels; what is no longer
+in view is not decoded (the running decode is stopped), a file that has no picture is not tried again until it changes.
+
+- **Layers**: toolkit-free `core/view_mode` (modes, steps, `SizeSteps`), `core/grid_layout` (geometry, keys, box),
+  `img/thumbs` (keys, `PixelLru`, `Workers`); Qt `ui/file_grid`, `ui/thumbnails` (`Services::thumbnails`), `ui/view_icons`,
+  `FileTab` (view/sort buttons, size controls), `FileTable` (marking).
+- **Tests**: `view_mode_test`, `thumbs_test`, `ui_views_test`; the scenarios of `ui/view_modes_and_thumbnails` and the
+  Space-marking scenario (`steps/ui_views_steps.cpp`). `Driver::view_widget`, `grid()`, `click_item`, `wheel` are the
+  view-aware hooks; the grid's test hooks are `lanes`, `visible_indices`, `item_rect`, `center_of`, `thumbnail`,
+  `seen_ranges`, `marquee_active`, `drop_index`; `Thumbnails::set_decoder` swaps the decoder threads' decoder, `decodes()`
+  lists what was decoded.
+- **Visual check**: `FILEEM_CONFIG_DIR` is a temp folder and `HOME` can point at a folder of sample files: `fileem --snapshot
+  <out>` writes `<out>-light.png`, `-dark.png`, the menus and `<out>-view-<id>-light|dark.png` for the eight views.
+- Not compiled on Windows yet (CI). The file type icons are still the Qt style's stock ones (M15).
 
 ## Main window (M6)
 
 `fileem` shows one side: the folder tree, and next to it the tab (address bar, filter box, the Details list, status
 line); the toolbar has Back, Forward, Up, Refresh and the hidden-files toggle. Two sides, preview, theme and About are
 disabled placeholders in the toolbar (M8 added tabs, the second side and the F-key bar, see below).
-**What the C++ app still lacks** (open milestones): view modes other than Details and thumbnails (M11), the preview (M12),
+**What the C++ app still lacks** (open milestones): the preview (M12),
 search window (M13), bookmarks and the eject flow (M14), themes, icons (the Qt style's stock icons stand in) and About
 (M15), packaging (M16).
 
@@ -375,7 +399,7 @@ operation. The F-key bar (`build_function_bar`, buttons named `fkey-F2` ... `fke
 command and puts the focus in the list first; F5/F6 are disabled without the second side; F3 (preview) is disabled
 until M12. `refresh_dirs` and `show_created` refresh every tab and tree on both sides. The window title is
 "<folder> — fileEm" (Java's tabChanged). Session: both sides save `<id>.tabs`, `.selected`, `.tab.<i>` (+ `.view`,
-`.size`, kept as the strings Java wrote: the C++ app only has Details until M11), `.treeWidth`; `dual`, `split.sides`;
+`.size`, parsed since M11), `.treeWidth`; `dual`, `split.sides`;
 tab entries of other keys (theme, preview, ...) are untouched, `remove_prefix("<id>.tab.")` drops the tabs that are
 gone. A tab that is still being opened saves the folder it was asked to open (`FileTab::saved_dir`), never the home
 folder. Window geometry reads the doubles Java writes (`window.w` is "1100.0": `get_int` returned the default, so the
@@ -387,8 +411,7 @@ asking. `commitDataRequest` (Windows logoff/shutdown query, and X11 XSMP when Qt
 (`end_session()`), since the end can still be vetoed; the operations are stopped on `QCoreApplication::aboutToQuit`
 (`cancel_all_and_wait`, 3 s). Both paths are unverified on Windows until CI. Tests: `ui_tabs_test` (34 cases),
 `steps/ui_tabs_steps.cpp` (tabs and dual-pane, the session scenarios, the Java-shared session), the SIGTERM and refresh
-steps at the end of `steps/ui_progress_steps.cpp`. Not done (later milestones): view modes (M11; "New tabs open in the current folder and view" is skipped
-at its Tiles step), theme and preview keys in the session are only preserved, not written (M12/M15), Windows
+steps at the end of `steps/ui_progress_steps.cpp`. Not done (later milestones): theme and preview keys in the session are only preserved, not written (M12/M15), Windows
 end-of-session and `ReadDirectoryChangesW` unverified until CI.
 
 ## Context menus (M9)
@@ -406,7 +429,7 @@ is outlined while the menu is open. Commands: Duplicate, Compress / Extract here
 selected), Paste into folder, Copy path, Open in new tab / other side / terminal, Show in file manager, Copy / Move to
 other side (enabled with the second side), New > Folder / Text file, Sort by, Show hidden files, bookmarks
 (`MainWindow::bookmarks()`, Ctrl+D). Rename moves the tabs of both sides and the bookmarks. Disabled until their
-milestones: Search in folder (M13), Eject (M14), the View submenu has Details only (M11).
+milestones: Search in folder (M13), Eject (M14); the View submenu has the eight views since M11.
 Paste is left out of a file's menu while the clipboard has no files (as in Java); the empty-space and tree menus show it disabled. Ctrl+D toggles the folder's bookmark from any focus.
 Test steps: `tests/bdd/steps/ui_menu_steps.cpp` read menus two ways: the model (`the file menu offers ...`, no popup)
 and the `QMenu` a real right click opened (`I choose ... in the menu of ...`; `Driver::right_click_row`).

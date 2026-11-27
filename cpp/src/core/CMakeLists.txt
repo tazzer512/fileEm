@@ -7,6 +7,7 @@ add_library(fileem_core STATIC
     autosave.cpp
     bookmarks.cpp
     columns.cpp
+    grid_layout.cpp
     dnd.cpp
     dispatcher.cpp
     eta.cpp
@@ -29,7 +30,8 @@ add_library(fileem_core STATIC
     properties.cpp
     search_history.cpp
     session.cpp
-    text.cpp)
+    text.cpp
+    view_mode.cpp)
 target_include_directories(fileem_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/.." "${CMAKE_CURRENT_BINARY_DIR}/generated")
 find_package(Threads REQUIRED)

@@ -12,8 +12,8 @@ for **Windows 11 (x64)** and **Linux (X11 and Wayland)**. macOS is not a target.
 see `spec/README.md`). It was written before any C++ code. A milestone is done when its
 scenarios pass on Linux and Windows in CI, plus its unit tests.
 
-**Status (2026-11-26)**: M0–M10 done (Linux GCC verified locally; Windows/MSVC and Clang
-only through CI, not yet run). Next: M11 (the gate is 10; the @M8 scenario "New tabs open in the current folder and view" still ends skipped at an M11 step, see M8's entry). M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
+**Status (2026-11-26)**: M0–M11 done (Linux GCC verified locally, Clang built locally; Windows/MSVC
+only through CI, not yet run). Next: M12 (the gate is 11). M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
 `CPP.md`) is the last finished milestone: raise it when a milestone lands.
 
 | Milestone | Scope | Scenarios (highest `@M` tag) | Status |
@@ -26,10 +26,10 @@ only through CI, not yet run). Next: M11 (the gate is 10; the @M8 scenario "New 
 | M5 | Image readers, preview text, file search | 44 | done |
 | M6 | Main window: tree, Details list, navigation, address, filter | 40 | done |
 | M7 | Dialogs, clipboard, progress window, properties | 26 | done |
-| M8 | Tabs, second side, F-key bar, session restore | 17 | done (1 scenario skipped until M11) |
+| M8 | Tabs, second side, F-key bar, session restore | 17 | done |
 | M9 | Context menus and their commands | 13 | done |
 | M10 | Drag & drop, selection box | 11 | done (1 @manual scenario: drags with other programs) |
-| M11 | View modes, item sizes, thumbnails | 25 | open |
+| M11 | View modes, item sizes, thumbnails | 25 | done |
 | M12 | Preview pane | 14 | open |
 | M13 | Search window | 8 | open |
 | M14 | Bookmarks UI, drives in the tree, eject flow | 14 | open |
@@ -391,7 +391,7 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   2 s autosave, SIGTERM handling on Linux, end-session handling on Windows.
 - **Done when**: scenarios pass; a session written by the Java app restores the same tabs.
 - **Carried over from M7**: done. The M8 stubs are gone; "Keep both", "Two operations ask at once" and "Our own operations refresh every tab and tree" run for real, and the SIGTERM hook exists.
-- **Status**: done, gate 8. All 17 @M8 scenarios are defined; 15 pass, 2 end *skipped* on steps that belong to later milestones (the features are frozen): "Copy and move to the other side need the second side" at `"Copy to other side" and "Move to other side" are disabled in the file menu` (done in M9: `... are disabled/enabled in the file menu` are real steps, the scenario passes) and "New tabs open in the current folder and view" at `fileEm is showing "a" in the "Tiles" view` (needs view modes, **M11**: also define `the new tab shows ... in the ... view`; until then tabs only carry the view id string). The stubs are `needs_milestone(...)` in `steps/ui_tabs_steps.cpp`; replace them when those milestones land.
+- **Status**: done, gate 8. All 17 @M8 scenarios are defined; 15 passed and 2 ended *skipped* on steps that belonged to later milestones (the features are frozen): "Copy and move to the other side need the second side" (done in M9: `... are disabled/enabled in the file menu` are real steps) and "New tabs open in the current folder and view" (done in M11: `fileEm is showing "a" in the "Tiles" view` and `the new tab shows ... in the ... view` are real steps, the scenario passes). Both stubs were `needs_milestone(...)` in `steps/ui_tabs_steps.cpp`.
 
 ### M9 — Context menus
 
@@ -420,7 +420,7 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
     removed from that line (nothing else edited; `check_coverage.py` OK); the C++ file menu behaves like Java (Paste
     only with files on the clipboard; the empty-space and tree menus keep a disabled item, as in Java).
   - "Search in folder" and "Eject" are in the menus but disabled until M13 / M14 (the model's
-    `Environment::search` / `eject` switch them on). The View submenu has only Details until M11.
+    `Environment::search` / `eject` switch them on). The View submenu got its eight views in M11.
   - The window now owns a `Bookmarks` (add/remove from the menus, Ctrl+D, rename relocates it); the trees' Bookmarks
     section, its menu items in the tree and the Manage window are M14 (the model already has the bookmark menu).
   - Rename moves the tabs of *both* sides (Java did too; the M7 port only moved the active tab) and the bookmarks.
@@ -429,7 +429,7 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   - Compress / Extract select their result through `run_operation(..., finished)`.
   - Test driver: the default fake Trash has none, so the menu steps install a `TestTrash` (the Java machine has one).
   - `fileem --snapshot` also writes `<out>-menu-light.png` / `-dark.png` (the file menu of the first row).
-  - The grid's menus (`"b.txt" is selected and the menu offers "Open"`) are an M11 step (stub).
+  - The grid's menus (`"b.txt" is selected and the menu offers "Open"`) became a real step in M11.
   - Open: the tree has no Menu-key handling (Java neither).
 
 ### M10 — Drag & drop and the selection box
@@ -475,7 +475,7 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   - Autoscroll while a *file drag* is over the list's edge is not implemented (Java's TableView has none either).
   - The box needs no rows to start (empty space clears the selection first, Shift/Ctrl keep it as the box's base,
     like Java's `isEmpty` row handler plus `Marquee`).
-  - Grid-view DnD and the grid box are M11.
+  - Grid-view DnD and the grid box landed in M11 (`FileGrid`).
 
 ### M11 — View modes, item sizes, thumbnails
 
@@ -490,6 +490,56 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   file version, late results dropped by a request counter.
 - **Watch out**: keep per-layout work O(visible items); List's column width is cached per
   item change.
+- **Status**: done, gate 11. All 25 @M11 scenarios pass (the 24 of `ui/view_modes_and_thumbnails` run as 31 with the
+  size-button outline's examples, plus the Space-marking scenario of `ui/columns_and_keyboard`); the stubs of the
+  M8 and M9 scenarios are real steps and the `bdd-stubs` fixture now uses an M12 stub (`fileEm is showing <tmp> with
+  the preview on`, skipped in @M11, pending in @M12; its ctest runs at `--milestone 11`). Toolkit-free: `core/view_mode`
+  (the eight modes in Explorer's order, icon sizes, steps x1.25 clamped 16-320, the slider mapping, `SizeSteps` with the
+  Java session format `large-icons:2,tiles:-0.5`), `core/grid_layout` (the geometry of Java's `FileGrid`: slots, lanes,
+  the scroll bar's room only when the items overflow, `index_at`, `box_hits`, `visible`, `offset_to_show`, key targets,
+  List's column width from the roughly widest 32 names), `img/thumbs` (`load_size`, `supports`, `Key` = file + size + date +
+  load size, `PixelLru<V>` bounded by pixels (16M, as Java), `Workers`: two decoder threads that take the wishes
+  of each owner in order, stop a running decode nobody wants any more and report it as *stopped*, not as a failure; they
+  wait at most 2 s on shutdown and then detach, so a dead mount cannot hold the app). Qt: `ui/thumbnails` (one per window,
+  `Services::thumbnails`: results become `QImage`s in the LRU, failures are remembered per key, the views get one `ready`
+  per batch), `ui/file_grid` (a `QWidget` that paints the items itself and owns a `QScrollBar`; it takes the table's items,
+  selection and focus models), `ui/view_icons` (the bar's icons drawn in code, redrawn on `PaletteChange`; M15 may replace
+  them), `FileTab` (a stack of the table and the lazily made grid, the view and sort `QToolButton`s with menus
+  rebuilt at every opening, the size buttons and slider, Ctrl+wheel), `FileTable` (Space marking), `MainWindow` (the
+  toolbar's View menu, Ctrl+Shift+1..8, Ctrl++ / Ctrl+-), `menu::view_items` (also the View submenu of the empty-space
+  menu). Unit tests: `view_mode_test` (modes, sizes, session format, grid geometry), `thumbs_test` (load sizes, LRU, workers),
+  `ui_views_test` (shared selection, marking, session sizes, stale thumbnails, load sizes, damaged and lying pictures, a
+  20,000-item folder, drops). Decisions and deviations:
+  - **Scenario fixes** (`ui/columns_and_keyboard`, "Space marks items that stay while the arrows move the cursor"; the
+    scenario was wrong about Java, `check_coverage.py` OK): (1) the first step selected a.txt before pressing Space, and
+    Java's `toggleFocused` then *clears* it; the traced test only focuses index 0: `I select "a.txt"` became
+    `I focus "a.txt"`. (2) The grid part said Large icons, Down, and `I type "my f" and press "Space"`: the Java test uses
+    Small icons, RIGHT (Down in Large icons jumps a row, which with five items is the last item) and types "my f" in one go;
+    the lines now say `Small icons`, `I press "Right"`, `I type "my f"`.
+  - Painting, not cell widgets: the grid draws the visible items from the model and asks the thumbnail cache by key at
+    paint time, so a reused cell can never show another file's picture; Java's per-cell request counter has no counterpart
+    because there is no cell. A decode that arrives late is only cached. `want` replaces what a grid shows, in view order:
+    scrolling away drops the queued decodes and stops the running ones (unit-tested with a held decoder; fails without the
+    stop).
+  - Java's `loadSize` is `(px + 31) / 32 * 32` (48 px icons load at 64, not 48); kept. Failures are remembered per file
+    version **and load size**, as in Java.
+  - A new tab opens in the view of the active one, **not** with its item sizes (Java's `ExplorerSide.newTab`); the M8
+    unit test that expected the sizes too was changed (it had assumed it).
+  - The session keys `<side>.tab.<i>.view` / `.size` are parsed now: an unknown view id means Details, a size entry for
+    a view that cannot be sized, garbage and NaN are skipped, values beyond the limits are clamped, and sizes are written
+    back in the canonical form (three decimals, no trailing zeros).
+  - Space marking (`FileTable::is_marking`, shared by both views): Space toggles the focused item and starts marking,
+    plain arrows and typed names then only move the focus, Shift+arrows, a click, Ctrl+A and another folder end it, a
+    refresh keeps it. Ctrl+Space toggles in the grid too (Qt does it in the table).
+  - The whole slot of an item drags it and a press elsewhere starts the box (Java's grid; the Details rows drag only by
+    icon and name); a click on a selected item among several waits for the release so the group can be dragged.
+  - Ctrl+Shift+digit also accepts the symbols a US keyboard reports under Shift (Shift+1 is "!"); the wheel scrolls 40 px
+    per 120 units, Ctrl+wheel steps through the views (up: bigger).
+  - The filter box is a fixed 70% of a default `QLineEdit`'s width (the scenario says 66-74%).
+  - The items' icons are still the Qt style's stock folder and file icons (themes and file type icons are M15).
+  - `fileem --snapshot` also writes `<out>-view-<id>-light.png` / `-dark.png` for the eight views.
+  - Not done on purpose: nothing of M11's list is open. Visual checks were made on the snapshots of all eight views in
+    both palettes.
 
 ### M12 — Preview pane
 
@@ -693,6 +743,36 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   Java app; the same wait (`after_drag`) is kept, tested by dropping inside an executor and checking that no
   dialog exists until it returned (fails without the wait).
 - M10 review fixes: (1) A press must not keep a pointer into the model: `FolderTree` kept the pressed `TreeNode*` until the drag distance was passed, and a Quick access reload, a watcher sync or a drive unmount frees nodes meanwhile (ASan use-after-free). It keeps a copy of the path now; the test reloads Quick access between press and move and fails under `linux-asan` with the pointer. Keep copies of what an armed gesture needs, never node pointers. (2) A foreign drag that does not offer Copy is ignored (see above); test: enter/move with Move only, with a Copy-offering positive control. (3) A drag start never asks the file system: `drag::image`/`drag::start` take `Item{path, directory}` from the listing (`FileEntry::is_directory`, tree items are folders); the throwing `fs::is_directory` threw on a self-referencing symlink (terminate in an event handler) and would hang on a dead mount. Audit: no `fs::` call is left in `ui/dnd.cpp`, `core/dnd.cpp` or the drag/drop handlers of `FileTable`/`FolderTree`. (4) A test of "refused" must send the platform's enter then move (a bare move is never accepted, so the check passed vacuously) and carry a positive control with the same helper; the step for the list also built the wrong path (`<tmp>/x.txt`, not the shown folder's) and only the control exposed it. (5) Dropped paths are cleaned (`dnd::clean`: lexically normal, no trailing separator) and the "already in the target" rule compares with `is_same_or_inside` both ways (case-insensitive on Windows) instead of raw `fs::path ==`. (6) The step file's header said "real QDrag runs"; it now says what runs.
+- M11: done, gate raised to 11. Lessons: (1) `QTest::mouseDClick(QWidget*, ...)` sends **one** `MouseButtonDblClick` event
+  and no press or release (unlike the `QWindow*` overload): a hand's double click is click, `mouseDClick`, release
+  (`Driver::click_item`), and a double-click handler must select the item itself when its press never came. (2) A
+  `QDragMoveEvent` sent without a `QDragEnterEvent` before it is not delivered at all (`sendEvent` returns false): send
+  both, like the platform. (3) A decode's wish has to leave the queue when the decode ends, or a worker takes the same
+  key again before the UI collected the result; a decode that was stopped reports `stopped` (not a failure, not
+  remembered) and the owners are asked again, or a re-wanted picture would never load. (4) The box's hit test must only
+  walk the lanes and lines that exist: a box dragged to 1e9 px walked millions of empty slots and hung the unit test.
+  (5) A drawn icon keeps the colour of the palette it was made in: the snapshot's palette switch showed a dim "-" and
+  "+" until the icons were redrawn on `PaletteChange`. (6) A widget added to a stack gets its geometry only at the next
+  layout pass: set it (`setGeometry(stack->rect())`) before asking it to scroll an item into view. (7) `pkill -f <name>`
+  in a tool command kills the shell running it (the pattern is in its own command line). (8) Scenario steps that click
+  item names must not clash with the existing `I click {string}` (the progress row's button): that step is now the one
+  dispatcher (`click_in_view` first, the progress button otherwise).
+- M11 review fixes: (1) A grid that is not shown must ask for nothing: `want_thumbnails` forgets and returns while the
+  grid is hidden and `hideEvent` drops its queued decodes (a Details tab, a background tab, a restored tab whose
+  `new_tab` first inherited an icon view all decoded pictures nobody saw, ahead of the visible ones). Test: a held
+  decoder, icon view -> Details drops the queue and browsing decodes nothing; a background tab. (2) A test whose
+  detached worker thread outlives it must capture shared state by value (`shared_ptr` flags), or ASan reports
+  stack-use-after-return in the thread; `[views],[thumbs],[view],[grid],[tabs]` are clean under linux-asan now. (3)
+  Ctrl+Shift+1..8 are eight `QAction`s with `QKeySequence("Ctrl+Shift+n")` on the main window, not key-code matching (round
+  2 of the review): `nativeVirtualKey()` means different things per platform (X11/Wayland: the keysym *with* Shift applied;
+  macOS: `kVK_*`, where 0x31..0x38 are Space, Escape, Shift ... and 0x61..0x68 are F-keys; Caps Lock turns Ctrl+Shift+F into
+  0x66), so a code fallback misses on Linux and misfires on macOS and with Caps Lock. Qt's shortcut map asks the platform
+  key mapper for every key an event can mean on the user's layout, which is what Java's DIGITn gives. They work from a text
+  field too, as Java's scene filter does. The offscreen platform has no layout, so tests send `Key_1..8` through the
+  window system and check the negatives (modifier-only keys, letters, F6, Space, no Ctrl/Shift switch nothing); the
+  shortcut test fails without the shortcuts. (3a) Round 3: the actions do not cover layouts with the digits on the Shift level (AZERTY, Czech: Qt treats Shift as consumed by the digit and offers only `Ctrl+Shift+&`), so `handle_key` also takes `Key_1..8` with Ctrl+Shift and no Alt (a letter or modifier can never be `Key_1..8`; when an action matched, the key is never delivered). The test sends such a KeyPress straight to the focus widget and fails without that branch; its comment no longer claims layouts the offscreen platform cannot show. (3b) A test that a grid shown again asks again (Details -> icon view gets a
+  picture; a re-selected tab has wishes) fails without `showEvent`'s `relayout`. (4) The `Workers::started()` log is capped (10,000). (5) A test compared a value with itself; it checks the canonical
+  clamped state now. (6) `Thumbnails::set_decoder` clears the cache and the failures, as its comment says.
 
 ### Scenario wording to review (not changed: the features are frozen during the port)
 
@@ -725,8 +805,9 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   compares as a set, Home first). `ui/columns_and_keyboard.feature` sorting: folders are ordered by
   the column too, as in Java. `ui/folder_tree_and_watching.feature` "the partly shown last row
   a59": the tree can't scroll past its last row; the step scrolls as far as it can.
-- `ui/columns_and_keyboard.feature` Space marking (@M11): "select a.txt, press Space → a.txt is
-  selected" conflicts with a plain toggle; settle it in M11.
+- `ui/columns_and_keyboard.feature` Space marking (@M11): fixed in M11 (the scenario was wrong about Java, see
+  M11's entry: the first step focuses a.txt instead of selecting it, the grid part uses Small icons and Right, as the Java
+  test does).
 
 ## Risks
 

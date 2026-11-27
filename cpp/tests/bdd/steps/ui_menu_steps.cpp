@@ -220,8 +220,12 @@ const fileem::bdd::Step menu_shown_for("the menu is shown for {string}", [](Worl
 });
 
 const fileem::bdd::Step selected_and_menu_offers("{string} is selected and the menu offers {string}",
-                                                 [](World& w, const StepArgs&) {
-                                                     needs_milestone(w, 11, "the grid's menus");
+                                                 [](World& w, const StepArgs& a) {
+                                                     Driver& d = w.app();
+                                                     QMenu* menu = wait_open_menu(w);
+                                                     expect(d.selected_names() == split_names(a.str(0)),
+                                                            "\"" + join(d.selected_names()) + "\" is selected");
+                                                     offers(w, view_of(menu), split_names(a.str(1)));
                                                  });
 
 const fileem::bdd::Step file_menu_offers("the file menu offers {string}", [](World& w, const StepArgs& a) {

@@ -65,7 +65,7 @@ Feature: Columns, list keyboard and selection keys
   Scenario: Space marks items that stay while the arrows move the cursor
     Given the files "a.txt, b.txt, c.txt, my file.txt, z.txt"
     And fileEm is showing <tmp>
-    When I select "a.txt"
+    When I focus "a.txt"
     And I press "Space"
     Then "a.txt" is selected
     When I press "Down" twice
@@ -78,12 +78,12 @@ Feature: Columns, list keyboard and selection keys
     Then the focus is on "z.txt" and "a.txt" is selected
     When I press "Space"
     Then "a.txt, z.txt" is selected
-    When I switch to the "Large icons" view and mark "my file.txt" with Space
+    When I switch to the "Small icons" view and mark "my file.txt" with Space
     Then "a.txt, my file.txt, z.txt" is selected
     When I click "c.txt"
-    And I press "Down"
+    And I press "Right"
     Then "my file.txt" is selected
-    When I type "my f" and press "Space"
+    When I type "my f"
     Then the type-ahead continues with the space and "my file.txt" is selected
 
   @new

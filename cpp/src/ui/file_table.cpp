@@ -230,13 +230,37 @@ void FileTable::select_only(int row) {
     }
 }
 
+void FileTable::select_range(int from, int to, bool keep) {
+    const int count = model_.rowCount();
+    if (count <= 0) {
+        return;
+    }
+    from = std::max(0, std::min(count - 1, from));
+    to = std::max(0, std::min(count - 1, to));
+    selectionModel()->select(QItemSelection(model_.index(std::min(from, to), 0),
+                                            model_.index(std::max(from, to), columns::kCount - 1)),
+                             keep ? QItemSelectionModel::Select : QItemSelectionModel::ClearAndSelect);
+    focus_row(to);
+}
+
+void FileTable::toggle_row(int row) {
+    if (row < 0 || row >= model_.rowCount()) {
+        return;
+    }
+    selectionModel()->select(QItemSelection(model_.index(row, 0), model_.index(row, columns::kCount - 1)),
+                             QItemSelectionModel::Toggle);
+    focus_row(row);
+    anchor_ = model_.index(row, 0);
+}
+
 void FileTable::toggle_focused() {
     type_ahead_.reset();  // the next letter starts a new name
     const int row = focused_row();
     if (row < 0) {
         return;
     }
-    selectionModel()->select(model_.index(row, 0), QItemSelectionModel::Toggle | QItemSelectionModel::Rows);
+    toggle_row(row);
+    marking_ = true;
 }
 
 void FileTable::ensure_visible(int row) {
@@ -342,7 +366,11 @@ void FileTable::type_character(const QString& typed) {
     const std::string wanted = text::to_lower(prefix);
     for (int r = 0; r < model_.rowCount(); ++r) {
         if (text::to_lower(model_.entry(r).name()).rfind(wanted, 0) == 0) {
-            select_only(r);
+            if (is_marking()) {
+                focus_row(r);  // while items are marked a typed name only moves the focus
+            } else {
+                select_only(r);
+            }
             ensure_visible(r);
             break;
         }
@@ -365,6 +393,28 @@ void FileTable::keyPressEvent(QKeyEvent* event) {
     }
     const int key = event->key();
     const int rows = model_.rowCount();
+    const bool movement = key == Qt::Key_Up || key == Qt::Key_Down || key == Qt::Key_PageUp ||
+                          key == Qt::Key_PageDown || key == Qt::Key_Home || key == Qt::Key_End;
+    if (movement && !(mods & (Qt::ControlModifier | Qt::AltModifier)) && is_marking() && rows > 0) {
+        if (mods & Qt::ShiftModifier) {
+            marking_ = false;  // a range ends the marking; the arrows below select it as usual
+        } else {
+            // plain arrows only move the focus (like Ctrl+arrows), so the marks stay
+            const int cur = std::max(0, focused_row());
+            const int page = std::max(1, visible_rows() - 1);
+            const int target = key == Qt::Key_Up         ? cur - 1
+                               : key == Qt::Key_Down     ? cur + 1
+                               : key == Qt::Key_PageUp   ? cur - page
+                               : key == Qt::Key_PageDown ? cur + page
+                               : key == Qt::Key_Home     ? 0
+                                                         : rows - 1;
+            const int to = std::max(0, std::min(rows - 1, target));
+            focus_row(to);
+            ensure_visible(to);
+            event->accept();
+            return;
+        }
+    }
     if ((key == Qt::Key_Home || key == Qt::Key_End) && !(mods & Qt::ControlModifier) && rows > 0) {
         // Qt's Home / End go to the first / last column; here they go to the first / last row
         const int target = key == Qt::Key_Home ? 0 : rows - 1;
@@ -401,6 +451,7 @@ void FileTable::mousePressEvent(QMouseEvent* event) {
     const QPoint pos = event->position().toPoint();
     const QModelIndex hit = indexAt(pos);
     if (event->button() == Qt::LeftButton) {
+        marking_ = false;  // a click makes the selection another way: arrows select again
         press_pos_ = pos;
         mouse_pos_ = pos;
         if (hit.isValid() && hit.column() == name_column() && pos.x() <= name_content_right(hit.row()) + 4) {

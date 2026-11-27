@@ -39,8 +39,11 @@ add_executable(fileem_unit_tests
     ui_progress_test.cpp
     ui_menus_test.cpp
     ui_tabs_test.cpp
+    ui_views_test.cpp
     text_test.cpp
+    thumbs_test.cpp
     trash_test.cpp
+    view_mode_test.cpp
     volumes_test.cpp)
 target_link_libraries(fileem_unit_tests PRIVATE Qt6::Test fileem_ui fileem_img_qt fileem_img fileem_fixtures_qt fileem_platform fileem_ops fileem_core Catch2::Catch2WithMain)
 target_compile_definitions(fileem_unit_tests PRIVATE FILEEM_REPO_ROOT="${FILEEM_REPO_ROOT}"

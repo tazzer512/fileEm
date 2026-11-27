@@ -135,12 +135,11 @@ FileTab* ExplorerSide::new_tab(const fs::path& dir, bool select) {
     const FileTab* from = active_tab();
     auto* tab = new FileTab(services_, show_hidden_, dir);
     if (from != nullptr) {
-        tab->set_view_id(from->view_id());  // new tabs open in the view you're using
-        tab->set_size_steps(from->size_steps());
+        tab->set_view_mode(from->view_mode());  // new tabs open in the view you're using (not its sizes: Java)
     }
     const int index = tabs_->addTab(tab, QString());
     update_title(tab);
-    tab->table()->set_menu_provider([this, tab]() -> QMenu* { return file_menu_ ? file_menu_(tab) : nullptr; });
+    tab->set_menu_provider([this, tab]() -> QMenu* { return file_menu_ ? file_menu_(tab) : nullptr; });
     connect(tab, &FileTab::navigated, this, [this](FileTab* t) {
         update_title(t);
         if (t == active_tab()) {

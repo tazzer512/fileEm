@@ -14,6 +14,9 @@ namespace fileem::ui {
 /// `run` is called with the id of the item the user picks.
 QMenu* render_menu(QWidget* parent, const menu::Items& items, std::function<void(const std::string&)> run);
 
+/// Fills an existing menu (the view and sort buttons' own, rebuilt at every opening) with the items.
+void fill_menu(QMenu* menu, const menu::Items& items, const std::function<void(const std::string&)>& run);
+
 /// The text of an action as the model names it: no mnemonic doubling, no shortcut hint.
 std::string action_label(const QAction* action);
 

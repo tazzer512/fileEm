@@ -52,11 +52,7 @@ Item bookmark_toggle(const Environment& env) {
 }
 
 Item view_menu(const std::string& view_id) {
-    // the other seven views arrive with the view modes
-    Item details = action("view:details", "Details");
-    details.checkable = true;
-    details.checked = view_id == "details";
-    return submenu("View", {details});
+    return submenu("View", view_items(view_id));
 }
 
 }  // namespace
@@ -65,6 +61,18 @@ bool is_zip(const std::filesystem::path& p) {
     std::string name = fs_util::display_name(p);
     std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
     return name.size() >= 4 && name.compare(name.size() - 4, 4, ".zip") == 0;
+}
+
+Items view_items(const std::string& view_id) {
+    Items out;
+    for (view::Mode m : view::kAll) {
+        const view::Info& info = view::info(m);
+        Item i = action(std::string("view:") + info.id, info.label, "Ctrl+Shift+" + std::to_string(view::index(m) + 1));
+        i.checkable = true;
+        i.checked = view_id == info.id;
+        out.push_back(std::move(i));
+    }
+    return out;
 }
 
 Items sort_items(const std::string& sort_id, bool ascending) {

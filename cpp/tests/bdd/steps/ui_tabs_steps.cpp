@@ -341,10 +341,8 @@ const fileem::bdd::Step click_fkey("I click the F-key bar's {string}", [](World&
 
 // ---- scenarios that need a later milestone: skipped up to the gate, pending after it ----
 
-const fileem::bdd::Step view_showing("fileEm is showing {string} in the {string} view",
-                                     [](World& w, const StepArgs&) { needs_milestone(w, 11, "view modes"); });
-const fileem::bdd::Step new_tab_view("the new tab shows {string} in the {string} view",
-                                     [](World& w, const StepArgs&) { needs_milestone(w, 11, "view modes"); });
+const fileem::bdd::Step preview_on("fileEm is showing <tmp> with the preview on",
+                                   [](World& w, const StepArgs&) { needs_milestone(w, 12, "the preview pane"); });
 
 // ---- the session ----
 

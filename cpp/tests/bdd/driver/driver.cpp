@@ -14,6 +14,7 @@
 #include <QPoint>
 #include <QPushButton>
 #include <QThread>
+#include <QWheelEvent>
 #include <QWindow>
 #include <QtTest/QTest>
 #include <algorithm>
@@ -25,6 +26,7 @@
 #include "ops/trash.h"
 #include "platform/shell.h"
 #include "ui/dnd.h"
+#include "ui/file_grid.h"
 #include "ui/file_tab.h"
 #include "ui/file_table.h"
 #include "ui/folder_tree.h"
@@ -275,6 +277,8 @@ Qt::Key key_named(const std::string& name) {
         {"Page Down", Qt::Key_PageDown},
         {"Insert", Qt::Key_Insert},
         {"Period", Qt::Key_Period},
+        {"Plus", Qt::Key_Plus},
+        {"Minus", Qt::Key_Minus},
     };
     if (const auto it = names.find(name); it != names.end()) {
         return it->second;
@@ -471,39 +475,83 @@ void Driver::right_click_in_tree(TreeNode* node) {
 
 // ---- context menus ----
 
-QPoint Driver::row_point(const std::string& name) {
-    FileTable& t = table();
-    for (int r = 0; r < t.list_model().rowCount(); ++r) {
-        if (t.list_model().entry(r).name() == name) {
-            t.scrollTo(t.list_model().index(r, 0));
-            const QRect rect = t.visualRect(t.list_model().index(r, 0));
-            return QPoint(rect.left() + 40, rect.center().y());
+int Driver::row_of(const std::string& name) {
+    ui::FileListModel& m = tab().list_model();
+    for (int r = 0; r < m.rowCount(); ++r) {
+        if (m.entry(r).name() == name) {
+            return r;
         }
     }
     throw std::runtime_error("\"" + name + "\" is not in the list");
 }
 
+ui::FileGrid* Driver::grid() {
+    return tab().grid();
+}
+
+QWidget* Driver::view_widget() {
+    FileTab& t = tab();
+    return t.view_mode() == fileem::view::Mode::Details || t.grid() == nullptr ? table().viewport()
+                                                                         : static_cast<QWidget*>(t.grid());
+}
+
+QPoint Driver::row_point(const std::string& name) {
+    const int r = row_of(name);
+    FileTab& t = tab();
+    if (t.view_mode() != fileem::view::Mode::Details && t.grid() != nullptr) {
+        return t.grid()->center_of(r);
+    }
+    FileTable& tb = table();
+    tb.scrollTo(tb.list_model().index(r, 0));
+    const QRect rect = tb.visualRect(tb.list_model().index(r, 0));
+    return QPoint(rect.left() + 40, rect.center().y());
+}
+
+void Driver::click_item(const std::string& name, Qt::KeyboardModifiers modifiers, bool dbl) {
+    const QPoint pos = row_point(name);
+    QWidget* w = view_widget();
+    if (dbl) {
+        // press and release, then the double-click event, then the release of that second click: what a hand does
+        QTest::mouseClick(w, Qt::LeftButton, modifiers, pos);
+        QTest::mouseDClick(w, Qt::LeftButton, modifiers, pos);
+        QTest::mouseRelease(w, Qt::LeftButton, modifiers, pos);
+    } else {
+        QTest::mouseClick(w, Qt::LeftButton, modifiers, pos);
+    }
+    QCoreApplication::processEvents();
+}
+
+void Driver::wheel(int delta, Qt::KeyboardModifiers modifiers) {
+    QWidget* w = view_widget();
+    const QPoint pos = w->rect().center();
+    QWheelEvent e(QPointF(pos), QPointF(w->mapToGlobal(pos)), QPoint(), QPoint(0, delta), Qt::NoButton, modifiers,
+                  Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(w, &e);
+    QCoreApplication::processEvents();
+}
+
 namespace {
-void right_click_at(FileTable& t, const QPoint& pos) {
-    QTest::mousePress(t.viewport(), Qt::RightButton, Qt::NoModifier, pos);
-    QContextMenuEvent ev(QContextMenuEvent::Mouse, pos, t.viewport()->mapToGlobal(pos));
-    QCoreApplication::sendEvent(t.viewport(), &ev);
-    QTest::mouseRelease(t.viewport(), Qt::RightButton, Qt::NoModifier, pos);
+void right_click_at(QWidget* w, const QPoint& pos) {
+    QTest::mousePress(w, Qt::RightButton, Qt::NoModifier, pos);
+    QContextMenuEvent ev(QContextMenuEvent::Mouse, pos, w->mapToGlobal(pos));
+    QCoreApplication::sendEvent(w, &ev);
+    QTest::mouseRelease(w, Qt::RightButton, Qt::NoModifier, pos);
     QCoreApplication::processEvents();
 }
 }  // namespace
 
 void Driver::right_click_row(const std::string& name) {
-    right_click_at(table(), row_point(name));
+    const QPoint pos = row_point(name);
+    right_click_at(view_widget(), pos);
 }
 
 void Driver::right_click_empty() {
-    FileTable& t = table();
-    right_click_at(t, QPoint(t.viewport()->width() / 2, t.viewport()->height() - 3));
+    QWidget* w = view_widget();
+    right_click_at(w, QPoint(w->width() / 2, w->height() - 3));
 }
 
 QMenu* Driver::open_menu() {
-    for (QMenu* m : {table().context_menu(), tree().context_menu()}) {
+    for (QMenu* m : {tab().context_menu(), tree().context_menu()}) {
         if (m != nullptr && m->isVisible()) {
             return m;
         }
@@ -542,7 +590,8 @@ void Driver::select_names(const std::vector<std::string>& names) {
         paths.push_back(tab().list_model().entry(row).path());
     }
     table().restore_selection(paths, true);
-    table().setFocus();
+    tab().view()->setFocus();
+    tab().ensure_visible(table().focused_row());
 }
 
 // ---- fakes ----

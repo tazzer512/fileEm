@@ -1,12 +1,18 @@
 #include "ui/file_tab.h"
 
+#include <QActionGroup>
+#include <QApplication>
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QPointer>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 #include <atomic>
 #include <chrono>
+#include <cmath>
+#include <cstdlib>
 
 #include "core/address.h"
 #include "core/formats.h"
@@ -14,7 +20,10 @@
 #include "core/list_status.h"
 #include "core/listing.h"
 #include "core/os.h"
+#include "ui/context_menu.h"
+#include "ui/menu_model.h"
 #include "ui/qt_text.h"
+#include "ui/view_icons.h"
 
 namespace fileem::ui {
 
@@ -93,25 +102,89 @@ FileTab::FileTab(Services& services, std::function<bool()> show_hidden, const fs
     filter_->setObjectName(QStringLiteral("filter-field"));
     filter_->setPlaceholderText(QStringLiteral("Filter (*, ?)"));
     filter_->setClearButtonEnabled(true);
-    filter_->setMinimumWidth(140);
-    filter_->setMaximumWidth(220);
+    {
+        // about 70% of a default text field's width
+        QLineEdit probe;
+        probe.ensurePolished();
+        filter_->setFixedWidth(static_cast<int>(std::lround(probe.sizeHint().width() * 0.7)));
+    }
     filter_->installEventFilter(this);
     status_ = new QLabel(this);
     status_->setObjectName(QStringLiteral("status-label"));
     status_->setContentsMargins(6, 2, 6, 2);
     status_->setTextInteractionFlags(Qt::NoTextInteraction);
+    stack_ = new QStackedWidget(this);
+    stack_->addWidget(table_);
+
+    view_button_ = make_menu_button(QStringLiteral("View (Ctrl+Shift+1\u20268, Ctrl+wheel)"), QStringLiteral("view-button"));
+    sort_button_ = make_menu_button(QStringLiteral("Sort by"), QStringLiteral("sort-button"));
+    for (QToolButton* b : {view_button_, sort_button_}) {
+        auto* m = new QMenu(b);
+        b->setMenu(m);
+        connect(m, &QMenu::aboutToHide, this, [this] {
+            QTimer::singleShot(0, this, [this] { focus_table(); });
+        });
+    }
+    connect(view_button_->menu(), &QMenu::aboutToShow, this, [this] { view_menu(); });
+    connect(sort_button_->menu(), &QMenu::aboutToShow, this, [this] { sort_menu(); });
+    view_menu();
+    sort_menu();
+
+    smaller_ = new QToolButton(this);
+    smaller_->setObjectName(QStringLiteral("size-smaller"));
+    smaller_->setToolTip(QStringLiteral("Smaller items (Ctrl+\u2212)"));
+    smaller_->setProperty("icon-id", icons::magnify_name(false));
+    bigger_ = new QToolButton(this);
+    bigger_->setObjectName(QStringLiteral("size-bigger"));
+    bigger_->setToolTip(QStringLiteral("Bigger items (Ctrl++)"));
+    bigger_->setProperty("icon-id", icons::magnify_name(true));
+    for (QToolButton* b : {smaller_, bigger_}) {
+        b->setAutoRaise(true);
+        b->setFocusPolicy(Qt::NoFocus);
+    }
+    slider_ = new QSlider(Qt::Horizontal, this);
+    slider_->setObjectName(QStringLiteral("size-slider"));
+    slider_->setRange(-1000, 1000);
+    slider_->setTickPosition(QSlider::TicksBelow);
+    slider_->setTickInterval(1000);  // a tick in the middle: the default size
+    slider_->setFocusPolicy(Qt::NoFocus);
+    slider_->setFixedWidth(110);
+    slider_->setToolTip(QStringLiteral("Item size (middle: default)"));
+    slider_->installEventFilter(this);  // a double-click goes back to the default size
+    connect(smaller_, &QToolButton::clicked, this, [this] { resize_items(-1); });
+    connect(bigger_, &QToolButton::clicked, this, [this] { resize_items(+1); });
+    connect(slider_, &QSlider::valueChanged, this, [this](int value) {
+        if (updating_slider_) {
+            return;
+        }
+        const double p = std::abs(value) < 40 ? 0 : value / 1000.0;  // snaps to the middle
+        set_item_size(view::steps_for_slider(mode_, p));
+    });
+    table_->viewport()->installEventFilter(this);  // Ctrl+wheel steps through the views
 
     auto* top = new QHBoxLayout;
     top->setContentsMargins(6, 6, 6, 6);
     top->setSpacing(6);
     top->addWidget(address_, 1);
+    top->addWidget(view_button_);
+    top->addWidget(sort_button_);
     top->addWidget(filter_);
+    auto* bottom = new QHBoxLayout;
+    bottom->setContentsMargins(0, 0, 0, 0);
+    bottom->setSpacing(2);
+    bottom->addWidget(status_, 1);
+    bottom->addWidget(smaller_);
+    bottom->addWidget(slider_);
+    bottom->addWidget(bigger_);
+    auto* status_bar = new QWidget(this);
+    status_bar->setObjectName(QStringLiteral("status-bar"));
+    status_bar->setLayout(bottom);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     layout->addLayout(top);
-    layout->addWidget(table_, 1);
-    layout->addWidget(status_);
+    layout->addWidget(stack_, 1);
+    layout->addWidget(status_bar);
 
     table_->set_drop_handling([this] { return current_dir_; },
                               [this](const std::vector<fs::path>& files, const fs::path& target) {
@@ -123,7 +196,10 @@ FileTab::FileTab(Services& services, std::function<bool()> show_hidden, const fs
     connect(address_, &AddressBar::done, this, [this] { focus_table(); });
     connect(filter_, &QLineEdit::textChanged, this, [this] { update_predicate(); });
     connect(table_, &FileTable::open_requested, this, &FileTab::open_requested);
-    connect(table_, &FileTable::sort_changed, this, [this] { update_predicate(); });
+    connect(table_, &FileTable::sort_changed, this, [this] {
+        update_predicate();
+        update_sort_button();
+    });
     connect(table_->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
         update_status();
         emit selection_changed();
@@ -131,6 +207,8 @@ FileTab::FileTab(Services& services, std::function<bool()> show_hidden, const fs
     connect(&model_, &QAbstractItemModel::modelReset, this, [this] { update_status(); });
 
     update_predicate();
+    update_icons();
+    update_size_buttons();
     // a restored folder may be gone, or on a mount that hangs: the job finds the nearest existing one
     go(initial, std::nullopt, true, 0, false, true);
 }
@@ -295,14 +373,18 @@ void FileTab::go(const fs::path& dir, std::optional<fs::path> select, bool recor
                 directory_changed();
             }
             table_->stop_typing();
+            table_->stop_marking();  // another folder: arrows select again
             model_.set_entries(std::move(listing.entries));
             if (select_after) {
-                table_->restore_selection({*select_after}, true);
+                restore_selection({*select_after}, true);
             } else {
                 table_->selectionModel()->clearSelection();
                 if (model_.rowCount() > 0) {
                     table_->focus_row(0);
                     table_->scrollToTop();
+                    if (grid_ != nullptr) {
+                        grid_->scroll_to_start();
+                    }
                 }
             }
             update_status();
@@ -405,7 +487,7 @@ void FileTab::refresh() {
                 }
             }
             model_.set_entries(std::move(entries));
-            table_->restore_selection(keep, false);
+            restore_selection(keep, false);
             update_status();
             if (before != after) {
                 emit folders_changed(dir);
@@ -447,7 +529,7 @@ void FileTab::refresh(const fs::path& select) {
                 return;
             }
             model_.set_entries(std::move(entries));
-            table_->restore_selection({select}, true);
+            restore_selection({select}, true);
             update_status();
         },
         [this, gen, dir](const std::string&) {
@@ -531,15 +613,223 @@ void FileTab::update_status() {
     status_->setText(qstr(list_status::text(counts)));
 }
 
+void FileTab::restore_selection(const std::vector<fs::path>& paths, bool scroll) {
+    table_->restore_selection(paths, scroll);
+    if (scroll) {
+        ensure_visible(table_->focused_row());
+    }
+}
+
 void FileTab::select_all() {
     table_->stop_typing();
+    table_->stop_marking();
     table_->selectAll();
 }
 
 void FileTab::focus_table() {
-    table_->setFocus();
+    view()->setFocus();
     if (table_->focused_row() < 0 && model_.rowCount() > 0) {
         table_->focus_row(0);
+    }
+}
+
+// ---- views, sizes, the bar's buttons ----
+
+QWidget* FileTab::view() const {
+    return mode_ == view::Mode::Details || grid_ == nullptr ? static_cast<QWidget*>(table_) : grid_;
+}
+
+bool FileTab::is_list_widget(const QWidget* w) const {
+    return w != nullptr && (table_->isAncestorOf(w) || w == table_ || (grid_ != nullptr && (grid_->isAncestorOf(w) || w == grid_)));
+}
+
+QMenu* FileTab::context_menu() const {
+    if (grid_ != nullptr && grid_->context_menu() != nullptr) {
+        return grid_->context_menu();
+    }
+    return table_->context_menu();
+}
+
+void FileTab::set_menu_provider(std::function<QMenu*()> provider) {
+    table_->set_menu_provider(provider);
+    menu_provider_ = std::move(provider);
+    if (grid_ != nullptr) {
+        grid_->set_menu_provider(menu_provider_);
+    }
+}
+
+void FileTab::ensure_visible(int row) {
+    if (row < 0) {
+        return;
+    }
+    if (mode_ == view::Mode::Details || grid_ == nullptr) {
+        table_->ensure_visible(row);
+    } else {
+        grid_->ensure_visible(row);
+    }
+}
+
+FileGrid& FileTab::ensure_grid() {
+    if (grid_ == nullptr) {
+        grid_ = new FileGrid(*table_, services_.thumbnails, stack_);
+        stack_->addWidget(grid_);
+        grid_->setGeometry(stack_->rect());
+        grid_->set_drop_handling([this] { return current_dir_; },
+                                 [this](const std::vector<fs::path>& files, const fs::path& target) {
+                                     if (services_.drop) {
+                                         services_.drop(files, target);
+                                     }
+                                 });
+        if (menu_provider_) {
+            grid_->set_menu_provider(menu_provider_);
+        }
+        connect(grid_, &FileGrid::open_requested, this, &FileTab::open_requested);
+        grid_->installEventFilter(this);  // Ctrl+wheel steps through the views
+    }
+    return *grid_;
+}
+
+void FileTab::set_view_mode(view::Mode mode) {
+    if (mode == mode_) {
+        return;
+    }
+    const bool had_focus = view()->hasFocus();
+    mode_ = mode;
+    if (mode == view::Mode::Details) {
+        stack_->setCurrentWidget(table_);
+    } else {
+        FileGrid& g = ensure_grid();
+        g.setGeometry(stack_->rect());
+        g.set_mode(mode);
+        g.set_size_steps(sizes_.get(mode));
+        stack_->setCurrentWidget(&g);
+    }
+    update_size_buttons();
+    update_view_button();
+    if (had_focus) {
+        focus_table();
+    }
+    const int lead = table_->focused_row();
+    if (lead >= 0) {
+        ensure_visible(lead);
+        QPointer<FileTab> self(this);
+        QTimer::singleShot(0, this, [self, lead] {
+            if (self) {
+                self->ensure_visible(lead);
+            }
+        });
+    }
+}
+
+void FileTab::set_size_steps(const std::string& state) {
+    sizes_ = view::SizeSteps::restore(state);
+    if (grid_ != nullptr && mode_ != view::Mode::Details) {
+        grid_->set_size_steps(sizes_.get(mode_));
+    }
+    update_size_buttons();
+}
+
+void FileTab::resize_items(int direction) {
+    if (can_resize_items(direction)) {
+        set_item_size(view::clamp_steps(mode_, sizes_.get(mode_) + (direction > 0 ? 1 : -1)));
+    }
+}
+
+void FileTab::set_item_size(double steps) {
+    if (!view::resizable(mode_) || grid_ == nullptr) {
+        return;
+    }
+    sizes_.set(mode_, steps);
+    grid_->set_size_steps(sizes_.get(mode_));
+    update_size_buttons();
+}
+
+void FileTab::update_size_buttons() {
+    const bool show = view::resizable(mode_);
+    for (QWidget* w : {static_cast<QWidget*>(smaller_), static_cast<QWidget*>(slider_), static_cast<QWidget*>(bigger_)}) {
+        w->setVisible(show);
+    }
+    smaller_->setEnabled(can_resize_items(-1));
+    bigger_->setEnabled(can_resize_items(+1));
+    updating_slider_ = true;
+    slider_->setValue(static_cast<int>(std::lround(view::slider_for_steps(mode_, sizes_.get(mode_)) * 1000)));
+    updating_slider_ = false;
+}
+
+void FileTab::update_icons() {
+    const QColor color = palette().color(QPalette::ButtonText);
+    smaller_->setIcon(icons::magnify(false, color));
+    bigger_->setIcon(icons::magnify(true, color));
+    update_view_button();
+    update_sort_button();
+}
+
+void FileTab::changeEvent(QEvent* event) {
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange && smaller_ != nullptr && sort_button_ != nullptr) {
+        update_icons();  // the icons are drawn in the text colour: the theme or mode changed
+    }
+}
+
+QToolButton* FileTab::make_menu_button(const QString& tip, const QString& object_name) {
+    auto* b = new QToolButton(this);
+    b->setObjectName(object_name);
+    b->setToolTip(tip);
+    b->setPopupMode(QToolButton::InstantPopup);
+    b->setAutoRaise(true);
+    b->setFocusPolicy(Qt::NoFocus);
+    return b;
+}
+
+void FileTab::update_view_button() {
+    view_button_->setIcon(icons::view(mode_, palette().color(QPalette::ButtonText)));
+    view_button_->setProperty("icon-id", QString::fromLatin1(view::info(mode_).icon));
+}
+
+void FileTab::update_sort_button() {
+    const columns::Sort& sort = table_->sort();
+    sort_button_->setIcon(icons::sort(sort.ascending, palette().color(QPalette::ButtonText)));
+    sort_button_->setProperty("icon-id", icons::sort_name(sort.ascending));
+    sort_button_->setToolTip(
+        sort.column ? qstr(std::string("Sort by ") + columns::info(*sort.column).title +
+                           (sort.ascending ? ", ascending" : ", descending"))
+                    : QStringLiteral("Sort by"));
+}
+
+QMenu* FileTab::view_menu() {
+    QMenu* menu = view_button_->menu();
+    menu->clear();
+    QPointer<FileTab> self(this);
+    fill_menu(menu, menu::view_items(view_id()), [self](const std::string& id) {
+        if (self && id.rfind("view:", 0) == 0) {
+            self->set_view_id(id.substr(5));
+        }
+    });
+    return menu;
+}
+
+QMenu* FileTab::sort_menu() {
+    QMenu* menu = sort_button_->menu();
+    menu->clear();
+    const columns::Sort& sort = table_->sort();
+    QPointer<FileTab> self(this);
+    fill_menu(menu, menu::sort_items(sort.column ? columns::info(*sort.column).id : "", sort.ascending),
+              [self](const std::string& id) {
+                  if (self) {
+                      self->run_sort_command(id);
+                  }
+              });
+    return menu;
+}
+
+void FileTab::run_sort_command(const std::string& id) {
+    const columns::Sort& now = table_->sort();
+    if (id.rfind("sort:", 0) == 0) {
+        if (const auto c = columns::from_id(id.substr(5))) {
+            table_->sort_by(*c, now.ascending);
+        }
+    } else if (id == "sort-ascending" || id == "sort-descending") {
+        table_->sort_by(now.column.value_or(columns::Column::Name), id == "sort-ascending");
     }
 }
 
@@ -549,6 +839,21 @@ void FileTab::focus_filter() {
 }
 
 bool FileTab::eventFilter(QObject* watched, QEvent* event) {
+    if (event->type() == QEvent::Wheel && (watched == table_->viewport() || watched == grid_)) {
+        auto* wheel = static_cast<QWheelEvent*>(event);
+        if ((wheel->modifiers() & Qt::ControlModifier) && wheel->angleDelta().y() != 0) {
+            wheel_zoom_ += wheel->angleDelta().y();
+            if (std::abs(wheel_zoom_) >= 40) {
+                set_view_mode(view::step(mode_, wheel_zoom_ > 0 ? -1 : 1));  // up: bigger, toward Extra large icons
+                wheel_zoom_ = 0;
+            }
+            return true;
+        }
+    }
+    if (watched == slider_ && event->type() == QEvent::MouseButtonDblClick) {
+        set_item_size(0);  // back to the default size
+        return true;
+    }
     if (watched == filter_ && event->type() == QEvent::KeyPress) {
         const int key = static_cast<QKeyEvent*>(event)->key();
         if (key == Qt::Key_Escape) {

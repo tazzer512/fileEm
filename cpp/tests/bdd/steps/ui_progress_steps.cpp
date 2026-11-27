@@ -387,6 +387,9 @@ const fileem::bdd::Step row_button("its row's button says {string}", [](World& w
 });
 
 const fileem::bdd::Step click_pause_resume("I click {string}", [](World& w, const StepArgs& a) {
+    if (click_in_view(w, a.str(0))) {  // an item of the shown view or a size button, not this row's button
+        return;
+    }
     const int id = row_of(w, state(w).current());
     QPushButton& b = button(window_of(w).pause_button(id), "Pause button");
     expect(fileem::ui::utf8(b.text()) == a.str(0), "the button says \"" + fileem::ui::utf8(b.text()) + "\"");

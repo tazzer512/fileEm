@@ -3,10 +3,10 @@ Feature: Skip stubs hide nothing in later milestones
   belongs to a later milestone skips a scenario of an earlier one, and stays undefined (pending) in
   a scenario of that milestone or later.
 
-  @M10
-  Scenario: A stub for M11 in an M10 scenario is skipped
-    Given fileEm is showing "a" in the "Tiles" view
-
   @M11
-  Scenario: A stub for M11 in an M11 scenario stays pending
-    Given fileEm is showing "a" in the "Tiles" view
+  Scenario: A stub for M12 in an M11 scenario is skipped
+    Given fileEm is showing <tmp> with the preview on
+
+  @M12
+  Scenario: A stub for M12 in an M12 scenario stays pending
+    Given fileEm is showing <tmp> with the preview on

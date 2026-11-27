@@ -51,6 +51,10 @@ QMenu* render_menu(QWidget* parent, const menu::Items& items, std::function<void
     return menu;
 }
 
+void fill_menu(QMenu* menu, const menu::Items& items, const std::function<void(const std::string&)>& run) {
+    fill(menu, items, run);
+}
+
 std::string action_label(const QAction* action) {
     QString text = action->text();
     if (const int tab = text.indexOf(QLatin1Char('\t')); tab >= 0) {

@@ -6,6 +6,10 @@
 
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
+#include <QSlider>
+#include <QStackedWidget>
+#include <QToolButton>
 #include <QWidget>
 #include <filesystem>
 #include <functional>
@@ -18,8 +22,10 @@
 
 #include "core/jobs.h"
 #include "core/nav_history.h"
+#include "core/view_mode.h"
 #include "platform/dir_watcher.h"
 #include "ui/address_bar.h"
+#include "ui/file_grid.h"
 #include "ui/file_list_model.h"
 #include "ui/file_table.h"
 #include "ui/services.h"
@@ -42,14 +48,46 @@ public:
 
     /// The folder to save in the session: the shown one, else the one still being opened.
     const std::filesystem::path& saved_dir() const { return current_dir_.empty() ? initial_ : current_dir_; }
-    /// The view mode's id and the item size steps, as the session keeps them (`<side>.tab.<i>.view` /
-    /// `.size`). The C++ app only has the Details view until M11; the strings are kept as they are so a
-    /// session written by the Java app comes back the way it was, and new tabs open in the view in use.
-    const std::string& view_id() const { return view_id_; }
-    void set_view_id(std::string id) { view_id_ = std::move(id); }
-    const std::string& size_steps() const { return size_steps_; }
-    void set_size_steps(std::string steps) { size_steps_ = std::move(steps); }
+    // ---- how the files are shown ----
+    view::Mode view_mode() const { return mode_; }
+    /// Switches how the files are shown; selection, focus and sort carry over.
+    void set_view_mode(view::Mode mode);
+    /// The view's id and the item sizes as the session keeps them (`<side>.tab.<i>.view` / `.size`, the Java
+    /// formats: "tiles", "large-icons:2,tiles:-0.5"). Unknown views mean Details.
+    std::string view_id() const { return view::info(mode_).id; }
+    void set_view_id(const std::string& id) { set_view_mode(view::by_id(id)); }
+    std::string size_steps() const { return sizes_.state(); }
+    void set_size_steps(const std::string& state);
+    /// The Details table, and the grid (null while this tab has only used Details).
     FileTable* table() const { return table_; }
+    FileGrid* grid() const { return grid_; }
+    /// The widget showing the files now: the table or the grid.
+    QWidget* view() const;
+    /// Whether `w` is (inside) the table or the grid.
+    bool is_list_widget(const QWidget* w) const;
+    /// Scrolls the shown view just enough to show a row.
+    void ensure_visible(int row);
+    // item size: - / slider / +, for the icon views and Tiles
+    double item_size_steps() const { return sizes_.get(mode_); }
+    bool can_resize_items(int direction) const { return view::can_resize(mode_, sizes_.get(mode_), direction); }
+    void resize_items(int direction);
+    void set_item_size(double steps);
+    QToolButton* view_button() const { return view_button_; }
+    QToolButton* sort_button() const { return sort_button_; }
+    QToolButton* smaller_button() const { return smaller_; }
+    QToolButton* bigger_button() const { return bigger_; }
+    QSlider* size_slider() const { return slider_; }
+    /// The view button's and the sort button's menus, as they are when opened (rebuilt now).
+    QMenu* view_menu();
+    QMenu* sort_menu();
+    /// Runs a Sort by menu item ("sort:size", "sort-ascending" ...).
+    void run_sort_command(const std::string& id);
+    /// The context menu of the files (set on both views).
+    void set_menu_provider(std::function<QMenu*()> provider);
+    /// The open context menu of the shown view, if any.
+    QMenu* context_menu() const;
+    // Space marks items; the marks stay while the arrows move the focus (see FileTable)
+    void toggle_focused() { table_->toggle_focused(); }
     AddressBar* address() const { return address_; }
     QLineEdit* filter() const { return filter_; }
     QLabel* status() const { return status_; }
@@ -115,6 +153,7 @@ signals:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void changeEvent(QEvent* event) override;
 
 private:
     struct WatchSlot {
@@ -141,6 +180,13 @@ private:
     void directory_changed();
     void update_status();
     void show_listing(std::vector<FileEntry> entries);
+    void restore_selection(const std::vector<std::filesystem::path>& paths, bool scroll);
+    FileGrid& ensure_grid();
+    void update_size_buttons();
+    void update_icons();
+    void update_view_button();
+    void update_sort_button();
+    QToolButton* make_menu_button(const QString& tip, const QString& object_name);
 
     Services& services_;
     std::function<bool()> show_hidden_;
@@ -155,8 +201,18 @@ private:
     bool wait_for_jobs_ = true;
     /// Read by the watch callback (UI thread) so a callback delivered after the tab died does nothing.
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
-    std::string view_id_ = "details";
-    std::string size_steps_;
+    view::Mode mode_ = view::Mode::Details;
+    view::SizeSteps sizes_;
+    QStackedWidget* stack_ = nullptr;
+    FileGrid* grid_ = nullptr;
+    QToolButton* view_button_ = nullptr;
+    QToolButton* sort_button_ = nullptr;
+    QToolButton* smaller_ = nullptr;
+    QToolButton* bigger_ = nullptr;
+    QSlider* slider_ = nullptr;
+    bool updating_slider_ = false;
+    std::function<QMenu*()> menu_provider_;
+    int wheel_zoom_ = 0;
     NavHistory history_;
     Generation generation_;
     JobHandle load_;

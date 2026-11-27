@@ -142,7 +142,7 @@ TEST_CASE("a side opens tabs and never closes the last one", "[ui][qt][tabs]") {
     CHECK(side.tab_count() == 1);
 }
 
-TEST_CASE("a new tab opens in the view of the active tab", "[ui][qt][tabs]") {
+TEST_CASE("a new tab opens in the view of the active tab, not with its item sizes", "[ui][qt][tabs]") {
     testing::qt_app();
     Fixture f;
     f.start();
@@ -150,7 +150,7 @@ TEST_CASE("a new tab opens in the view of the active tab", "[ui][qt][tabs]") {
     f.left().active_tab()->set_size_steps("tiles:-0.5");
     ui::FileTab* fresh = f.left().new_tab(f.folder("a"), true);
     CHECK(fresh->view_id() == "tiles");
-    CHECK(fresh->size_steps() == "tiles:-0.5");
+    CHECK(fresh->size_steps().empty());  // Java: ExplorerSide.newTab only passes the view mode on
 }
 
 TEST_CASE("Ctrl+T opens a tab on the current folder, Ctrl+W closes it, never the last", "[ui][qt][tabs]") {

@@ -57,7 +57,21 @@ public:
     int focused_row() const;
     void focus_row(int row);
     void select_only(int row);
+    /// Selects the rows from..to (both included, any order) with one selection change; `keep` adds them to what is
+    /// selected, else they replace it. Focuses `to`.
+    void select_range(int from, int to, bool keep);
+    /// Selects or deselects one row, keeping the rest, and focuses it.
+    void toggle_row(int row);
+    /// Selects exactly the rows set in `rows` with one selection change (the selection box).
+    void select_rows(const std::vector<bool>& rows);
+    /// Space: selects or deselects the focused row, keeping the rest. The marks then stay while the arrows move.
     void toggle_focused();
+    /// Items were marked with Space: plain arrow keys (and typed names) only move the focus and keep the marks, until
+    /// the selection is made another way (a click, Shift+arrows, Ctrl+A, another folder). A refresh keeps it.
+    bool is_marking() const { return marking_ && selectionModel()->hasSelection(); }
+    void stop_marking() { marking_ = false; }
+    /// A typed character: the name starting with what was typed gets selected (focused only while marking).
+    void type_character(const QString& typed);
     void ensure_visible(int row);
     /// Rows that fit the view (a page).
     int visible_rows() const;
@@ -117,7 +131,6 @@ private:
     void apply_sort();
     void save_layout();
     void column_moved();
-    void type_character(const QString& text);
     int name_column() const;
     /// The x where the name's icon and text end in the row (viewport coordinates).
     int name_content_right(int row) const;
@@ -127,7 +140,6 @@ private:
     void marquee_update();
     void marquee_scroll();
     void marquee_end();
-    void select_rows(const std::vector<bool>& rows);
 
     FileListModel& model_;
     Session& session_;
@@ -135,6 +147,7 @@ private:
     columns::Sort sort_;
     bool applying_ = false;
     TypeAhead type_ahead_;
+    bool marking_ = false;
     QPointer<QMenu> menu_;
     QPointer<QMenu> context_menu_;
     MenuProvider menu_provider_;

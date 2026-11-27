@@ -7,7 +7,8 @@ add_library(fileem_img STATIC
     netpbm.cpp
     psd.cpp
     raw.cpp
-    source.cpp)
+    source.cpp
+    thumbs.cpp)
 target_include_directories(fileem_img PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_link_libraries(fileem_img PUBLIC fileem_core PRIVATE fileem_openjpeg)
 fileem_warnings(fileem_img)

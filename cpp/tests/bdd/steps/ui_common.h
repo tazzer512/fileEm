@@ -33,6 +33,10 @@ inline void expect(bool condition, const std::string& message) {
     throw UndefinedScenario{"needs " + what};
 }
 
+/// "I click ...": the size buttons ("+", "\xE2\x88\x92") or an item of the shown view; false when it is neither
+/// (steps/ui_views_steps.cpp).
+bool click_in_view(World& w, const std::string& text);
+
 /// "a, b, c" -> {"a", "b", "c"} (an empty text is an empty list).
 inline std::vector<std::string> split_names(const std::string& text) {
     std::vector<std::string> out;

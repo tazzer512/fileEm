@@ -61,6 +61,28 @@ bool save(MainWindow& w, const QString& path) {
 }
 
 /// The file menu of the first row (or the empty-space menu when the folder is empty), grabbed as a picture.
+/// Every view of the active tab in the current palette: `<stem>-view-<id>-<mode>.png`.
+bool save_views(MainWindow& w, const QString& stem, const QString& mode) {
+    bool ok = true;
+    FileTab* tab = w.tab();
+    const view::Mode before = tab->view_mode();
+    for (view::Mode m : view::kAll) {
+        tab->set_view_mode(m);
+        QElapsedTimer timer;
+        timer.start();
+        // thumbnails come from the decoder threads
+        auto& thumbs = w.services().thumbnails;
+        while (timer.elapsed() < 5000 && (thumbs.running() > 0 || thumbs.waiting() > 0 || timer.elapsed() < 300)) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+        ok = save(w, stem + QStringLiteral("-view-") + QString::fromLatin1(view::info(m).id) + QLatin1Char('-') + mode +
+                         QStringLiteral(".png")) &&
+             ok;
+    }
+    tab->set_view_mode(before);
+    return ok;
+}
+
 bool save_menu(MainWindow& w, const QString& path) {
     FileTab* tab = w.tab();
     if (tab->list_model().rowCount() > 0) {
@@ -87,9 +109,11 @@ int render_snapshots(MainWindow& window, const QString& out_png) {
     QApplication::setPalette(dark_palette());
     settle(window);
     ok = save(window, stem + QStringLiteral("-dark.png")) && ok;
+    ok = save_views(window, stem, QStringLiteral("dark")) && ok;
     ok = save_menu(window, stem + QStringLiteral("-menu-dark.png")) && ok;
     QApplication::setPalette(light);
     ok = save_menu(window, stem + QStringLiteral("-menu-light.png")) && ok;
+    ok = save_views(window, stem, QStringLiteral("light")) && ok;
     if (!ok) {
         std::fputs("fileem: could not write the snapshots\n", stderr);
     }

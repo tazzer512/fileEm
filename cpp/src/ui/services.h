@@ -15,6 +15,7 @@
 #include "platform/file_clipboard.h"
 #include "platform/shell.h"
 #include "ui/qt_dispatcher.h"
+#include "ui/thumbnails.h"
 
 namespace fileem::ui {
 
@@ -22,6 +23,8 @@ struct Services {
     explicit Services(std::unique_ptr<Session> s) : session(std::move(s)) {}
 
     QtDispatcher dispatcher;
+    /// The decoder threads and the cache of the image thumbnails the icon views show.
+    Thumbnails thumbnails{dispatcher};
     Jobs jobs{dispatcher};
     platform::DirWatcher watcher{jobs, dispatcher};
     std::unique_ptr<Session> session;

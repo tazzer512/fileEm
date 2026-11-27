@@ -14,6 +14,7 @@
 #include <QStyle>
 #include <QTextEdit>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <chrono>
@@ -29,6 +30,7 @@
 #include "ui/dnd.h"
 #include "ui/properties_window.h"
 #include "ui/qt_text.h"
+#include "ui/view_icons.h"
 
 namespace fileem::ui {
 
@@ -152,6 +154,20 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
         }
     });
     update_toolbar();
+    // Explorer's Ctrl+Shift+1...8 (works from any focus, text fields too, like Java's scene filter). Shortcuts cover the
+    // layouts with symbols on the Shift level (German Shift+2 is a quote); handle_key covers digits on the Shift level.
+    for (view::Mode m : view::kAll) {
+        auto* a = new QAction(this);
+        a->setObjectName(QStringLiteral("view-shortcut-") + QString::fromLatin1(view::info(m).id));
+        a->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+%1").arg(view::index(m) + 1)));
+        a->setShortcutContext(Qt::WindowShortcut);
+        connect(a, &QAction::triggered, this, [this, m] {
+            if (tab() != nullptr) {
+                tab()->set_view_mode(m);
+            }
+        });
+        addAction(a);
+    }
 
     volumes_ = std::make_unique<platform::volumes::VolumeMonitor>(services_->jobs, services_->dispatcher);
     volumes_->start([this](const std::vector<platform::Volume>& vols) {
@@ -232,6 +248,22 @@ void MainWindow::build_toolbar() {
     dual->setCheckable(true);
     dual->setChecked(dual_);
     connect(dual, &QAction::triggered, this, [this](bool on) { set_dual(on); });
+    QAction* view_action = add_action(QStringLiteral("view"), QStringLiteral("View"),
+                                      icons::view(view::Mode::LargeIcons, palette().color(QPalette::ButtonText)),
+                                      QStringLiteral("View (Ctrl+Shift+1\u20268, Ctrl+wheel)"));
+    view_menu_ = new QMenu(this);
+    view_action->setMenu(view_menu_);
+    if (auto* button = qobject_cast<QToolButton*>(toolbar_->widgetForAction(view_action))) {
+        button->setPopupMode(QToolButton::InstantPopup);
+    }
+    connect(view_menu_, &QMenu::aboutToShow, this, [this] { view_menu(); });
+    connect(view_menu_, &QMenu::aboutToHide, this, [this] {
+        QTimer::singleShot(0, this, [this] {
+            if (FileTab* t = tab()) {
+                t->focus_table();
+            }
+        });
+    });
     // Placeholders: they come with later milestones (M12 preview, M15 theme and About).
     const struct {
         const char* name;
@@ -247,6 +279,25 @@ void MainWindow::build_toolbar() {
             add_action(QString::fromLatin1(p.name), QString::fromLatin1(p.text), QIcon(), QString::fromLatin1(p.tip));
         a->setEnabled(false);
     }
+}
+
+void MainWindow::changeEvent(QEvent* event) {
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange && toolbar_ != nullptr) {
+        if (QAction* a = toolbar_action(QStringLiteral("view"))) {
+            a->setIcon(icons::view(view::Mode::LargeIcons, palette().color(QPalette::ButtonText)));
+        }
+    }
+}
+
+QMenu* MainWindow::view_menu() {
+    view_menu_->clear();
+    fill_menu(view_menu_, menu::view_items(tab() != nullptr ? tab()->view_id() : "details"), [this](const std::string& id) {
+        if (tab() != nullptr && id.rfind("view:", 0) == 0) {
+            tab()->set_view_id(id.substr(5));
+        }
+    });
+    return view_menu_;
 }
 
 QAction* MainWindow::toolbar_action(const QString& name) const {
@@ -910,9 +961,13 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     return handle_key(static_cast<QKeyEvent*>(event), focus);
 }
 
+namespace {
+
+}  // namespace
+
 bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
     const bool typing = is_text_input(focus);
-    const bool in_list = !typing && inside(focus, tab()->table());
+    const bool in_list = !typing && tab()->is_list_widget(focus);
     const bool in_tree = !typing && inside(focus, &active_->tree());
     const int key = e->key();
     const auto mods = e->modifiers();
@@ -927,6 +982,11 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
         action = [this] { close_tab(); };
     } else if (key == Qt::Key_F9 && !shortcut && !alt) {
         action = [this] { toggle_dual(); };
+    } else if (shortcut && shift && !alt && key >= Qt::Key_1 && key <= Qt::Key_8) {
+        // layouts with the digits on the Shift level (AZERTY, Czech) deliver Key_1..8 with no shortcut match: Qt treats
+        // Shift as consumed by the digit. When the QActions above match, the key never gets here.
+        const view::Mode mode = view::kAll[static_cast<std::size_t>(key - Qt::Key_1)];
+        action = [this, mode] { tab()->set_view_mode(mode); };
     } else if (shortcut && !alt && key == Qt::Key_L) {
         action = [this] { edit_address(); };
     } else if (shortcut && !alt && !shift && key == Qt::Key_F) {
@@ -941,7 +1001,11 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
         if (key == Qt::Key_Tab && !shortcut && !alt && !shift && dual_ && (in_list || in_tree)) {
             action = [this] { switch_side(); };
         } else if (in_list && key == Qt::Key_Space && !shortcut && !alt && !shift && !tab()->table()->typing_ahead()) {
-            action = [this] { tab()->table()->toggle_focused(); };  // a space within a typed name goes to type-ahead
+            action = [this] { tab()->toggle_focused(); };  // a space within a typed name goes to type-ahead
+        } else if (shortcut && !alt && (key == Qt::Key_Equal || key == Qt::Key_Plus)) {
+            action = [this] { tab()->resize_items(+1); };  // icon views and Tiles only; a no-op elsewhere
+        } else if (shortcut && !alt && key == Qt::Key_Minus) {
+            action = [this] { tab()->resize_items(-1); };
         } else if (in_list && (key == Qt::Key_Return || key == Qt::Key_Enter) && !alt) {
             action = [this] { open_selection(); };
         } else if ((key == Qt::Key_Return || key == Qt::Key_Enter) && alt && !shortcut) {
@@ -1163,14 +1227,9 @@ void MainWindow::run_file_command(const std::string& id, FileTab* t, const std::
         } else if (id == "copy-path" || id == "properties") {
             run_common_command(id, {dir});
         } else if (id.rfind("sort:", 0) == 0 || id == "sort-ascending" || id == "sort-descending") {
-            const columns::Sort& now = t->table()->sort();
-            if (id.rfind("sort:", 0) == 0) {
-                if (const auto c = columns::from_id(id.substr(5))) {
-                    t->table()->sort_by(*c, now.ascending);
-                }
-            } else {
-                t->table()->sort_by(now.column.value_or(columns::Column::Name), id == "sort-ascending");
-            }
+            t->run_sort_command(id);
+        } else if (id.rfind("view:", 0) == 0) {
+            t->set_view_id(id.substr(5));
         }
         return;
     }

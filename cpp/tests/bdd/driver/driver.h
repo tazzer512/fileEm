@@ -28,6 +28,7 @@ class Backend;
 
 namespace fileem::ui {
 class MainWindow;
+class FileGrid;
 class FileTab;
 class FileTable;
 class FolderTree;
@@ -124,8 +125,20 @@ public:
     void right_click_empty();
     /// The menu that is open (the list's or the tree's), or null.
     QMenu* open_menu();
-    /// The row's point in the viewport (the name cell).
+    /// The row's point (the name cell in Details, the item in the other views) in `view_widget()`'s coordinates.
     QPoint row_point(const std::string& name);
+
+    // ---- the shown view (Details or one of the grid views) ----
+    /// The widget that gets the mouse: the table's viewport or the grid.
+    QWidget* view_widget();
+    /// The active tab's grid, or null while that tab has only used Details.
+    fileem::ui::FileGrid* grid();
+    /// The row showing `name`; throws when there is none.
+    int row_of(const std::string& name);
+    /// A click or double-click on an item of the shown view, with modifiers held.
+    void click_item(const std::string& name, Qt::KeyboardModifiers modifiers = Qt::NoModifier, bool dbl = false);
+    /// A turn of the wheel over the shown view (`delta` 120 is one notch up).
+    void wheel(int delta, Qt::KeyboardModifiers modifiers = Qt::NoModifier);
 
     // ---- dialogs (they open window-modal and never block: see ui/dialogs.h) ----
     /// The open dialog, or null.
