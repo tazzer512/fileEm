@@ -42,8 +42,8 @@ Item new_menu(const std::filesystem::path& dir) {
     return m;
 }
 
-Item search_item(const Environment& env) {
-    return disabled(action("search", "Search in folder…", "Ctrl+Shift+F"), !env.search);
+Item search_item() {
+    return action("search", "Search in folder…", "Ctrl+Shift+F");
 }
 
 Item bookmark_toggle(const Environment& env) {
@@ -117,7 +117,7 @@ Items file_menu(const std::vector<Target>& selection, const std::filesystem::pat
     }
     out.push_back(action("terminal", "Open in terminal"));
     if (single_dir) {
-        out.push_back(search_item(env));
+        out.push_back(search_item());
     }
     if (single) {
         out.push_back(action("reveal", "Show in " + env.file_manager));
@@ -155,6 +155,30 @@ Items file_menu(const std::vector<Target>& selection, const std::filesystem::pat
     return out;
 }
 
+Items search_result_menu(std::size_t selected, const Environment& env) {
+    Items out;
+    if (selected == 0) {
+        return out;
+    }
+    Item open = action("open", "Open", "Enter");
+    open.is_default = true;
+    out.push_back(open);
+    out.push_back(action("open-containing", "Open containing folder"));
+    separator(out);
+    out.push_back(action("cut", "Cut", "Ctrl+X"));
+    out.push_back(action("copy", "Copy", "Ctrl+C"));
+    separator(out);
+    out.push_back(disabled(action("rename", "Rename", "F2"), selected != 1));
+    if (env.trash) {
+        out.push_back(action("trash", "Move to Trash", "Del"));
+    }
+    out.push_back(action("delete", "Delete permanently", "Shift+Del"));
+    separator(out);
+    out.push_back(action("copy-path", "Copy path"));
+    out.push_back(action("properties", "Properties", "Alt+Enter"));
+    return out;
+}
+
 Items background_menu(const std::filesystem::path& dir, const BackgroundState& state, const Environment& env) {
     Items out;
     out.push_back(disabled(action("paste", "Paste"), !env.can_paste));
@@ -169,7 +193,7 @@ Items background_menu(const std::filesystem::path& dir, const BackgroundState& s
     out.push_back(action("refresh", "Refresh", "Ctrl+R"));
     separator(out);
     if (!dir.empty()) {
-        out.push_back(search_item(env));
+        out.push_back(search_item());
         out.push_back(action("terminal", "Open in terminal"));
         out.push_back(action("open-folder", "Open in " + env.file_manager));
         separator(out);
@@ -191,7 +215,7 @@ Items tree_menu(const TreeTarget& t, const Environment& env) {
     out.push_back(action("open-other-side", "Open in other side"));
     out.push_back(action("terminal", "Open in terminal"));
     out.push_back(action("reveal", "Show in " + env.file_manager));
-    out.push_back(search_item(env));
+    out.push_back(search_item());
     separator(out);
     if (plain_folder) {
         out.push_back(action("cut", "Cut"));

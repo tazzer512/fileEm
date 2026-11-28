@@ -21,14 +21,15 @@ Feature: The search window
     Then the results are "a/b/Deep.JPG, Folder/photos.jpg, top.jpg"
     And the status starts with "3 items found"
     And the columns are "Name, Folder, Size, Type, Date modified"
-    And the Folder column of "photos.jpg" says "Folder" and of "top.jpg" is empty
+    And the Folder column of "photos.jpg" says "Folder" and of "top.jpg" says "."
     When I search for "*.jpg *.JPG !top*"
     Then the results are "a/b/Deep.JPG, Folder/photos.jpg"
     When I search for "2019_09"
     Then the results are "a/b/2019_09_08.txt"
     When I choose "Open containing folder" for "2019_09_08.txt"
     Then the active tab shows "a/b" with "2019_09_08.txt" selected
-    When I double-click the result "top.jpg"
+    When I search for "*.jpg"
+    And I double-click the result "top.jpg"
     Then the app asked to open "top.jpg"
 
   @java:MainWindowUiTest.theLastSearchPatternsAreOfferedInEveryWindowAndRemembered

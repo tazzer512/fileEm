@@ -8,6 +8,7 @@
 #include <QPalette>
 #include <QImage>
 #include <QLinearGradient>
+#include <QLineEdit>
 #include <QPainter>
 #include <QPixmap>
 #include <QStyleFactory>
@@ -18,6 +19,7 @@
 #include "ui/file_table.h"
 #include "ui/main_window.h"
 #include "ui/preview_window.h"
+#include "ui/search_window.h"
 
 namespace fileem::ui {
 
@@ -165,6 +167,28 @@ bool save_preview(MainWindow& w, const QString& stem, const QString& mode, const
     return ok;
 }
 
+/// A search window over the samples folder after a search for "*": `<stem>-search-<mode>.png`.
+bool save_search(MainWindow& w, const QString& stem, const QString& mode, const QString& samples) {
+    SearchWindow* sw = w.search(std::filesystem::path(samples.toStdString()));
+    if (sw == nullptr) {
+        return false;
+    }
+    sw->resize(900, 360);
+    sw->pattern_box()->lineEdit()->setText(QStringLiteral("*"));
+    sw->start();
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < 5000 && (sw->running() || timer.elapsed() < 300)) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    if (!sw->shown_paths().empty()) {
+        sw->select_rows({0});
+    }
+    const bool ok = sw->grab().save(stem + QStringLiteral("-search-") + mode + QStringLiteral(".png"), "PNG");
+    delete sw;
+    return ok;
+}
+
 bool save_menu(MainWindow& w, const QString& path) {
     FileTab* tab = w.tab();
     if (tab->list_model().rowCount() > 0) {
@@ -195,10 +219,12 @@ int render_snapshots(MainWindow& window, const QString& out_png) {
     QTemporaryDir samples;
     ok = samples.isValid() && make_preview_samples(samples.path()) && ok;
     ok = save_preview(window, stem, QStringLiteral("dark"), samples.path()) && ok;
+    ok = save_search(window, stem, QStringLiteral("dark"), samples.path()) && ok;
     ok = save_menu(window, stem + QStringLiteral("-menu-dark.png")) && ok;
     QApplication::setPalette(light);
     ok = save_menu(window, stem + QStringLiteral("-menu-light.png")) && ok;
     ok = save_preview(window, stem, QStringLiteral("light"), samples.path()) && ok;
+    ok = save_search(window, stem, QStringLiteral("light"), samples.path()) && ok;
     ok = save_views(window, stem, QStringLiteral("light")) && ok;
     if (!ok) {
         std::fputs("fileem: could not write the snapshots\n", stderr);

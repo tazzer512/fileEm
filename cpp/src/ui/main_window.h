@@ -21,6 +21,7 @@
 
 #include "core/autosave.h"
 #include "core/bookmarks.h"
+#include "core/search_history.h"
 #include "core/jobs.h"
 #include "platform/volumes.h"
 #include "ui/explorer_side.h"
@@ -33,6 +34,7 @@ namespace fileem::ui {
 
 class PropertiesWindow;
 class PreviewWindow;
+class SearchWindow;
 class DragGesture;
 
 class MainWindow : public QMainWindow {
@@ -94,12 +96,16 @@ public:
     void new_folder_in(const std::filesystem::path& dir);
     void new_file_in(const std::filesystem::path& dir);
     void rename_selection();
-    /// Asks for a new name over this window and renames; `on_renamed` gets the old and the new path.
+    /// Asks for a new name over `owner` (null: this window) and renames; `on_renamed` gets the old and the new path.
     void rename(const std::filesystem::path& src,
-                std::function<void(const std::filesystem::path&, const std::filesystem::path&)> on_renamed = nullptr);
+                std::function<void(const std::filesystem::path&, const std::filesystem::path&)> on_renamed = nullptr,
+                QWidget* owner = nullptr);
     /// Asks, then moves to the Trash (or deletes for good: `permanent`, or no Trash here).
     void delete_selection(bool permanent);
-    void delete_paths(const std::vector<std::filesystem::path>& paths, bool permanent);
+    /// Asks over `owner` (null: this window); `ended` runs once the operation ended (not when the question is
+    /// cancelled), whether it succeeded, failed or was cancelled.
+    void delete_paths(const std::vector<std::filesystem::path>& paths, bool permanent, QWidget* owner = nullptr,
+                      std::function<void()> ended = nullptr);
     void clipboard_put(bool cut);
     void clipboard_put(const std::vector<std::filesystem::path>& paths, bool cut);
     void paste();
@@ -139,10 +145,19 @@ public:
     OperationUi& operations() { return *operations_; }
 
     /// Opens a Properties window (non-modal) for the paths; the active selection's one is Alt+Enter.
-    void show_properties(const std::vector<std::filesystem::path>& paths);
+    void show_properties(const std::vector<std::filesystem::path>& paths, QWidget* owner = nullptr);
     void properties_selection();
     /// The Properties windows still open, oldest first.
     std::vector<PropertiesWindow*> properties_windows() const;
+
+    // ---- search ----
+    /// Opens a search window for `dir` and everything below it (Ctrl+Shift+F, "Search in folder..."); null for no
+    /// folder.
+    SearchWindow* search(const std::filesystem::path& dir);
+    /// The open search windows, oldest first.
+    std::vector<SearchWindow*> searches() const;
+    /// The last search patterns, shared by every search window.
+    SearchHistory& search_history() { return *search_history_; }
 
     // ---- context menus (built per request; the model is ui/menu_model) ----
     /// What a right click in the tab's list offers right now: the selection's menu, or the folder's when
@@ -234,6 +249,8 @@ private:
     bool dual_ = false;
     bool sides_split_pending_ = false;
     std::vector<QPointer<PropertiesWindow>> properties_;
+    std::vector<QPointer<SearchWindow>> searches_;
+    std::unique_ptr<SearchHistory> search_history_;
     std::vector<JobHandle> target_jobs_;
     QPointer<QDialog> quit_dialog_;
     std::optional<std::chrono::steady_clock::time_point> terminate_deadline_;

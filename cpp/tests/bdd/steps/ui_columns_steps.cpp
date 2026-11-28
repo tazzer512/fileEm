@@ -6,6 +6,8 @@
 
 #include "core/natural_order.h"
 #include "ui/file_table.h"
+#include "ui/search_window.h"
+#include <QHeaderView>
 #include "ui_common.h"
 
 namespace {
@@ -35,6 +37,16 @@ std::string shown_columns(Driver& d) {
 }
 
 const fileem::bdd::Step columns_are("the columns are {string}", [](World& w, const StepArgs& a) {
+    if (fileem::ui::SearchWindow* sw = current_search(w)) {
+        std::string titles;
+        const auto* header = sw->table()->horizontalHeader();
+        for (int c = 0; c < header->count(); ++c) {
+            titles += (titles.empty() ? "" : ", ") +
+                      header->model()->headerData(header->logicalIndex(c), Qt::Horizontal).toString().toStdString();
+        }
+        expect(titles == a.str(0), "the search window's columns are \"" + titles + "\"");
+        return;
+    }
     Driver& d = w.app();
     expect(d.wait_until([&] { return shown_columns(d) == a.str(0); }),
            "the columns are \"" + shown_columns(d) + "\", not \"" + a.str(0) + "\"");

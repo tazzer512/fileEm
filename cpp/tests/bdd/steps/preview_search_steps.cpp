@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "search_dispatch.h"
 #include "core/file_search.h"
 #include "core/fs_util.h"
 #include "core/preview_text.h"
@@ -310,8 +311,13 @@ const Step folder_unreadable("the folder {string} cannot be read", [](World& w, 
     w.state<SearchState>().locked.push_back(p);
 #endif
 });
-const Step search_tmp("I search <tmp> for {string}",
-                      [](World& w, const StepArgs& a) { run_search(w, w.tmp(), a.str(0), false); });
+const Step search_tmp("I search <tmp> for {string}", [](World& w, const StepArgs& a) {
+    if (const auto& ui = w.state<fileem::bdd::SearchDispatch>().run) {
+        ui(w, a.str(0));  // a scenario of the search window
+        return;
+    }
+    run_search(w, w.tmp(), a.str(0), false);
+});
 const Step is_found("{string} is found", [](World& w, const StepArgs& a) {
     const auto got = rel_sorted(w, w.state<SearchState>().result.paths);
     expect(std::find(got.begin(), got.end(), a.str(0)) != got.end(), a.str(0) + " was not found");

@@ -31,6 +31,7 @@
 #include "ui/dnd.h"
 #include "ui/preview_window.h"
 #include "ui/properties_window.h"
+#include "ui/search_window.h"
 #include "ui/qt_text.h"
 #include "ui/view_icons.h"
 
@@ -79,6 +80,7 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
     services_->drop = [this](const std::vector<fs::path>& files, const fs::path& target) { drop(files, target); };
     Session& s = *services_->session;
     bookmarks_ = std::make_unique<Bookmarks>(s);
+    search_history_ = std::make_unique<SearchHistory>(s);
 
     show_hidden_ = s.get_bool("showHidden", false);
     resize(std::max(400, static_cast<int>(s.get_double("window.w", 1100))),
@@ -229,6 +231,9 @@ MainWindow::~MainWindow() {
     preview_.reset();  // its job uses the services; a docked pane stays in the splitter until that goes
     for (const QPointer<PropertiesWindow>& p : properties_) {
         delete p.data();  // top-level windows that use the services below
+    }
+    for (const QPointer<SearchWindow>& w : searches_) {
+        delete w.data();
     }
     services_->session->save();
     volumes_.reset();
@@ -561,10 +566,12 @@ void MainWindow::rename_selection() {
     }
 }
 
-void MainWindow::rename(const fs::path& src, std::function<void(const fs::path&, const fs::path&)> on_renamed) {
+void MainWindow::rename(const fs::path& src, std::function<void(const fs::path&, const fs::path&)> on_renamed,
+                        QWidget* owner) {
     const std::string old_name = fs_util::display_name(src);
+    QPointer<QWidget> over(owner != nullptr ? owner : this);
     dialogs::ask_name(
-        this, "Rename", "New name:", old_name,
+        over, "Rename", "New name:", old_name,
         [src, old_name](const std::string& name) -> std::optional<std::string> {
             const fs::path target = src.parent_path() / fs_util::from_utf8(name);
             std::error_code ec;
@@ -573,7 +580,8 @@ void MainWindow::rename(const fs::path& src, std::function<void(const fs::path&,
             }
             return std::nullopt;
         },
-        [this, src, old_name, on_renamed = std::move(on_renamed)](const std::string& name) {
+        [this, src, old_name, over, on_renamed = std::move(on_renamed)](const std::string& name) {
+            QWidget* parent = over ? over.data() : this;
             if (name == old_name) {
                 return;
             }
@@ -588,13 +596,13 @@ void MainWindow::rename(const fs::path& src, std::function<void(const fs::path&,
                     fs::rename(tmp, target, ec);
                 }
             } else if (exists_nofollow(target)) {
-                dialogs::error(this, "Rename", "An item named \"" + name + "\" already exists.");
+                dialogs::error(parent, "Rename", "An item named \"" + name + "\" already exists.");
                 return;
             } else {
                 fs::rename(src, target, ec);
             }
             if (ec) {
-                dialogs::error(this, "Rename", "Cannot rename \"" + old_name + "\":\n" + ec.message());
+                dialogs::error(parent, "Rename", "Cannot rename \"" + old_name + "\":\n" + ec.message());
                 return;
             }
             // tabs (of both sides) inside a renamed folder follow it, and so do the bookmarks
@@ -618,7 +626,8 @@ void MainWindow::delete_selection(bool permanent) {
     delete_paths(tab()->selected_paths(), permanent);
 }
 
-void MainWindow::delete_paths(const std::vector<fs::path>& paths, bool permanent) {
+void MainWindow::delete_paths(const std::vector<fs::path>& paths, bool permanent, QWidget* owner,
+                              std::function<void()> ended) {
     if (paths.empty()) {
         return;
     }
@@ -626,8 +635,15 @@ void MainWindow::delete_paths(const std::vector<fs::path>& paths, bool permanent
     const std::string what = describe(paths);
     const std::string question =
         trash ? "Move " + what + " to the Trash?" : "Permanently delete " + what + "?\n\nThis cannot be undone.";
-    dialogs::confirm(this, trash ? "Move to Trash" : "Delete permanently", question, trash ? "Move to Trash" : "Delete",
-                     [this, paths, trash] { run_operation(trash ? ops::Kind::Trash : ops::Kind::Delete, paths, {}); });
+    dialogs::confirm(owner != nullptr ? owner : this, trash ? "Move to Trash" : "Delete permanently", question,
+                     trash ? "Move to Trash" : "Delete", [this, paths, trash, ended = std::move(ended)] {
+                         run_operation(trash ? ops::Kind::Trash : ops::Kind::Delete, paths, {},
+                                       [ended](const ops::Handle&) {
+                                           if (ended) {
+                                               ended();
+                                           }
+                                       });
+                     });
 }
 
 void MainWindow::clipboard_put(bool cut) {
@@ -721,6 +737,11 @@ void MainWindow::close_satellite_windows() {
             p->close();
         }
     }
+    for (const QPointer<SearchWindow>& w : searches_) {
+        if (w) {
+            w->close();
+        }
+    }
     operations_->hide_progress();
     preview_->hide_for_exit();
 }
@@ -752,11 +773,11 @@ void MainWindow::ask_quit_with_operations() {
 
 // ---- properties ----
 
-void MainWindow::show_properties(const std::vector<fs::path>& paths) {
+void MainWindow::show_properties(const std::vector<fs::path>& paths, QWidget* owner) {
     if (paths.empty()) {
         return;
     }
-    auto* w = new PropertiesWindow(*services_, this, paths);
+    auto* w = new PropertiesWindow(*services_, owner != nullptr ? owner : this, paths);
     properties_.erase(std::remove_if(properties_.begin(), properties_.end(), [](const auto& p) { return !p; }),
                       properties_.end());
     properties_.emplace_back(w);
@@ -777,6 +798,32 @@ std::vector<PropertiesWindow*> MainWindow::properties_windows() const {
     for (const auto& p : properties_) {
         if (p) {
             out.push_back(p.data());
+        }
+    }
+    return out;
+}
+
+// ---- search ----
+
+SearchWindow* MainWindow::search(const fs::path& dir) {
+    if (dir.empty()) {
+        return nullptr;
+    }
+    auto* w = new SearchWindow(*this, *services_, *search_history_, dir, show_hidden_);
+    searches_.erase(std::remove_if(searches_.begin(), searches_.end(), [](const auto& p) { return !p; }),
+                    searches_.end());
+    searches_.emplace_back(w);
+    w->show();
+    w->raise();
+    w->activateWindow();
+    return w;
+}
+
+std::vector<SearchWindow*> MainWindow::searches() const {
+    std::vector<SearchWindow*> out;
+    for (const auto& w : searches_) {
+        if (w) {
+            out.push_back(w.data());
         }
     }
     return out;
@@ -1100,6 +1147,8 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
         action = [this, mode] { tab()->set_view_mode(mode); };
     } else if (shortcut && !alt && key == Qt::Key_L) {
         action = [this] { edit_address(); };
+    } else if (shortcut && shift && !alt && key == Qt::Key_F) {
+        action = [this] { search(tab()->current_dir()); };
     } else if (shortcut && !alt && !shift && key == Qt::Key_F) {
         action = [this] { focus_filter(); };
     } else if ((shortcut && !alt && key == Qt::Key_H) || (shortcut && shift && key == Qt::Key_Period)) {
@@ -1331,6 +1380,8 @@ void MainWindow::run_file_command(const std::string& id, FileTab* t, const std::
             new_file_in(dir);
         } else if (id == "terminal") {
             open_terminal(dir);
+        } else if (id == "search") {
+            search(dir);
         } else if (id == "open-folder") {
             services_->shell.open(dir, [this](const std::string& m) { dialogs::error(this, "Open", m); });
         } else if (id == "bookmark-add" || id == "bookmark-remove") {
@@ -1354,6 +1405,8 @@ void MainWindow::run_file_command(const std::string& id, FileTab* t, const std::
         open_terminal(single_dir ? sel[0] : dir);
     } else if (id == "reveal") {
         reveal(sel[0]);
+    } else if (id == "search") {
+        search(sel[0]);
     } else if (id == "paste-into") {
         paste_into(sel[0]);
     } else if (id == "paste") {
@@ -1381,6 +1434,8 @@ void MainWindow::run_tree_command(const std::string& id, ExplorerSide* side, con
         open_terminal(dir);
     } else if (id == "reveal") {
         reveal(dir);
+    } else if (id == "search") {
+        search(dir);
     } else if (id == "paste-into") {
         paste_into(dir);
     } else if (id == "new-folder") {

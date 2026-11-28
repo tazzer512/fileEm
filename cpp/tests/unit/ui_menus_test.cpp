@@ -86,7 +86,7 @@ TEST_CASE("a folder's menu opens tabs and takes a paste, the second side switche
         CHECK(offers(folder, l));
     }
     CHECK_FALSE(enabled(folder, "Copy to other side"));
-    CHECK_FALSE(enabled(folder, "Search in folder"));  // the search window is a later milestone
+    CHECK(enabled(folder, "Search in folder"));
     e.dual = true;
     e.bookmarked = true;
     e.can_paste = false;
@@ -411,4 +411,24 @@ TEST_CASE("Copy path puts the paths on the clipboard as text; Ctrl+D toggles the
     QTest::keyClick(f.window->windowHandle(), Qt::Key_D, Qt::ControlModifier);
     QCoreApplication::processEvents();
     CHECK_FALSE(f.window->bookmarks().contains(f.tmp.path()));
+}
+
+TEST_CASE("the search results' menu has the list's commands and Open containing folder", "[menu][search]") {
+    menu::Environment e = env();
+    e.trash = true;
+    const auto one = menu::search_result_menu(1, e);
+    for (const char* l : {"Open", "Open containing folder", "Cut", "Copy", "Rename", "Move to Trash",
+                          "Delete permanently", "Copy path", "Properties"}) {
+        CHECK(offers(one, l));
+    }
+    CHECK(enabled(one, "Rename"));
+    CHECK(menu::find(one, "Open")->is_default);
+    for (const char* l : {"Paste", "Duplicate", "Compress to ZIP", "Open in new tab", "Search in folder"}) {
+        CHECK_FALSE(offers(one, l));
+    }
+    CHECK_FALSE(enabled(menu::search_result_menu(2, e), "Rename"));  // one result at a time, like F2
+    e.trash = false;
+    CHECK_FALSE(offers(menu::search_result_menu(1, e), "Move to Trash"));  // only where a Trash is supported
+    CHECK(offers(menu::search_result_menu(1, e), "Delete permanently"));
+    CHECK(menu::search_result_menu(0, e).empty());  // nothing selected: no menu
 }

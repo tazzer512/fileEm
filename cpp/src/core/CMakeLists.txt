@@ -30,6 +30,7 @@ add_library(fileem_core STATIC
     progress_line.cpp
     properties.cpp
     search_history.cpp
+    search_results.cpp
     session.cpp
     text.cpp
     view_mode.cpp)

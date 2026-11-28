@@ -12,8 +12,8 @@ for **Windows 11 (x64)** and **Linux (X11 and Wayland)**. macOS is not a target.
 see `spec/README.md`). It was written before any C++ code. A milestone is done when its
 scenarios pass on Linux and Windows in CI, plus its unit tests.
 
-**Status (2026-11-27)**: M0–M12 done (Linux GCC verified locally, Clang built locally; Windows/MSVC
-only through CI, not yet run). Next: M13 (the gate is 12). M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
+**Status (2026-11-28)**: M0–M13 done (Linux GCC verified locally, Clang built locally; Windows/MSVC
+only through CI, not yet run). Next: M14 (the gate is 13). M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
 `CPP.md`) is the last finished milestone: raise it when a milestone lands.
 
 | Milestone | Scope | Scenarios (highest `@M` tag) | Status |
@@ -31,7 +31,7 @@ only through CI, not yet run). Next: M13 (the gate is 12). M4's manual clipboard
 | M10 | Drag & drop, selection box | 11 | done (1 @manual scenario: drags with other programs) |
 | M11 | View modes, item sizes, thumbnails | 25 | done |
 | M12 | Preview pane | 14 | done |
-| M13 | Search window | 8 | open |
+| M13 | Search window | 8 | done |
 | M14 | Bookmarks UI, drives in the tree, eject flow | 14 | open |
 | M15 | Themes, icons, About | 14 | open |
 | M16 | Packaging, release checklist, cutover | 5 | open |
@@ -420,7 +420,7 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
     removed from that line (nothing else edited; `check_coverage.py` OK); the C++ file menu behaves like Java (Paste
     only with files on the clipboard; the empty-space and tree menus keep a disabled item, as in Java).
   - "Search in folder" and "Eject" are in the menus but disabled until M13 / M14 (the model's
-    `Environment::search` / `eject` switch them on). The View submenu got its eight views in M11.
+    `Environment::search` / `eject` switch them on). M13 enabled Search (`Environment::search` is gone). The View submenu got its eight views in M11.
   - The window now owns a `Bookmarks` (add/remove from the menus, Ctrl+D, rename relocates it); the trees' Bookmarks
     section, its menu items in the tree and the Manage window are M14 (the model already has the bookmark menu).
   - Rename moves the tabs of *both* sides (Java did too; the M7 port only moved the active tab) and the bookmarks.
@@ -620,6 +620,30 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   50,000, sortable columns (Name, Folder relative, Size, Type, Date modified), Enter /
   double-click open, Open containing folder, result commands reusing the main window's
   owner-taking commands (rename follows, deletes leave the list), status texts.
+- **Status**: done, gate 13. All 8 @M13 scenarios of `ui/search_window` pass (also under linux-asan); the `bdd-stubs`
+  fixture now uses an M14 stub (`fileEm is showing <tmp> with the bookmarks window open`; its ctest runs at
+  `--milestone 13`). Toolkit-free: `core/search_results` (the cap 50,000, the columns, their titles and widths, the
+  Folder column relative to the root with "." for the root itself, the order per column, every status text) and
+  `menu::search_result_menu` (Open, Open containing folder, Cut, Copy, Rename only for one result, Move to Trash only
+  with a Trash, Delete permanently, Copy path, Properties). Qt: `ui/search_window` (`SearchWindow`: parentless, not
+  quitting the app, deleted on close, kept above the main window by `KeepAbove`; `PatternBox`, an editable combo that
+  reloads the history at every opening and keeps what is typed; `SearchResultsModel` in found order behind a
+  `SearchSortModel` proxy, unsorted (`sort(-1)`) until a header is clicked; the Folder column elides at the front).
+  The walk is one `Jobs::io` job whose listener (on the walk's thread) queues results in the `Run` and posts at most one
+  drain at a time; the job copies root, matcher and hidden flag, never reads the window, and the window drops a run on
+  stop, a new search and its destructor (`Run::window` reset on the UI thread, `current_` compared in every callback).
+  `MainWindow::search(dir)` / `searches()` / `search_history()`; Ctrl+Shift+F searches the active tab's folder (also from
+  a text field, as in Java); the three menus' "search" items open one. `rename`, `delete_paths` and `show_properties`
+  take an owner (their dialogs open over the search window) and `delete_paths` an `ended` callback (Java returned the
+  operation); the results gone after it ends are checked on a job and removed. Closing the main window closes its
+  search windows; its destructor deletes those still there. The snapshot command saves `-search-light/-dark.png`.
+  Unit tests: `search_results_test`, `ui_search_test` (closing stops the walk, Escape stops then closes, Stop button,
+  blank pattern, the main window takes its search windows along) and the results' menu in `ui_menus_test`.
+  - Scenarios fixed to match Java (`check_coverage.py` OK): the Folder column of a result in the searched folder
+    itself says "." (Java's `folderOf`; the scenario said empty), and the first scenario searches "*.jpg" again before
+    double-clicking `top.jpg` (as the Java test does; the last search "2019_09" had no such result).
+  - Not done on purpose: the window has no icons yet (M15: the folder-search and magnifier icons), and no theme
+    styling (M15).
 
 ### M14 — Bookmarks UI, drives, eject
 
@@ -815,6 +839,15 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   in a tool command kills the shell running it (the pattern is in its own command line). (8) Scenario steps that click
   item names must not clash with the existing `I click {string}` (the progress row's button): that step is now the one
   dispatcher (`click_in_view` first, the progress button otherwise).
+- M13: done, gate raised to 13. Lessons: (1) A step text used by a core and a UI feature ("I search <tmp> for ...")
+  can't be defined twice (ambiguous): the core step hands it on when an earlier UI step set
+  `SearchDispatch::run` (`steps/search_dispatch.h`); likewise "the columns are" and "I select ... and press" act on the
+  open search window when there is one. (2) A scenario that presses Escape "while searching" needs a held walk, not a
+  big folder: `SearchWindow::set_pace_for_tests` runs on the walk's thread after each result and the tests wait there
+  for the stop request (60,000 files finish before the first drain on a fast disk). (3) `QSortFilterProxyModel` with
+  `sort(-1)` keeps the source order, so rows can be appended in found order and sorted only once a header is clicked;
+  `setSortingEnabled(true)` alone sorts by column 0 at once. (4) A `QComboBox` emits `activated` for a click or Enter in
+  its list, not while arrowing through it: that is the "pick searches at once" signal (Java needed a cell handler).
 - M12: done, gate raised to 12. Lessons: (1) A load's work function copies the path, the kind and the hook on the UI
   thread and never reads the window; the success callback may use `this` because the destructor cancels the job
   (dropped callbacks) and a `Generation` check covers a result that was already queued; the ASan test closes the window

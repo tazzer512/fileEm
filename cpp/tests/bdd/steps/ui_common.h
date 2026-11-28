@@ -14,7 +14,15 @@
 #include "ui/file_tab.h"
 #include "world.h"
 
+namespace fileem::ui {
+class SearchWindow;
+}
+
 namespace fileem::bdd::ui_steps {
+
+/// The search window opened last, or null (steps/ui_search_steps.cpp): steps shared with the file list act on it
+/// while one is open.
+fileem::ui::SearchWindow* current_search(World& w);
 
 inline void expect(bool condition, const std::string& message) {
     if (!condition) {

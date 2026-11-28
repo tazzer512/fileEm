@@ -53,14 +53,16 @@ struct Environment {
     std::string file_manager = "file manager";
     /// The folder (or the single selected folder) is bookmarked.
     bool bookmarked = false;
-    /// Search in folder... works (the search window is a later milestone: the item is shown disabled until then).
-    bool search = false;
     /// Eject works (the eject flow is a later milestone: the item is shown disabled until then).
     bool eject = false;
 };
 
 /// The right-click menu of the file list for a non-empty selection.
 Items file_menu(const std::vector<Target>& selection, const std::filesystem::path& current_dir, const Environment& env);
+
+/// The right-click menu of the search window's results (the file list's commands, Open containing folder in place of
+/// the folder ones); empty for no selection. Rename needs exactly one result.
+Items search_result_menu(std::size_t selected, const Environment& env);
 
 struct BackgroundState {
     bool show_hidden = false;

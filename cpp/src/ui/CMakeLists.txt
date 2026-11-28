@@ -6,6 +6,7 @@ add_library(fileem_ui STATIC
     preview_pane.cpp
     preview_window.cpp
     properties_window.cpp
+    search_window.cpp
     context_menu.cpp
     explorer_side.cpp
     keep_above.cpp

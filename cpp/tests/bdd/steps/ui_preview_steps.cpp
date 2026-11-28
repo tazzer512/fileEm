@@ -15,6 +15,7 @@
 #include "ui/file_table.h"
 #include "ui/main_window.h"
 #include "ui/preview_window.h"
+#include "ui/search_window.h"
 #include "ui/qt_text.h"
 #include "ui_common.h"
 
@@ -470,6 +471,16 @@ const fileem::bdd::Step wide_again("the preview window is shown and more than {i
 
 const fileem::bdd::Step select_and_press("I select {string} and press {string}", [](World& w, const StepArgs& a) {
     Driver& d = w.app();
+    if (fileem::ui::SearchWindow* sw = current_search(w)) {  // the search window's results
+        const int row = sw->row_of(a.str(0));
+        expect(row >= 0, "no result \"" + a.str(0) + "\"");
+        sw->select_rows({row});
+        sw->activateWindow();
+        sw->table()->setFocus();
+        d.press_in(*sw, a.str(1));
+        d.wait_idle();
+        return;
+    }
     d.select_names({a.str(0)});
     d.press(a.str(1));
     d.wait_idle();
@@ -477,7 +488,7 @@ const fileem::bdd::Step select_and_press("I select {string} and press {string}",
 
 // ---- stubs for later milestones: skipped up to the gate, pending after it ----
 
-const fileem::bdd::Step search_open("fileEm is showing <tmp> with a search window open",
-                                    [](World& w, const StepArgs&) { needs_milestone(w, 13, "the search window"); });
+const fileem::bdd::Step bookmarks_open("fileEm is showing <tmp> with the bookmarks window open",
+                                       [](World& w, const StepArgs&) { needs_milestone(w, 14, "the bookmarks window"); });
 
 }  // namespace

@@ -32,6 +32,8 @@ add_executable(fileem_unit_tests
     psd_reader_test.cpp
     raw_reader_test.cpp
     search_history_test.cpp
+    search_results_test.cpp
+    ui_search_test.cpp
     session_test.cpp
     shell_test.cpp
     ui_dialogs_test.cpp
