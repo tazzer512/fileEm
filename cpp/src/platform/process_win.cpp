@@ -4,8 +4,10 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
-#include <shellapi.h>
+// <windows.h> first: the shell headers need its macros (EXTERN_C, DECLSPEC_IMPORT)
 #include <windows.h>
+
+#include <shellapi.h>
 
 #include "core/fs_util.h"
 #include "platform/process.h"

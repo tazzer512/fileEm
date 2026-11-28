@@ -210,7 +210,9 @@ TEST_CASE("a press on the eject button neither selects nor folds the drive", "[e
     CHECK_FALSE(f.tree().node_expanded(drive));
     CHECK(wait_for([&] { return calls == 1 && !f.window->is_ejecting(stick); }));  // positive control: it ejected
     CHECK(f.window->tab()->current_dir() == before);
-    // the row itself still selects: a click on its label (where the label starts depends on the fonts)
+    // the row itself still selects: a click on its label, after the double-click interval (QTest would make the
+    // press a double click of the one before, which doesn't select)
+    QTest::qWait(QApplication::doubleClickInterval() + 50);
     const QRect row = f.tree().visualRect(f.model().index_of(drive));
     QTest::mouseClick(f.tree().viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(row.left() + 12, row.center().y()));
     CHECK(wait_for([&] { return f.tree().selected_node() == drive; }));

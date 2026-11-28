@@ -15,9 +15,11 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+// <windows.h> first: the shell headers need its macros
+#include <windows.h>
+
 #include <shlobj.h>
 #include <shobjidl.h>
-#include <windows.h>
 #else
 #include <fcntl.h>
 #include <spawn.h>
