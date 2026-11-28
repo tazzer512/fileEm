@@ -1,5 +1,6 @@
 #include "world.h"
 
+#include <QString>
 #include <atomic>
 #include <cstdlib>
 #include <system_error>
@@ -60,9 +61,10 @@ World::World() {
     home_ = config_ / "home";
     fs::create_directories(home_);
     for (const char* name : {"HOME", "USERPROFILE"}) {
-        const char* old = std::getenv(name);
+        // Qt's: MSVC deprecates std::getenv (C4996)
         (std::string(name) == "HOME" ? saved_home_ : saved_profile_) =
-            old ? std::optional<std::string>(old) : std::nullopt;
+            qEnvironmentVariableIsSet(name) ? std::optional<std::string>(qEnvironmentVariable(name).toStdString())
+                                            : std::nullopt;
     }
     set_env("HOME", home_.string());
     set_env("USERPROFILE", home_.string());

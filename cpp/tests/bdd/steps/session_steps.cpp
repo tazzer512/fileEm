@@ -1,5 +1,6 @@
 // Steps of spec/features/core/session.feature (port of SessionTest). The state lives in
 // session_state.h; bookmarks_history_steps.cpp shares it.
+#include <QString>
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
@@ -294,8 +295,9 @@ void set_env(const char* name, const std::optional<std::string>& value) {
 }
 
 std::optional<std::string> get_env(const char* name) {
-    const char* value = std::getenv(name);
-    return value ? std::optional<std::string>(value) : std::nullopt;
+    // Qt's: MSVC deprecates std::getenv (C4996)
+    return qEnvironmentVariableIsSet(name) ? std::optional<std::string>(qEnvironmentVariable(name).toStdString())
+                                           : std::nullopt;
 }
 
 // Runs `body` with only these variables set among the ones the config folder depends on, then
