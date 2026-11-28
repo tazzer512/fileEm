@@ -78,9 +78,10 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: cpp
         run: |
-          cmake --install build/${{ matrix.preset }} --component fileem --prefix build/dist
-          QT_QPA_PLATFORM=offscreen build/dist/bin/fileem --version
-          FILEEM_DIST=build/dist packaging/linux/make-deb.sh
+          # Qt's deploy step wants an absolute prefix
+          cmake --install build/${{ matrix.preset }} --component fileem --prefix "$PWD/build/dist"
+          env -u LD_LIBRARY_PATH QT_QPA_PLATFORM=offscreen build/dist/bin/fileem --version
+          FILEEM_DIST="$PWD/build/dist" packaging/linux/make-deb.sh
           tar -C build -czf build/fileem-qt-linux-x86_64.tar.gz dist
 
       - name: Package (Windows zip)

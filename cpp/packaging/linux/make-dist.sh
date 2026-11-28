@@ -10,7 +10,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 cpp="$(cd "$here/../.." && pwd)"
 preset="${FILEEM_PRESET:-linux-gcc-release}"
-dist="${FILEEM_DIST:-$cpp/build/dist}"
+dist="$(realpath -m "${FILEEM_DIST:-$cpp/build/dist}")"  # Qt's deploy step wants an absolute path
 
 cd "$cpp"
 cmake --preset "$preset" >/dev/null

@@ -80,7 +80,7 @@ public:
         if (!extra.isEmpty()) {
             painter->save();
             QColor muted = text;
-            muted.setAlphaF(0.6);
+            muted.setAlphaF(0.6f);
             painter->setPen(muted);
             painter->drawText(QRect(p.extra_x, option.rect.top(), option.rect.right() - p.extra_x, option.rect.height()),
                               Qt::AlignVCenter | Qt::AlignLeft, extra);
@@ -112,7 +112,7 @@ private:
     static void paint_eject(QPainter* painter, const QRect& r, QColor color, bool disabled) {
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing);
-        color.setAlphaF(disabled ? 0.3 : 0.85);
+        color.setAlphaF(disabled ? 0.3f : 0.85f);
         painter->setPen(Qt::NoPen);
         painter->setBrush(color);
         const qreal l = r.left() + 4;
