@@ -210,10 +210,21 @@ TEST_CASE("a press on the eject button neither selects nor folds the drive", "[e
     CHECK_FALSE(f.tree().node_expanded(drive));
     CHECK(wait_for([&] { return calls == 1 && !f.window->is_ejecting(stick); }));  // positive control: it ejected
     CHECK(f.window->tab()->current_dir() == before);
-    // the row itself still selects: a click on its label, after the double-click interval (QTest would make the
-    // press a double click of the one before, which doesn't select)
+    // the row itself still selects: a click on its label once the eject's message (window-modal) is closed, after the
+    // double-click interval (QTest would make the press a double click of the one before, which doesn't select)
+    if (QDialog* message = open_dialog(f.window.get())) {
+        message->close();
+    }
     QTest::qWait(QApplication::doubleClickInterval() + 50);
+    f.tree().scrollTo(f.model().index_of(drive));
     const QRect row = f.tree().visualRect(f.model().index_of(drive));
     QTest::mouseClick(f.tree().viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(row.left() + 12, row.center().y()));
-    CHECK(wait_for([&] { return f.tree().selected_node() == drive; }));
+    const bool selected = wait_for([&] { return f.tree().selected_node() == drive; });
+    ui::TreeNode* now = f.tree().selected_node();
+    INFO("row " << row.x() << "," << row.y() << " " << row.width() << "x" << row.height() << "; viewport "
+                << f.tree().viewport()->width() << "x" << f.tree().viewport()->height() << "; selected "
+                << (now != nullptr ? now->label + " " + now->path.string() : std::string("nothing"))
+                << "; dialog open " << (open_dialog(f.window.get()) != nullptr) << "; tab "
+                << f.window->tab()->current_dir().string());
+    CHECK(selected);
 }

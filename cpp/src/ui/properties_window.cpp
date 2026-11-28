@@ -139,11 +139,11 @@ PropertiesWindow::PropertiesWindow(Services& services, QWidget* owner, std::vect
     if (needs_walk) {
         const QPointer<PropertiesWindow> self(this);
         Dispatcher* dispatcher = &services_.dispatcher;
-        std::vector<fs::path> paths = paths_;
+        std::vector<fs::path> roots = paths_;
         Measure walk = g_measure ? g_measure : Measure(measure::totals);
         job_ = services_.jobs.io(
-            [self, dispatcher, walk = std::move(walk), paths = std::move(paths)](std::stop_token stop) {
-                return walk(paths, stop, [self, dispatcher](const Totals& t) {
+            [self, dispatcher, walk = std::move(walk), roots = std::move(roots)](std::stop_token stop) {
+                return walk(roots, stop, [self, dispatcher](const Totals& t) {
                     dispatcher->post([self, t] {
                         if (self) {
                             self->show_totals(t);
