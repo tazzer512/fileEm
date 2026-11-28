@@ -585,6 +585,7 @@ const fileem::bdd::Step with_copy("fileEm with a long-running copy", [](World& w
 
 const fileem::bdd::Step gets_sigterm("the process gets SIGTERM", [](World& w, const StepArgs&) {
 #ifdef _WIN32
+    (void)w;
     throw fileem::bdd::SkipScenario{"signals are POSIX"};
 #else
     w.state<TerminationState>().signalled = std::chrono::steady_clock::now();

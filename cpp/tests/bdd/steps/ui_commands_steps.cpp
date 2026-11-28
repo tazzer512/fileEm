@@ -92,6 +92,8 @@ const fileem::bdd::Step list_empty("the list is empty", [](World& w, const StepA
 const fileem::bdd::Step read_only_dir("a file {string} containing {string} in a read-only folder {string}",
                                       [](World& w, const StepArgs& a) {
 #ifdef _WIN32
+                                          (void)w;
+                                          (void)a;
                                           throw fileem::bdd::SkipScenario{
                                               "folder permissions work differently on Windows"};
 #else

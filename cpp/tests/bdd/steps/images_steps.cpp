@@ -530,7 +530,7 @@ const Step pbm_given("a {} Netpbm file with known pixels", [](World& w, const St
         s.expected = kPixels;
     } else if (form == "P5 binary grey") {
         data = fixtures::text("P5\n3 2\n255\n");
-        for (const std::uint8_t v : {0, 50, 100, 150, 200, 255}) {
+        for (const std::uint8_t v : std::initializer_list<std::uint8_t>{0, 50, 100, 150, 200, 255}) {
             data.push_back(v);
             s.expected.push_back({v, v, v, 255});
         }
