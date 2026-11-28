@@ -1,6 +1,8 @@
 // Steps of spec/features/core/preview_content.feature (PreviewTest) and core/file_search.feature
 // (FileSearchTest). Everything happens in <tmp>.
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <filesystem>

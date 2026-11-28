@@ -286,10 +286,12 @@ TEST_CASE("text: Latin-1, binary and unreadable files", "[ui][qt][preview]") {
     REQUIRE(wait_for([&] { return f.pane().text() == QString::fromUtf8("caf\xC3\xA9"); }));
     f.select("bin.dat");
     REQUIRE(wait_for([&] { return f.pane().message().contains(QStringLiteral("No preview available")); }));
+#ifndef _WIN32  // Windows: permissions() only sets read-only, the file stays readable
     if (!ec && ::geteuid() != 0) {
         f.select("locked.txt");
         REQUIRE(wait_for([&] { return f.pane().message().contains(QStringLiteral("Cannot read this file")); }));
     }
+#endif
     fs::permissions(f.dir / "locked.txt", fs::perms::owner_all, ec);
 }
 
