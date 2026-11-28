@@ -94,7 +94,7 @@ const fileem::bdd::Step file_time_step("a file {string} of {int} bytes modified 
                                            const fs::path p = w.path(a.str(0));
                                            write_text(p, std::string(static_cast<std::size_t>(a.integer(1)), 'x'));
                                            const fileem::FileTime when{std::chrono::milliseconds(a.integer(2))};
-                                           fs::last_write_time(p, std::chrono::clock_cast<fs::file_time_type::clock>(when));  // clock_cast: MSVC's file clock has no from_sys
+                                           fs::last_write_time(p, std::chrono::time_point_cast<fs::file_time_type::duration>(std::chrono::clock_cast<fs::file_time_type::clock>(when)));  // clock_cast: MSVC's file clock has no from_sys
                                        });
 
 const fileem::bdd::Step files_step("the files:", [](World& w, const StepArgs& a) {

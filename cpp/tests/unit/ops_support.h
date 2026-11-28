@@ -112,7 +112,7 @@ inline bool wait_for(const std::function<bool()>& condition, std::chrono::millis
 
 inline void set_mtime(const fs::path& p, std::int64_t unix_ms) {
     const auto sys = std::chrono::sys_time<std::chrono::milliseconds>(std::chrono::milliseconds(unix_ms));
-    fs::last_write_time(p, std::chrono::clock_cast<fs::file_time_type::clock>(sys));  // clock_cast: MSVC's file clock has no from_sys
+    fs::last_write_time(p, std::chrono::time_point_cast<fs::file_time_type::duration>(std::chrono::clock_cast<fs::file_time_type::clock>(sys)));  // clock_cast: MSVC's file clock has no from_sys
 }
 
 inline bool running_as_root() {
