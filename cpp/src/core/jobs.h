@@ -108,7 +108,7 @@ public:
                 }
             } catch (const Cancelled&) {
                 // cancelled: nobody wants the result
-            } catch (const std::exception& e) {
+            } catch ([[maybe_unused]] const std::exception& e) {  // unused without an error callback (MSVC C4101)
                 if constexpr (!std::is_null_pointer_v<OnError>) {
                     deliver([on_error, message = std::string(e.what())] { on_error(message); });
                 }
