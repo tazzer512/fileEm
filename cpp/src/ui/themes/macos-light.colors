@@ -1,0 +1,24 @@
+/* macOS (Sonoma Finder), light: the colours of themes/macos.qss (the Java app's themes/macos-light.css). */
+window: #f6f6f6;
+toolbar: #f6f6f6;
+tabbar: #e3e3e3;
+tab-active: #ffffff;
+base: #ffffff;
+sidebar: #ececec;
+status: #ffffff;
+field: #ffffff;
+text: #262626;
+muted: #6e6e73;
+subtle: #8e8e93;
+border: #dcdcdc;
+divider: #dcdcdc;
+accent: #0a64e1;
+accent-text: #0a64e1;
+accent-subtle: #dbe8fb;
+active-bar: #0a64e1;
+hover: rgba(0, 0, 0, 0.06);
+selection: #dcdcdc;
+selection-focused: #0a64e1;
+selection-text: #ffffff;
+tree-current: rgba(0, 0, 0, 0.09);
+danger: #d70015;

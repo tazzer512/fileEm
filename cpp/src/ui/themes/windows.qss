@@ -1,0 +1,252 @@
+/* Windows 11 (Fluent): the tab strip on mica, the command bar and content on the layer above, 4 px corners and 8 px tab tops.
+   Shapes only: every colour is a token (an at sign and its name) of windows-light.colors / windows-dark.colors. */
+* {
+    font-family: "Segoe UI Variable Text", "Segoe UI";
+}
+
+/* ---- windows and dialogs ---- */
+QMainWindow#main-window, QWidget#search-window, QWidget#bookmarks-window, QWidget#properties-window,
+QWidget#progress-window, QWidget#preview-window, QDialog {
+    background: @window;
+    color: @text;
+}
+QLabel {
+    color: @text;
+    background: transparent;
+}
+QToolTip {
+    background: @base;
+    color: @text;
+    border: 1px solid @border;
+    border-radius: 4px;
+    padding: 4px 6px;
+}
+
+/* ---- the toolbar and the F-key bar ---- */
+QToolBar#toolbar {
+    background: @toolbar;
+    border: none;
+    border-bottom: 1px solid @divider;
+    padding: 4px 8px;
+    spacing: 2px;
+}
+QToolBar#toolbar QToolButton {
+    background: transparent;
+    color: @text;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 4px 8px;
+}
+QToolBar#toolbar QToolButton:hover {
+    background: @hover;
+}
+QToolBar#toolbar QToolButton:checked, QToolBar#toolbar QToolButton:pressed {
+    background: @accent-subtle;
+    color: @accent-text;
+}
+QToolBar#toolbar QToolButton:disabled {
+    color: @subtle;
+}
+QWidget#function-bar {
+    background: @toolbar;
+    border-top: 1px solid @divider;
+}
+QWidget#function-bar QPushButton {
+    background: transparent;
+    color: @text;
+    border: none;
+    border-radius: 4px;
+    padding: 4px 10px;
+}
+QWidget#function-bar QPushButton:hover {
+    background: @hover;
+}
+QWidget#function-bar QPushButton:disabled {
+    color: @subtle;
+}
+
+/* ---- tabs ---- */
+QTabWidget#tabs::pane {
+    border: none;
+    border-top: 1px solid @divider;
+    background: @base;
+}
+QTabWidget#tabs > QTabBar {
+    background: @tabbar;
+}
+QTabWidget#tabs > QTabBar::tab {
+    background: transparent;
+    color: @text;
+    border: 1px solid transparent;
+    border-bottom: none;
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
+    padding: 5px 10px;
+    margin: 4px 1px 0 1px;
+}
+QTabWidget#tabs > QTabBar::tab:hover {
+    background: @hover;
+}
+QTabWidget#tabs > QTabBar::tab:selected {
+    background: @tab-active;
+    color: @text;
+    border-color: @divider;
+}
+QWidget#side-accent {
+    background: @active-bar;
+}
+
+/* ---- the folder tree ---- */
+QTreeView#folder-tree {
+    background: @sidebar;
+    color: @text;
+    border: none;
+    border-right: 1px solid @divider;
+    outline: 0;
+}
+QTreeView#folder-tree::item {
+    border-radius: 4px;
+    padding: 3px 4px;
+}
+QTreeView#folder-tree::item:hover {
+    background: @hover;
+}
+QTreeView#folder-tree::item:selected {
+    background: @selection-focused;
+    color: @selection-text;
+}
+
+/* ---- the list and the grid ---- */
+QTableView#file-table, QAbstractItemView#file-grid, QTableView#search-results, QListWidget#bookmark-list {
+    background: @base;
+    color: @text;
+    border: none;
+    outline: 0;
+    selection-background-color: @selection-focused;
+    selection-color: @selection-text;
+}
+QTableView#file-table::item, QTableView#search-results::item {
+    border: none;
+    padding: 0 2px;
+}
+QListWidget#bookmark-list::item {
+    border: none;
+    border-radius: 4px;
+    padding: 0 2px;
+}
+QTableView#file-table::item:hover, QTableView#search-results::item:hover, QListWidget#bookmark-list::item:hover {
+    background: @hover;
+}
+QTableView#file-table::item:selected, QTableView#search-results::item:selected,
+QListWidget#bookmark-list::item:selected {
+    background: @selection-focused;
+    color: @selection-text;
+}
+QHeaderView::section {
+    background: @base;
+    color: @muted;
+    border: none;
+    border-right: 1px solid @divider;
+    border-bottom: 1px solid @divider;
+    padding: 4px 6px;
+}
+QHeaderView::section:hover {
+    background: @hover;
+}
+QWidget#status-bar {
+    background: @status;
+    border-top: 1px solid @divider;
+}
+QLabel#status-label {
+    color: @muted;
+}
+
+/* ---- fields and buttons ---- */
+QLineEdit, QComboBox, QPlainTextEdit, QSpinBox {
+    background: @field;
+    color: @text;
+    border: 1px solid @border;
+    border-radius: 4px;
+    padding: 3px 6px;
+    selection-background-color: @accent;
+    selection-color: #ffffff;
+}
+QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus {
+    border: 1px solid @accent;
+}
+QPushButton {
+    background: @field;
+    color: @text;
+    border: 1px solid @border;
+    border-radius: 4px;
+    padding: 4px 12px;
+}
+QPushButton:hover {
+    background: @hover;
+}
+QPushButton:pressed, QPushButton:checked {
+    background: @accent-subtle;
+}
+QPushButton:default {
+    border: 1px solid @accent;
+}
+QPushButton:disabled {
+    color: @subtle;
+}
+QToolButton {
+    color: @text;
+    border-radius: 4px;
+}
+QToolButton#crumb {
+    background: transparent;
+    border: none;
+    padding: 2px 4px;
+}
+QToolButton#crumb:hover {
+    background: @hover;
+}
+QCheckBox {
+    color: @text;
+    background: transparent;
+}
+QLabel#dialog-error {
+    color: @danger;
+}
+
+/* ---- menus ---- */
+QMenu {
+    background: @base;
+    color: @text;
+    border: 1px solid @border;
+    border-radius: 4px;
+    padding: 4px;
+}
+QMenu::item {
+    padding: 5px 24px 5px 24px;
+    border-radius: 4px;
+}
+QMenu::item:selected {
+    background: @hover;
+}
+QMenu::item:disabled {
+    color: @subtle;
+}
+QMenu::separator {
+    height: 1px;
+    background: @divider;
+    margin: 4px 8px;
+}
+
+/* ---- dividers ---- */
+QSplitter::handle {
+    background: @divider;
+}
+QSplitter::handle:horizontal {
+    width: 1px;
+}
+QSplitter::handle:vertical {
+    height: 1px;
+}
+QScrollBar {
+    background: transparent;
+}

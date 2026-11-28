@@ -11,6 +11,7 @@
 
 #include "core/fs_util.h"
 #include "ui/qt_text.h"
+#include "ui/themes.h"
 
 namespace fileem::ui::dialogs {
 
@@ -22,6 +23,7 @@ QDialog* make(QWidget* owner, const std::string& title) {
     d->setWindowTitle(qstr(title));
     d->setAttribute(Qt::WA_DeleteOnClose);
     d->setWindowModality(Qt::WindowModal);
+    d->setWindowIcon(themes::app_icon());  // also without a main window (Java's Dialogs.prepare)
     // the focus goes back to where it was when the dialog closes (keys keep working afterwards)
     QPointer<QWidget> before = QApplication::focusWidget();
     QObject::connect(d, &QDialog::finished, d, [before, owner] {

@@ -19,6 +19,8 @@
 #include "ui/explorer_side.h"
 #include "ui/main_window.h"
 #include "ui/qt_text.h"
+#include "core/theme.h"
+#include "ui/themes.h"
 #include "ui_common.h"
 
 namespace {
@@ -362,17 +364,21 @@ const fileem::bdd::Step tabs_and_shows("the left side has {int} tabs and shows {
                mw.left().active_tab()->current_dir().string());
 });
 
+/// Puts the default theme back when a scenario that changed it ends.
+struct ResetTheme {
+    ~ResetTheme() { fileem::ui::themes::apply(fileem::theme::Family::Classic, false); }
+};
+
 const fileem::bdd::Step two_tabs_theme(
     "fileEm shows {string} and {string} in two left tabs, the second side shown "
     "and the theme {string} dark",
     [](World& w, const StepArgs& a) {
         start_two_tabs(w, a.str(0), a.str(1), 1);
-        // the theme comes with M15; its session keys are plain state the autosave keeps
-        fileem::Session& s = w.app().session();
+        // the theme is the app's (M15): the autosave collects it from there
         std::string id = a.str(2);
         std::transform(id.begin(), id.end(), id.begin(), ::tolower);
-        s.put("theme.name", id);
-        s.put_bool("theme.dark", true);
+        fileem::ui::themes::apply(fileem::theme::by_id(id), true);
+        w.state<ResetTheme>();  // Classic light again when the scenario ends
     });
 
 const fileem::bdd::Step autosave_and_kill("the autosave runs and fileEm is killed", [](World& w, const StepArgs&) {

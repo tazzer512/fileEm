@@ -1,0 +1,24 @@
+/* Windows 11 (Fluent), light: the colours of themes/windows.qss (the Java app's themes/windows-light.css). */
+window: #eeeeee;
+toolbar: #f9f9f9;
+tabbar: #eeeeee;
+tab-active: #f9f9f9;
+base: #f9f9f9;
+sidebar: #f9f9f9;
+status: #f9f9f9;
+field: #ffffff;
+text: #1b1b1b;
+muted: #5d5d5d;
+subtle: #8a8a8a;
+border: #e0e0e0;
+divider: #e5e5e5;
+accent: #005fb8;
+accent-text: #005fb8;
+accent-subtle: #e0eef9;
+active-bar: #005fb8;
+hover: #e5f3ff;
+selection: #d9e8f5;
+selection-focused: #cce8ff;
+selection-text: #1b1b1b;
+tree-current: #ebebeb;
+danger: #c42b1c;

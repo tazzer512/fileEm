@@ -2,6 +2,7 @@
 
 #include <QApplication>
 #include <QCoreApplication>
+#include <QDialog>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QMenu>
@@ -22,6 +23,7 @@
 #include "ui/preview_window.h"
 #include "ui/bookmarks_window.h"
 #include "ui/search_window.h"
+#include "ui/themes.h"
 
 namespace fileem::ui {
 
@@ -231,6 +233,30 @@ bool save_bookmarks(MainWindow& w, const QString& stem, const QString& mode, con
     return ok;
 }
 
+bool save_menu(MainWindow& w, const QString& path);
+
+/// Every family in both modes: `<stem>-theme-<id>-<mode>.png`, plus its file menu and the About box.
+bool save_themes(MainWindow& w, const QString& stem) {
+    bool ok = true;
+    for (theme::Family f : theme::kFamilies) {
+        for (const bool dark : {false, true}) {
+            themes::apply(f, dark);
+            settle(w);
+            const QString look = QString::fromLatin1(theme::id(f).data(), static_cast<qsizetype>(theme::id(f).size())) +
+                                 (dark ? QStringLiteral("-dark") : QStringLiteral("-light"));
+            const QString base = stem + QStringLiteral("-theme-") + look;
+            ok = save(w, base + QStringLiteral(".png")) && ok;
+            ok = save_menu(w, base + QStringLiteral("-menu.png")) && ok;
+            QDialog* about = w.show_about();
+            QApplication::processEvents();
+            ok = about->grab().save(base + QStringLiteral("-about.png"), "PNG") && ok;
+            about->close();
+        }
+    }
+    themes::apply(theme::Family::Classic, false);
+    return ok;
+}
+
 bool save_menu(MainWindow& w, const QString& path) {
     FileTab* tab = w.tab();
     if (tab->list_model().rowCount() > 0) {
@@ -270,6 +296,7 @@ int render_snapshots(MainWindow& window, const QString& out_png) {
     ok = save_search(window, stem, QStringLiteral("light"), samples.path()) && ok;
     ok = save_bookmarks(window, stem, QStringLiteral("light"), samples.path()) && ok;
     ok = save_views(window, stem, QStringLiteral("light")) && ok;
+    ok = save_themes(window, stem) && ok;
     if (!ok) {
         std::fputs("fileem: could not write the snapshots\n", stderr);
     }

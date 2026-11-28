@@ -104,7 +104,7 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
 - **Skips**: `@manual` always; `@linux` on Windows; `@windows` on Linux. A step can skip its
   scenario (`throw SkipScenario{"reason"}`), e.g. when the OS refuses symlinks.
 - **Milestone gating**: a scenario's milestone is its highest `@M<n>` tag. The CMake cache
-  variable `FILEEM_BDD_MILESTONE` (default 14 since M14; set it to the last finished milestone, e.g.
+  variable `FILEEM_BDD_MILESTONE` (default 15 since M15; set it to the last finished milestone, e.g.
   `cmake --preset linux-gcc-debug -DFILEEM_BDD_MILESTONE=1`) splits the scenarios in two ctest tests:
   - `bdd`: scenarios with milestone <= `FILEEM_BDD_MILESTONE`. **Blocking**: an undefined step
     fails the scenario, like a failing step.
@@ -294,16 +294,15 @@ in view is not decoded (the running decode is stopped), a file that has no pictu
   lists what was decoded.
 - **Visual check**: `FILEEM_CONFIG_DIR` is a temp folder and `HOME` can point at a folder of sample files: `fileem --snapshot
   <out>` writes `<out>-light.png`, `-dark.png`, the menus and `<out>-view-<id>-light|dark.png` for the eight views and `<out>-preview-floating|floating-text|docked-light|dark.png` for the preview.
-- Not compiled on Windows yet (CI). The file type icons are still the Qt style's stock ones (M15).
+- Not compiled on Windows yet (CI). The file type icons are still the Qt style's stock ones.
 
 ## Main window (M6)
 
 `fileem` shows one side: the folder tree, and next to it the tab (address bar, filter box, the Details list, status
-line); the toolbar has Back, Forward, Up, Refresh and the hidden-files toggle. Theme and About are
-disabled placeholders in the toolbar (M8 added tabs, the second side and the F-key bar, M12 the preview, see below).
-**What the C++ app still lacks** (open milestones): the
-search window (M13), bookmarks and the eject flow (M14), themes, icons (the Qt style's stock icons stand in) and About
-(M15), packaging (M16).
+line); the toolbar has Back, Forward, Up, Refresh, the hidden-files toggle, the palette and light/dark buttons and
+About (M8 added tabs, the second side and the F-key bar, M12 the preview, M15 the themes, see below).
+**What the C++ app still lacks** (open milestones): packaging (M16). Also not there: the Java app's Material Design
+icons (the toolbar shows text, the file types the Qt style's stock icons) and Windows 11 Mica.
 
 - **Run it**: `build/linux-gcc-debug/src/app/fileem` starts the window on the session's folder (the home folder the
   first time); the session (`session.properties`, the Java app's keys) lives in the real config folder
@@ -410,8 +409,20 @@ asking. `commitDataRequest` (Windows logoff/shutdown query, and X11 XSMP when Qt
 (`end_session()`), since the end can still be vetoed; the operations are stopped on `QCoreApplication::aboutToQuit`
 (`cancel_all_and_wait`, 3 s). Both paths are unverified on Windows until CI. Tests: `ui_tabs_test` (34 cases),
 `steps/ui_tabs_steps.cpp` (tabs and dual-pane, the session scenarios, the Java-shared session), the SIGTERM and refresh
-steps at the end of `steps/ui_progress_steps.cpp`. Not done (later milestones): the theme keys in the session are only preserved, not written (M15), Windows
+steps at the end of `steps/ui_progress_steps.cpp`. Not done (later milestones): Windows
 end-of-session and `ReadDirectoryChangesW` unverified until CI.
+
+## Themes, the app icon and About (M15)
+
+`core/theme` (families, sheet names, colour and token parsing, contrast) and `ui/themes` (the process's theme: the
+application style sheet and palette, the app icon). The sheets live in `src/ui/themes` and are compiled in as resources
+(`:/themes/<name>`): `app.qss` under every theme, and for each family but Classic a shape sheet `<id>.qss` whose colours
+are `@token`s and `<id>-light.colors` / `<id>-dark.colors` (`token: colour;` per line) that define them. A new colour:
+add the token to both colour sheets of every family (`theme_test` checks they define the same tokens and every one the
+shapes use); a new text colour on a surface: add the pair to `theme::text_pairs()` (contrast at least 4.5). The app
+icon's PNGs are the Java app's (`src/main/resources/com/fileem/icons`, drawn by `tools/make-icon.py`). Tests:
+`theme_test`, `ui_theme_test`, `steps/ui_theme_steps.cpp`. Visual check: `fileem --snapshot <out>` also writes
+`<out>-theme-<id>-<mode>.png` (+ `-menu.png`, `-about.png`) for the ten looks.
 
 ## The preview (M12)
 

@@ -139,9 +139,12 @@ const fileem::bdd::Step quick_copy("a copy of {string} finishes within 350 ms", 
     QElapsedTimer timer;
     timer.start();
     d.main_window().run_operation(fileem::ops::Kind::Copy, {w.path(a.str(0))}, target);
+    // the operation's own time: the refresh of the folders afterwards is not part of it
+    d.wait_until([&] { return !d.main_window().operations_running(); });
+    const qint64 took = timer.elapsed();
     d.wait_operations();
     expect(exists_nofollow(target / w.path(a.str(0)).filename()), "the copy did not arrive");
-    expect(timer.elapsed() < 350, "the copy took " + std::to_string(timer.elapsed()) + " ms");
+    expect(took < 350, "the copy took " + std::to_string(took) + " ms");
 });
 
 const fileem::bdd::Step no_progress("no progress window was shown", [](World& w, const StepArgs&) {

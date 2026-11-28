@@ -1,12 +1,16 @@
 #include "ui/main_window.h"
 
 #include <QAbstractSpinBox>
+#include <QActionGroup>
+#include <QDialog>
+#include <QSysInfo>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QScreen>
@@ -22,7 +26,9 @@
 #include <fstream>
 #include <system_error>
 
+#include "core/app_info.h"
 #include "core/fs_util.h"
+#include "core/theme.h"
 #include "core/os.h"
 #include "platform/clipboard.h"
 #include "platform/shell.h"
@@ -34,6 +40,7 @@
 #include "ui/properties_window.h"
 #include "ui/search_window.h"
 #include "ui/qt_text.h"
+#include "ui/themes.h"
 #include "ui/view_icons.h"
 
 namespace fileem::ui {
@@ -102,6 +109,10 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
     search_history_ = std::make_unique<SearchHistory>(s);
 
     show_hidden_ = s.get_bool("showHidden", false);
+    // the theme the session remembers (Java's FileEmApp does this); every window and dialog gets the app icon
+    themes::apply(theme::by_id(s.get("theme.name", "classic")), s.get_bool("theme.dark", false));
+    QApplication::setWindowIcon(themes::app_icon());
+    setWindowIcon(themes::app_icon());
     resize(std::max(400, static_cast<int>(s.get_double("window.w", 1100))),
            std::max(300, static_cast<int>(s.get_double("window.h", 700))));
     if (s.get("window.x") && s.get("window.y")) {
@@ -339,20 +350,83 @@ void MainWindow::build_toolbar() {
     preview->setCheckable(true);
     preview->setChecked(false);  // on once the window is shown (the session says)
     connect(preview, &QAction::triggered, this, [this](bool on) { preview_->set_enabled(on); });
-    // Placeholders: they come with later milestones (M15 theme and About).
-    const struct {
-        const char* name;
-        const char* text;
-        const char* tip;
-    } later[] = {
-        {"theme", "Theme", "Theme: not in the C++ app yet"},
-        {"about", "About", "About fileEm: not in the C++ app yet"},
-    };
-    for (const auto& p : later) {
-        QAction* a =
-            add_action(QString::fromLatin1(p.name), QString::fromLatin1(p.text), QIcon(), QString::fromLatin1(p.tip));
-        a->setEnabled(false);
+    QAction* palette_action =
+        add_action(QStringLiteral("theme"), QStringLiteral("Theme"), QIcon(), QStringLiteral("Theme"));
+    theme_menu_ = new QMenu(this);
+    theme_menu_->setObjectName(QStringLiteral("theme-menu"));
+    palette_action->setMenu(theme_menu_);
+    if (auto* button = qobject_cast<QToolButton*>(toolbar_->widgetForAction(palette_action))) {
+        button->setPopupMode(QToolButton::InstantPopup);
     }
+    auto* families = new QActionGroup(theme_menu_);
+    for (theme::Family f : theme::kFamilies) {
+        QAction* a = theme_menu_->addAction(qstr(std::string(theme::label(f))));
+        a->setObjectName(QStringLiteral("theme-") + qstr(std::string(theme::id(f))));
+        a->setCheckable(true);
+        a->setActionGroup(families);
+        connect(a, &QAction::triggered, this, [this, f] {
+            themes::apply(f);
+            remember_theme();
+        });
+    }
+    theme_menu_->addSeparator();
+    auto* modes = new QActionGroup(theme_menu_);
+    for (const bool mode_dark : {false, true}) {
+        QAction* a = theme_menu_->addAction(mode_dark ? QStringLiteral("Dark") : QStringLiteral("Light"));
+        a->setObjectName(mode_dark ? QStringLiteral("theme-dark") : QStringLiteral("theme-light"));
+        a->setCheckable(true);
+        a->setActionGroup(modes);
+        connect(a, &QAction::triggered, this, [this, mode_dark] {
+            themes::apply(mode_dark);
+            remember_theme();
+        });
+    }
+    // the light/dark button changes the theme too: the marks follow on every opening
+    connect(theme_menu_, &QMenu::aboutToShow, this, [this] { sync_theme_menu(); });
+    connect(add_action(QStringLiteral("mode"), QStringLiteral("Light/dark"), QIcon(),
+                       QStringLiteral("Light / dark mode")),
+            &QAction::triggered, this, [this] {
+                themes::toggle();
+                remember_theme();
+            });
+    connect(add_action(QStringLiteral("about"), QStringLiteral("About"), QIcon(),
+                       QStringLiteral("About fileEm ") + qstr(std::string(app_info::version()))),
+            &QAction::triggered, this, [this] { show_about(); });
+}
+
+void MainWindow::remember_theme() {
+    services_->session->put("theme.name", std::string(theme::id(themes::family())));
+    services_->session->put_bool("theme.dark", themes::dark());
+}
+
+void MainWindow::sync_theme_menu() {
+    for (QAction* a : theme_menu_->actions()) {
+        const QString name = a->objectName();
+        if (name == QStringLiteral("theme-light")) {
+            a->setChecked(!themes::dark());
+        } else if (name == QStringLiteral("theme-dark")) {
+            a->setChecked(themes::dark());
+        } else if (!name.isEmpty()) {
+            a->setChecked(name == QStringLiteral("theme-") + qstr(std::string(theme::id(themes::family()))));
+        }
+    }
+}
+
+QString MainWindow::about_text() {
+    const QString os = QSysInfo::prettyProductName() + QStringLiteral(" (") + QSysInfo::currentCpuArchitecture() +
+                       QLatin1Char(')');
+    return qstr(app_info::about(qVersion(), os.toStdString()));
+}
+
+QDialog* MainWindow::show_about() {
+    QDialog* d = dialogs::info(this, "About fileEm", "fileEm\n" + about_text().toStdString());
+    d->setObjectName(QStringLiteral("about"));
+    if (auto* column = qobject_cast<QVBoxLayout*>(d->layout())) {
+        auto* icon = new QLabel(d);
+        icon->setPixmap(themes::app_icon().pixmap(64, 64));
+        column->insertWidget(0, icon, 0, Qt::AlignHCenter);
+    }
+    return d;
 }
 
 void MainWindow::changeEvent(QEvent* event) {
@@ -722,6 +796,7 @@ void MainWindow::collect_session() {
     }
     s.put_bool("showHidden", show_hidden_);
     s.put_bool("dual", dual_);
+    remember_theme();
     if (dual_ && !sides_split_pending_) {
         const QList<int> sizes = sides_->sizes();
         if (sizes.size() == 2 && sizes[0] + sizes[1] > 0) {

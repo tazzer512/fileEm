@@ -1,0 +1,24 @@
+/* GNOME Adwaita (libadwaita 1.5), dark: the colours of themes/adwaita.qss (the Java app's themes/adwaita-dark.css). */
+window: #242424;
+toolbar: #2e2e32;
+tabbar: #2e2e32;
+tab-active: rgba(255, 255, 255, 0.11);
+base: #1e1e1e;
+sidebar: #28282c;
+status: #1e1e1e;
+field: rgba(255, 255, 255, 0.08);
+text: #ffffff;
+muted: #b5b5b9;
+subtle: #8e8e93;
+border: #3a3a3e;
+divider: #303034;
+accent: #3584e4;
+accent-text: #78aeed;
+accent-subtle: rgba(120, 174, 237, 0.15);
+active-bar: #3584e4;
+hover: rgba(255, 255, 255, 0.06);
+selection: rgba(120, 174, 237, 0.15);
+selection-focused: rgba(120, 174, 237, 0.27);
+selection-text: #ffffff;
+tree-current: rgba(255, 255, 255, 0.11);
+danger: #ff7b63;

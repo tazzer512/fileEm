@@ -175,6 +175,11 @@ C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → les
   the section is in the tree only while there are bookmarks); `ui/bookmarks_window` is the Manage window. Eject goes
   through `MainWindow::eject` and a `DriveEjector`; tests never eject for real: they put in a fake with `set_ejector`
   and their own drives with `set_volume_lister` (keep a system drive in the list).
+- C++ themes: one theme per process (`ui/themes`: the application style sheet and palette), so windows and dialogs never
+  style themselves; widgets draw with palette colours. Colours are `@token`s of `src/ui/themes/<id>.qss`, defined in
+  both `<id>-light.colors` and `-dark.colors` (`theme_test` checks; text pairs go in `theme::text_pairs()`, contrast
+  4.5). Statics holding pixmaps or icons live on the heap and are never freed (a static `QIcon` outlives `QApplication`
+  and crashes the exit).
 - Regression tests must fail without the fix: check by reverting it once (a test that only
   passes by timing, like a row already gone, doesn't count). Click through the window system
   (`QTest::mouseClick(QWindow*, ...)`) when modality matters; widget clicks bypass it.

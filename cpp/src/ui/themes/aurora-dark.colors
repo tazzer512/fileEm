@@ -1,0 +1,24 @@
+/* Aurora (a gradient theme of our own), dark: the colours of themes/aurora.qss (the Java app's themes/aurora-dark.css). */
+window: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #070b16, stop: 0.5 #0b1226, stop: 1 #101a33);
+toolbar: #0f1629;
+tabbar: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #070b16, stop: 1 #0b1226);
+tab-active: #0f1629;
+base: #0f1629;
+sidebar: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #0a1020, stop: 0.5 #0d1730, stop: 1 #0f2235);
+status: #0f1629;
+field: #0b1224;
+text: #e2e8ff;
+muted: #9aa6c8;
+subtle: #7f8db3;
+border: #1f2a48;
+divider: #18213b;
+accent: #22d3ee;
+accent-text: #5eead4;
+accent-subtle: rgba(34, 211, 238, 0.14);
+active-bar: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0, stop: 0 #34d399, stop: 0.33 #22d3ee, stop: 0.67 #a78bfa, stop: 1 #f472b6);
+hover: rgba(148, 163, 255, 0.08);
+selection: rgba(99, 102, 241, 0.2);
+selection-focused: rgba(34, 211, 238, 0.22);
+selection-text: #e2e8ff;
+tree-current: rgba(148, 163, 255, 0.16);
+danger: #f87171;

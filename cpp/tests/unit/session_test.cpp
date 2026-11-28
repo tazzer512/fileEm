@@ -231,5 +231,6 @@ TEST_CASE("concurrent puts and saves do not race", "[session]") {
         f.wait();
     }
     s->save();
-    CHECK(Session::load(dir / "s.properties")->get_int("k", -1) == s->get_int("k", -2));
+    // the same default on both sides: under load the writer may not have run at all before `stop`
+    CHECK(Session::load(dir / "s.properties")->get_int("k", -1) == s->get_int("k", -1));
 }

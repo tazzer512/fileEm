@@ -33,6 +33,7 @@ add_library(fileem_core STATIC
     search_results.cpp
     session.cpp
     text.cpp
+    theme.cpp
     view_mode.cpp)
 target_include_directories(fileem_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/.." "${CMAKE_CURRENT_BINARY_DIR}/generated")

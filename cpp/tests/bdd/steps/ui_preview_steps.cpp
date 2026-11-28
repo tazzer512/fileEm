@@ -486,9 +486,4 @@ const fileem::bdd::Step select_and_press("I select {string} and press {string}",
     d.wait_idle();
 });
 
-// ---- stubs for later milestones: skipped up to the gate, pending after it ----
-
-const fileem::bdd::Step about_open("fileEm is showing <tmp> with the About box open",
-                                   [](World& w, const StepArgs&) { needs_milestone(w, 15, "the About box"); });
-
 }  // namespace

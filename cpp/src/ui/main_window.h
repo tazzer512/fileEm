@@ -225,6 +225,15 @@ public:
     QToolBar* toolbar() const { return toolbar_; }
     /// The toolbar's View menu: Explorer's views with the active tab's checked (rebuilt now, and at every opening).
     QMenu* view_menu();
+    /// The palette button's menu (families, then Light and Dark), its marks set as on opening.
+    QMenu* theme_menu() {
+        sync_theme_menu();
+        return theme_menu_;
+    }
+    /// What the About box says: version, build date, Qt version and the system.
+    static QString about_text();
+    /// Opens the About box (the info button).
+    QDialog* show_about();
     /// The toolbar's actions by object name ("back", "forward", "up", "refresh", "hidden", ...).
     QAction* toolbar_action(const QString& name) const;
     /// Whether anything is still loading (tabs, the tree).
@@ -254,6 +263,9 @@ protected:
 private:
     bool handle_key(QKeyEvent* e, QWidget* focus);
     void build_toolbar();
+    void sync_theme_menu();
+    /// The current theme into the session (theme.name, theme.dark).
+    void remember_theme();
     QWidget* build_function_bar();
     void apply_sides_split();
     void apply_preview_split();
@@ -315,6 +327,7 @@ private:
     std::vector<QPushButton*> fkeys_;
     QToolBar* toolbar_ = nullptr;
     QMenu* view_menu_ = nullptr;
+    QMenu* theme_menu_ = nullptr;
     QtTicker ticker_;
     std::unique_ptr<Autosave> autosave_;
     std::unique_ptr<platform::volumes::VolumeMonitor> volumes_;

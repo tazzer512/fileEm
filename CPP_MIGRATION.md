@@ -12,8 +12,8 @@ for **Windows 11 (x64)** and **Linux (X11 and Wayland)**. macOS is not a target.
 see `spec/README.md`). It was written before any C++ code. A milestone is done when its
 scenarios pass on Linux and Windows in CI, plus its unit tests.
 
-**Status (2026-11-28)**: M0–M14 done (Linux GCC verified locally, Clang built locally; Windows/MSVC
-only through CI, not yet run). Next: M15 (the gate is 14). M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
+**Status (2026-11-28)**: M0–M15 done (Linux GCC verified locally, Clang built locally; Windows/MSVC
+only through CI, not yet run). Next: M16 (the gate is 15). M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
 `CPP.md`) is the last finished milestone: raise it when a milestone lands.
 
 | Milestone | Scope | Scenarios (highest `@M` tag) | Status |
@@ -33,7 +33,7 @@ only through CI, not yet run). Next: M15 (the gate is 14). M4's manual clipboard
 | M12 | Preview pane | 14 | done |
 | M13 | Search window | 8 | done |
 | M14 | Bookmarks UI, drives in the tree, eject flow | 14 | done (1 @manual scenario: a real USB stick) |
-| M15 | Themes, icons, About | 14 | open |
+| M15 | Themes, icons, About | 14 | done (1 @manual scenario: each look checked by eye) |
 | M16 | Packaging, release checklist, cutover | 5 | open |
 
 `python3 spec/check_coverage.py` prints these counts.
@@ -693,6 +693,33 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   the system palette), palette and light/dark buttons, live restyle of every window, dialogs
   themed, contrast test, Windows 11 Mica (optional, Windows only), app icon in every window;
   About box (version, build date, Qt version, OS); snapshot command for all 10 looks.
+- **Status**: done, gate 15. All automated @M15 scenarios of `ui/themes_session_properties` and
+  `platform/clipboard_and_packaging` pass (also under linux-asan); the @manual one ("each theme looks right") is the
+  snapshots below, checked by eye. The `bdd-stubs` fixture now uses an M16 stub (`the install script's .desktop entry
+  has StartupWMClass ...`; its ctest runs at `--milestone 15`). `core/theme` (toolkit-free): the families (ids and labels
+  shared with Java and Rust, unknown ids are Classic), `sheets(family, dark)` (none for Classic, else `<id>.qss` and
+  `<id>-light|dark.colors`), colour parsing (`#rgb`, `#rrggbb`, `rgb()`, `rgba()`, `qlineargradient` by its first stop),
+  colour sheets (`token: colour;` lines, bad lines reported), `tokens_used` / `fill` (`@token` in the shape sheets) and
+  the WCAG contrast check over `text_pairs()` (text on every surface the sheets draw it on, at least 4.5). The sheets
+  are resources (`src/ui/themes`: `app.qss` and per family a shape `.qss` plus two `.colors`, with the Java themes'
+  colours; Aurora's gradients are `qlineargradient`s). `ui/themes`: one theme for the process, set as the application's
+  style sheet (app sheet + filled shape sheet) and palette (Classic light gives back the system's palette, Classic
+  dark Primer's colours, the others their tokens), so open windows restyle at once, dialogs follow, and a window's own
+  sheet is untouched; re-applying the current theme does nothing. `MainWindow` applies `theme.name` / `theme.dark` from
+  the session when it is built, writes them back on every change and in `collect_session`, and has the palette button
+  (a menu: the five families and Light / Dark, marks synced on opening), the light/dark button and the info button
+  (tooltip "About fileEm <version>", the About box: the app icon, then `app_info::about(qVersion, OS)`: "Version …",
+  "Built …", Qt version, `QSysInfo::prettyProductName` and the CPU architecture). The app icon (`themes::app_icon`, the
+  Java app's eight PNGs as resources, loaded once) is the application's window icon, so every window has it, and
+  `dialogs::make` sets it on dialogs too (also without an owner). The snapshot command adds
+  `-theme-<id>-<mode>.png`, `-menu.png` and `-about.png` for all ten looks. Unit tests: `theme_test` (ids, sheets,
+  parsing, tokens, contrast, the real theme files: every token defined in both modes, readable text) and `ui_theme_test`
+  (Qt parses every sheet without a warning, with a broken sheet as positive control; the buttons restyle open windows
+  and fill the session; the menu marks; the session's theme comes back; re-applying is a no-op; the icon; the About
+  box).
+  - Not done on purpose: Windows 11 Mica (optional, Windows only); the toolbar and the file types still use the Qt
+    style's stock icons or text (the Java app's Material Design icons are a font Qt doesn't have); the fonts each family
+    names fall back to the system font when they are missing.
 
 ### M16 — Packaging, release checklist, cutover
 
@@ -867,6 +894,18 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   in a tool command kills the shell running it (the pattern is in its own command line). (8) Scenario steps that click
   item names must not clash with the existing `I click {string}` (the progress row's button): that step is now the one
   dispatcher (`click_in_view` first, the progress button otherwise).
+- M15: done, gate raised to 15. Lessons: (1) A function-local `static QIcon` (or any static holding pixmaps) is
+  destroyed after the `QApplication` and crashes the exit: keep such caches on the heap and never free them. (2) A
+  dialog closed without an event loop afterwards is never deleted (`WA_DeleteOnClose` posts a `deleteLater`): a test
+  that opens one without an owner deletes it, or it outlives the application. (3) Qt applies a style sheet lazily:
+  parse warnings only come when a widget is polished, so a "loads without warnings" check polishes widgets of every
+  kind the sheet names, and needs a broken sheet as positive control. The offscreen platform adds warnings of its own
+  ("does not support propagateSizeHints()"): filter for the style sheet's. (4) A style sheet `background` becomes the
+  widget's palette brush: a gradient's `QBrush::color()` is black, read its first stop. (5) Every text colour pair the
+  sheets draw needs the contrast check: the inactive tab text was the muted colour, which is below 4.5 on Adwaita's
+  and macOS's light tab bars, so tabs use the text colour. (6) A step that times an operation stops the clock when the
+  operation ends, not after `wait_idle` (the folders' refresh afterwards took the "350 ms" copy over the limit under
+  ASan), and a test comparing two lookups uses one default (a race test whose writer never ran compared -1 with -2).
 - M14: done, gate raised to 14. Lessons: (1) A model section that comes and goes (the Bookmarks header) is owned by the
   model while it is out and inserted empty / removed empty, so its rows always come and go as model signals of a parent
   that is in the tree (`index_of` a detached node is a bogus index). (2) A fake drive list must keep a system drive:
@@ -937,7 +976,7 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   "dst"", or the `src` of "less free space than "src" needs"; the steps create them. "cancel it
   after 20 files" means after 20 files exist at the destination. "Moving / deleting the root is
   refused" runs on a temp folder marked as root (see Lessons).
-- `ui/themes_session_properties.feature` "Autosave keeps settings without a normal close": the theme is M15, so the step writes `theme.name` / `theme.dark` into the session itself and the autosave keeps them; "killed" means the app is closed and the file put back to exactly what the autosave wrote. "Window geometry, dividers ... restored" checks the size, hidden files, the left tree's width and the Extension column (not the sides' split, which has a unit test).
+- `ui/themes_session_properties.feature` "Autosave keeps settings without a normal close": the step applies the theme (since M15; before, it wrote `theme.name` / `theme.dark` into the session itself) and the autosave collects it; "killed" means the app is closed and the file put back to exactly what the autosave wrote. "Window geometry, dividers ... restored" checks the size, hidden files, the left tree's width and the Extension column (not the sides' split, which has a unit test).
 - `platform/shell_and_volumes.feature`: "ejecting runs …" omits `--no-user-interaction` (the step
   ignores it); "a drive without a device gives no commands" — Java gives the gio command then, the
   step checks there is no udisksctl command; "an internal disk under /mnt is not" removable means
