@@ -171,6 +171,7 @@ const fileem::bdd::Step broken_entries(
 const fileem::bdd::Step read_only("the bookmark list handed out cannot be modified", [](World& w, const StepArgs&) {
     Bookmarks& b = sw(w).get_bookmarks(w);
     static_assert(std::is_const_v<std::remove_reference_t<decltype(b.items())>>, "items() must be read-only");
+    (void)b;  // used only in decltype, which MSVC (C4189) does not count
 });
 
 const fileem::bdd::Step folder_renamed("the folder {string} is renamed to {string}", [](World& w, const StepArgs& a) {
