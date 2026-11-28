@@ -297,8 +297,8 @@ const fileem::bdd::Step select_quickly("I select {string}, {string} and {string}
 const fileem::bdd::Step shows_name("the preview shows {string}", [](World& w, const StepArgs& a) {
     Driver& d = w.app();
     expect(d.wait_until([&] { return !preview(w).settling() && !preview(w).loading(); }), "the preview did not settle");
-    const auto& shown = preview(w).shown();
-    expect(shown && shown->name() == a.str(0), "the preview shows " + (shown ? shown->name() : std::string("nothing")));
+    const auto& entry = preview(w).shown();
+    expect(entry && entry->name() == a.str(0), "the preview shows " + (entry ? entry->name() : std::string("nothing")));
     expect(d.wait_until([&] { return pane(w).content() == PreviewPane::Content::Text; }), "no text is shown");
 });
 
