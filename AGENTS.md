@@ -180,6 +180,10 @@ C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → les
   both `<id>-light.colors` and `-dark.colors` (`theme_test` checks; text pairs go in `theme::text_pairs()`, contrast
   4.5). Statics holding pixmaps or icons live on the heap and are never freed (a static `QIcon` outlives `QApplication`
   and crashes the exit).
+- C++ packaging: the app is packaged from the install component `fileem` (`cmake --install … --component fileem`),
+  never the whole install (fetched projects add their headers). A Qt plugin the Linux app needs is added to the list in
+  `src/app/CMakeLists.txt` (the generic deploy tool copies no plugins). Packaging tests use stand-in folders and
+  `XDG_DATA_HOME` in a temp folder, never the real `~/.local`; the C++ and Rust launcher entries share the app id.
 - Regression tests must fail without the fix: check by reverting it once (a test that only
   passes by timing, like a row already gone, doesn't count). Click through the window system
   (`QTest::mouseClick(QWindow*, ...)`) when modality matters; widget clicks bypass it.

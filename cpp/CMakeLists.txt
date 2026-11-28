@@ -17,13 +17,18 @@ include(cmake/FindFileemQt.cmake)
 
 option(FILEEM_FUZZ "Build the libFuzzer targets (clang; see the linux-fuzz preset)" OFF)
 option(FILEEM_BUILD_TESTS "Build the unit tests and the BDD runner" ON)
-set(FILEEM_BDD_MILESTONE 15 CACHE STRING
+set(FILEEM_BDD_MILESTONE 16 CACHE STRING
     "Scenarios whose highest @M tag is <= this run in the blocking 'bdd' test; the rest in 'bdd-pending'")
 
 # Git-independent repository root (the spec/ folder, pom.xml and Cargo.toml live there).
 get_filename_component(FILEEM_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 
+include(GNUInstallDirs)
+# Our install rules name their component (fileem); fetched projects' rules (OpenJPEG's headers and static library) land
+# in this one, which the packages leave out.
+set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME thirdparty)
 add_subdirectory(src)
+include(cmake/Packaging.cmake)
 
 if(FILEEM_BUILD_TESTS)
     enable_testing()

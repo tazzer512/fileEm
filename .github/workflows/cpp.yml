@@ -73,6 +73,38 @@ jobs:
         working-directory: cpp
         run: ctest --preset ${{ matrix.preset }}
 
+      # The self-contained folder (the app, its Qt libraries and plugins) and the packages made from it.
+      - name: Package (Linux folder and .deb)
+        if: runner.os == 'Linux'
+        working-directory: cpp
+        run: |
+          cmake --install build/${{ matrix.preset }} --component fileem --prefix build/dist
+          QT_QPA_PLATFORM=offscreen build/dist/bin/fileem --version
+          FILEEM_DIST=build/dist packaging/linux/make-deb.sh
+          tar -C build -czf build/fileem-qt-linux-x86_64.tar.gz dist
+
+      - name: Package (Windows zip)
+        if: runner.os == 'Windows'
+        working-directory: cpp/build/${{ matrix.preset }}
+        run: cpack -G ZIP
+
+      - name: Package (Windows MSI, needs WiX on the runner)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        working-directory: cpp/build/${{ matrix.preset }}
+        run: cpack -G WIX
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: fileem-qt-${{ runner.os }}
+          path: |
+            cpp/build/*.deb
+            cpp/build/*.tar.gz
+            cpp/build/${{ matrix.preset }}/fileem-qt-*.zip
+            cpp/build/${{ matrix.preset }}/fileem-qt-*.msi
+          if-no-files-found: warn
+
   version-and-specs:
     name: Specs trace the Java tests
     runs-on: ubuntu-24.04

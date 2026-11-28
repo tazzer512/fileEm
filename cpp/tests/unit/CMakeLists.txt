@@ -25,6 +25,7 @@ add_executable(fileem_unit_tests
     nav_history_test.cpp
     names_test.cpp
     natural_order_test.cpp
+    packaging_test.cpp
     places_test.cpp
     preview_pane_test.cpp
     preview_test.cpp

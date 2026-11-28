@@ -12,8 +12,9 @@ for **Windows 11 (x64)** and **Linux (X11 and Wayland)**. macOS is not a target.
 see `spec/README.md`). It was written before any C++ code. A milestone is done when its
 scenarios pass on Linux and Windows in CI, plus its unit tests.
 
-**Status (2026-11-28)**: M0–M15 done (Linux GCC verified locally, Clang built locally; Windows/MSVC
-only through CI, not yet run). Next: M16 (the gate is 15). M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
+**Status (2026-11-28)**: M0–M16 done in code (Linux GCC verified locally, Clang built locally; Windows/MSVC
+only through CI, not yet run); the gate is 16. Still open: M16's release checklist (the `@manual` scenarios on a real
+Windows 11 machine and a real Linux desktop), so the port is not ready for daily use until that has been run. M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
 `CPP.md`) is the last finished milestone: raise it when a milestone lands.
 
 | Milestone | Scope | Scenarios (highest `@M` tag) | Status |
@@ -34,7 +35,7 @@ only through CI, not yet run). Next: M16 (the gate is 15). M4's manual clipboard
 | M13 | Search window | 8 | done |
 | M14 | Bookmarks UI, drives in the tree, eject flow | 14 | done (1 @manual scenario: a real USB stick) |
 | M15 | Themes, icons, About | 14 | done (1 @manual scenario: each look checked by eye) |
-| M16 | Packaging, release checklist, cutover | 5 | open |
+| M16 | Packaging, release checklist, cutover | 5 | done in code; the manual checklist is open |
 
 `python3 spec/check_coverage.py` prints these counts.
 
@@ -733,6 +734,31 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   zip; CI artifacts on both OSes; a `CPP.md` "Install" section and README update.
 - **Done when**: packaging scenarios pass, the `@manual` checklist was run once on a real
   Windows 11 machine and a real Linux desktop (results written here).
+- **Status**: done in code, gate 16. The five @M16 scenarios pass (the plugin scenario checks the real package on its
+  own system and, on the other one, what that system's build asks for). The `bdd-stubs` fixture now stands for a
+  milestone after the last (M17; its ctest runs at `--milestone 16`). Install rules (`src/app/CMakeLists.txt`, component
+  `fileem`, `INSTALL_RPATH $ORIGIN/../lib`): on Linux Qt's generic deploy tool copies the libraries but no plugins, so
+  the plugins the app loads by name are listed and installed, their libraries deployed as additional modules (about
+  74 MB, release); on Windows `qt_generate_deploy_app_script` runs windeployqt. `ui::setup_application` (name, version,
+  desktop file name = app id, icon) is what `main` calls. `packaging/linux`: `com.fileem.FileEm.desktop`, `make-dist.sh`
+  (release build + install into `cpp/build/dist`), `install.sh` (per user, `--uninstall` keeps settings), `make-deb.sh`
+  (`fileem-qt`, `/opt/fileem-qt`, conflicts with the Rust package that uses the same app id). Windows: `fileem.rc` (the
+  icon), `fileem.manifest` (PerMonitorV2, `longPathAware`, UTF-8 code page), CPack ZIP and WIX (`cmake/Packaging.cmake`,
+  a fixed upgrade GUID). CI packages on both systems and uploads the artifacts. Checked here: the .deb's contents; the
+  installed folder starts headless with `LD_LIBRARY_PATH` cleared and loads every plugin from its own folder
+  (`QT_DEBUG_PLUGINS`) and renders the snapshots.
+  - Not done: the AppImage (it needs linuxdeploy, which isn't on the dev machine or in CI; the .deb and the folder
+    cover Linux); a .deb through CPack (a script like the Rust port's, tested, instead); anything on Windows beyond CI
+    (the zip, the MSI, the manifest's effects are unverified).
+  - **Release checklist** (the `@manual` scenarios plus a smoke test of the packages), not run yet; results go here:
+    1. `ui/drag_drop_and_selection_box` "Drag and drop with other applications" (Nautilus/Dolphin, Explorer).
+    2. `ui/bookmarks_and_eject` "Ejecting a real USB stick" (two partitions on Linux; Windows).
+    3. `operations/delete_and_trash` "Trash goes to the desktop's Trash / Recycle Bin".
+    4. `ui/themes_session_properties` "Each theme looks right": the snapshots were looked at on Linux (offscreen,
+       M15); on a real desktop and on Windows not yet.
+    5. M4's clipboard check against Nautilus/Dolphin/Explorer.
+    6. Install the .deb and the per-user install on a real Linux desktop (launcher entry, dock icon on Wayland and
+       X11); unzip and the MSI on Windows 11 (icon, sharp text at 150 %, a path longer than 260 characters).
 - **Cutover**: like the Rust plan, the Java app stays the reference until the C++ app has been
   in daily use; removing either other implementation is the user's decision, not part of this plan.
 
@@ -894,6 +920,14 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   in a tool command kills the shell running it (the pattern is in its own command line). (8) Scenario steps that click
   item names must not clash with the existing `I click {string}` (the progress row's button): that step is now the one
   dispatcher (`click_in_view` first, the progress button otherwise).
+- M16: done in code, gate raised to 16. Lessons: (1) Qt's generic deploy tool on Linux (`qt_deploy_runtime_dependencies`)
+  copies the libraries the executable needs but no plugins: list them, install them, and pass them as
+  `ADDITIONAL_MODULES` so their own libraries (QtXcbQpa, QtWaylandClient, QtSvg) come along. (2) In
+  `qt_generate_deploy_script`'s CONTENT, `EXECUTABLE` takes `$<TARGET_FILE:...>` (the build tree's); an escaped
+  `${QT_DEPLOY_BIN_DIR}` came out empty. (3) `cmake --install` drops the build RUNPATH: set `INSTALL_RPATH
+  $ORIGIN/../lib`. (4) Fetched projects install their headers and libraries too: give our rules a component and package
+  only that one. (5) `dpkg-deb` keeps directory modes as they are: under a 002 umask they are group-writable unless the
+  script sets 755 (a test runs it under that umask and failed without the fix).
 - M15: done, gate raised to 15. Lessons: (1) A function-local `static QIcon` (or any static holding pixmaps) is
   destroyed after the `QApplication` and crashes the exit: keep such caches on the heap and never free them. (2) A
   dialog closed without an event loop afterwards is never deleted (`WA_DeleteOnClose` posts a `deleteLater`): a test

@@ -469,9 +469,4 @@ const fileem::bdd::Step about_open("fileEm is showing <tmp> with the About box o
     expect(w.app().wait_until([&] { return about_box(w.app().main_window()) != nullptr; }), "the About box didn't open");
 });
 
-// ---- stubs for later milestones: skipped up to the gate, pending after it ----
-
-const fileem::bdd::Step launcher_entry("the install script's .desktop entry has StartupWMClass {string}",
-                                       [](World& w, const StepArgs&) { needs_milestone(w, 16, "the packaging"); });
-
 }  // namespace

@@ -59,6 +59,23 @@ crates/fileem/packaging/macos/make-app.sh --dmg   # after the release build, on 
 of memory, but slower drawing on big screens. Build, test, packaging and layout details are in
 [RUST.md](RUST.md); the port's status and plan are in [MIGRATION.md](MIGRATION.md).
 
+## C++ version (branch `cplus`)
+
+A port to C++20 and Qt 6 Widgets for Windows 11 and Linux (`cpp/`), built against the same
+specification (`spec/features`). It has all the planned features; its release checklist (the
+manual checks on a real Windows 11 machine and Linux desktop) has not been run yet, and the
+Windows build is only built in CI. On Linux, per user from a checkout (Qt 6.8, CMake, Ninja):
+
+```sh
+cpp/packaging/linux/make-dist.sh && cpp/packaging/linux/install.sh   # again to update
+cpp/packaging/linux/install.sh --uninstall                          # settings are kept
+cpp/packaging/linux/make-deb.sh                                     # a .deb, after make-dist.sh
+```
+
+The C++ and Rust apps share the launcher entry's id (`com.fileem.FileEm`): the one installed last
+owns it. Build, test and packaging details are in [CPP.md](CPP.md); the plan and status in
+[CPP_MIGRATION.md](CPP_MIGRATION.md).
+
 ## Test
 
 ```sh

@@ -5,11 +5,12 @@ stays the reference (and the Rust app in `crates/` the second port). This file i
 build/test/layout reference; the plan, the milestones and their status are in `CPP_MIGRATION.md`,
 the acceptance tests are the Gherkin features in `spec/features` (see `spec/README.md`).
 
-What exists: milestones M0 (build, test and CI scaffolding), M1 (core utilities and file entries),
-M2 (background jobs, session file, bookmarks, search history; no UI), M3 (the file operation engine:
-copy, move, delete, Trash, ZIP; no UI) and M4 (platform services: shell, drives and eject, folder
-watcher, file clipboard; no UI), M5 (image readers, preview text, file search; no UI) and M6 (the main window:
-folder tree, Details list, navigation; the first milestone with a usable window), M7 (file commands, dialogs, clipboard, progress window, Properties) and M8 (tabs, the second side, F-key bar, the whole session, SIGTERM). M9 (context menus), M10 (drag & drop, selection box) and M11 (the eight view modes, item sizes, thumbnails) and M12 (the preview, floating or docked). `fileem` starts and browses folders; everything else (M13 to M16) is still to do: search window, bookmarks UI, themes and icons yet (see "Main window (M6)" below).
+What exists: all milestones of the plan, M0 to M16: core, file operations, platform services, the main window with
+tabs, the second side, menus, drag & drop, eight views and thumbnails, the preview, search, bookmarks and drives,
+themes and the About box, and the Linux and Windows packaging. Not done: the release checklist (the `@manual`
+scenarios) has not been run on a real Windows 11 machine or a real Linux desktop yet, the Windows build has only been
+built in CI, the Java app's Material Design icons (the toolbar shows text, file types the Qt style's stock icons), Windows
+11 Mica and an AppImage (see `CPP_MIGRATION.md`, M16).
 
 ## Prerequisites
 
@@ -104,7 +105,7 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
 - **Skips**: `@manual` always; `@linux` on Windows; `@windows` on Linux. A step can skip its
   scenario (`throw SkipScenario{"reason"}`), e.g. when the OS refuses symlinks.
 - **Milestone gating**: a scenario's milestone is its highest `@M<n>` tag. The CMake cache
-  variable `FILEEM_BDD_MILESTONE` (default 15 since M15; set it to the last finished milestone, e.g.
+  variable `FILEEM_BDD_MILESTONE` (default 16 since M16; set it to the last finished milestone, e.g.
   `cmake --preset linux-gcc-debug -DFILEEM_BDD_MILESTONE=1`) splits the scenarios in two ctest tests:
   - `bdd`: scenarios with milestone <= `FILEEM_BDD_MILESTONE`. **Blocking**: an undefined step
     fails the scenario, like a failing step.
@@ -411,6 +412,30 @@ asking. `commitDataRequest` (Windows logoff/shutdown query, and X11 XSMP when Qt
 `steps/ui_tabs_steps.cpp` (tabs and dual-pane, the session scenarios, the Java-shared session), the SIGTERM and refresh
 steps at the end of `steps/ui_progress_steps.cpp`. Not done (later milestones): Windows
 end-of-session and `ReadDirectoryChangesW` unverified until CI.
+
+## Install and packages (M16)
+
+All from the repository root. The app needs its Qt next to it: `cmake --install <build> --component fileem --prefix
+<folder>` makes a folder that runs without an installed Qt (`bin/fileem`, `lib/` with the Qt libraries, `plugins/` with
+the ones Qt loads by name: xcb, Wayland and its shells and decorations, offscreen, image formats, input methods, the
+desktop's file dialogs). The component `fileem` leaves out what fetched projects (OpenJPEG) would install.
+
+- **Linux, per user** (no root, `~/.local/share/fileem-cpp`, launcher entry and icons):
+  `cpp/packaging/linux/make-dist.sh && cpp/packaging/linux/install.sh`; `install.sh --uninstall` removes it and keeps
+  the settings (`~/.config/fileem`). `make-dist.sh` builds `linux-gcc-release` into `cpp/build/dist`.
+- **Linux, .deb**: `cpp/packaging/linux/make-deb.sh` after `make-dist.sh` writes `cpp/build/fileem-qt_<version>_<arch>.deb`
+  (`/opt/fileem-qt`, `/usr/bin/fileem-qt`, the entry and icons; about 22 MB). It conflicts with the Rust app's `fileem`
+  package: both use the app id `com.fileem.FileEm` for the launcher entry and icons (`install.sh` too: the last one
+  installed owns the entry). The Java app's install is a different id and stays.
+- **Windows**: the build embeds the icon (`src/app/fileem.rc`) and a manifest (`fileem.manifest`: per-monitor DPI v2,
+  long paths, UTF-8 code page); `cmake --install` runs windeployqt. In `build/windows-msvc-release`: `cpack -G ZIP` or
+  `cpack -G WIX` (an MSI; needs WiX 3 on the PATH). Built in CI only, never run on a real machine yet.
+- **CI** (`.github/workflows/cpp.yml`) uploads `fileem-qt-Linux` (the .deb and a tarball of the folder) and
+  `fileem-qt-Windows` (the zip, and the MSI when the runner has WiX).
+- Tests: `packaging_test` (install refuses without a build, reinstalling replaces, the .deb's files, owner and
+  permissions) and `steps/packaging_steps.cpp` (the packaging scenarios install this build's component into a temp
+  folder and start the app from there with `LD_LIBRARY_PATH` cleared). Install tests use a stand-in folder and
+  `XDG_DATA_HOME` in a temp folder, never the real `~/.local`.
 
 ## Themes, the app icon and About (M15)
 

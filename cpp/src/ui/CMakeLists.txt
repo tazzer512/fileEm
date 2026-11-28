@@ -1,5 +1,6 @@
 add_library(fileem_ui STATIC
     address_bar.cpp
+    app_setup.cpp
     dialogs.cpp
     operation_ui.cpp
     progress_window.cpp

@@ -4,18 +4,14 @@
 #include <QTemporaryDir>
 #include <cstdlib>
 
-#include "core/app_info.h"
+#include "ui/app_setup.h"
 #include "ui/main_window.h"
 #include "ui/snapshot.h"
 #include "ui/termination.h"
 
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
-    QApplication::setApplicationName(QStringLiteral("fileEm"));
-    QApplication::setApplicationVersion(QString::fromUtf8(fileem::app_info::version().data(),
-                                                          static_cast<qsizetype>(fileem::app_info::version().size())));
-    QGuiApplication::setDesktopFileName(QString::fromUtf8(fileem::app_info::app_id().data(),
-                                                          static_cast<qsizetype>(fileem::app_info::app_id().size())));
+    fileem::ui::setup_application();  // name, version, the desktop file name (Wayland app id), the icon
 
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("fileEm: a file explorer"));
