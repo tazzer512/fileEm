@@ -497,7 +497,7 @@ const fileem::bdd::Step clipboard_holds("the file clipboard holds {string}", [](
 // ---- stopping, the cap ----
 
 const fileem::bdd::Step tree_of_files("a folder tree with {int} files", [](World& w, const StepArgs& a) {
-    const int n = a.integer(0);
+    const int n = static_cast<int>(a.integer(0));
     const int per = 1000;
     for (int i = 0; i < n; ++i) {
         const fs::path dir = w.tmp() / ("d" + std::to_string(i / per));

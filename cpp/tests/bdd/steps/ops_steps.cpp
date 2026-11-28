@@ -270,7 +270,10 @@ const Step is_link_not_folder("{string} is a link, not a copied folder", [](Worl
 const Step same_identity("{string} has the same file identity as the original {string}",
                          [](World& w, const StepArgs& a) {
                              require_posix("inode numbers");
-#ifndef _WIN32
+#ifdef _WIN32
+                             (void)w;
+                             (void)a;
+#else
                              OpsState& s = ops_state(w);
                              const auto it = s.identities.find(w.path(a.str(1)));
                              expect(it != s.identities.end(), "no identity was recorded for \"" + a.str(1) + "\"");

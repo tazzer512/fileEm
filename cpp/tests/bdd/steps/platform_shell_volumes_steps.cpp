@@ -119,7 +119,7 @@ struct State {
 
     // the hung drive
     Gate gate;
-    std::atomic<long> longest_poll_ms{0};
+    std::atomic<long long> longest_poll_ms{0};
     std::unique_ptr<StoreLookup> lookup;
     std::unique_ptr<fileem::Jobs> jobs;
     std::unique_ptr<VolumeMonitor> monitor;
@@ -453,9 +453,9 @@ const fileem::bdd::Step s_poll("the drives are polled every 5 s for 20 s", [](Wo
                 const auto info = s.lookup->info(root);
                 out.emplace_back(root, root, VolumeKind::Local, info ? info->free : -1, info ? info->total : -1);
             }
-            const long ms =
+            const long long ms =
                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-            long old = s.longest_poll_ms;
+            long long old = s.longest_poll_ms;
             while (ms > old && !s.longest_poll_ms.compare_exchange_weak(old, ms)) {
             }
             return out;
