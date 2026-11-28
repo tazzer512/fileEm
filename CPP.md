@@ -104,7 +104,7 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
 - **Skips**: `@manual` always; `@linux` on Windows; `@windows` on Linux. A step can skip its
   scenario (`throw SkipScenario{"reason"}`), e.g. when the OS refuses symlinks.
 - **Milestone gating**: a scenario's milestone is its highest `@M<n>` tag. The CMake cache
-  variable `FILEEM_BDD_MILESTONE` (default 13 since M13; set it to the last finished milestone, e.g.
+  variable `FILEEM_BDD_MILESTONE` (default 14 since M14; set it to the last finished milestone, e.g.
   `cmake --preset linux-gcc-debug -DFILEEM_BDD_MILESTONE=1`) splits the scenarios in two ctest tests:
   - `bdd`: scenarios with milestone <= `FILEEM_BDD_MILESTONE`. **Blocking**: an undefined step
     fails the scenario, like a failing step.

@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "core/fs_util.h"
+#include "driver.h"
+#include "ui/main_window.h"
 #include "session_state.h"
 #include "steps.h"
 #include "world.h"
@@ -54,7 +56,9 @@ std::vector<std::string> split(const std::string& list) {
 
 std::string bookmark_names(World& w) {
     std::vector<std::string> names;
-    for (const auto& b : sw(w).get_bookmarks(w).items()) {
+    // the app's own list once it runs (ui/bookmarks_and_eject.feature), else the feature's own session
+    const Bookmarks& bookmarks = w.app_running() ? w.app().main_window().bookmarks() : sw(w).get_bookmarks(w);
+    for (const auto& b : bookmarks.items()) {
         names.push_back(b.name);
     }
     return join(names);

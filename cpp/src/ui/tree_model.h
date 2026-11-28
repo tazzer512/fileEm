@@ -1,6 +1,6 @@
 #pragma once
-// The folder tree's model (port of FolderTree's FolderItem and TreeNode): the Quick access and
-// Computer sections and the folders below them. Folders load their subfolders lazily in a job (a
+// The folder tree's model (port of FolderTree's FolderItem and TreeNode): the Quick access, Bookmarks
+// (only while there are bookmarks) and Computer sections and the folders below them. Folders load their subfolders lazily in a job (a
 // "Loading..." row stands in until they are there), are updated with minimal changes so expansion
 // and selection survive, and are watched while loaded and expanded.
 
@@ -29,17 +29,20 @@ enum TreeRole {
     ContextRole,                      // the item a context menu is open for: outlined
     DropRole,                         // the item a drag is over: marked as the drop target
     EjectableRole,
+    EjectingRole,                     // a drive being ejected: "Ejecting…", its eject button disabled
 };
 
 struct TreeNode {
-    enum class Kind { Header, Quick, Volume, Folder, Loading };
+    enum class Kind { Header, Quick, Volume, Folder, Loading, Bookmark };
 
     TreeNode(Kind k, std::filesystem::path p, std::string l) : kind(k), path(std::move(p)), label(std::move(l)) {}
     ~TreeNode();
     TreeNode(const TreeNode&) = delete;
     TreeNode& operator=(const TreeNode&) = delete;
 
-    bool is_folder() const { return kind == Kind::Quick || kind == Kind::Volume || kind == Kind::Folder; }
+    bool is_folder() const {
+        return kind == Kind::Quick || kind == Kind::Volume || kind == Kind::Folder || kind == Kind::Bookmark;
+    }
     int row() const;
 
     Kind kind;
@@ -83,13 +86,25 @@ public:
     TreeNode* root() const { return root_.get(); }
     TreeNode* quick_header() const { return quick_header_; }
     TreeNode* volumes_header() const { return volumes_header_; }
-    /// The first loaded folder item showing `dir` (Quick access items too), or null.
+    /// The Bookmarks header: in the tree (row 1) only while there are bookmarks.
+    TreeNode* bookmarks_header() const { return bookmarks_header_; }
+    bool bookmarks_shown() const { return bookmarks_header_->parent != nullptr; }
+    /// The first loaded folder item showing `dir` (Quick access items too), or null. Items in the Bookmarks section
+    /// count only when no other item shows it: a bookmark is a shortcut to a folder, not the folder's own item.
     TreeNode* find(const std::filesystem::path& dir) const;
+    /// Whether `node` is a bookmark or a folder below one.
+    bool is_in_bookmarks(const TreeNode* node) const;
     /// Visits every node below `from`.
     void for_each(TreeNode* from, const std::function<void(TreeNode&)>& visit) const;
 
     void set_quick_access(const std::vector<places::Place>& places);
     void set_volumes(const std::vector<platform::Volume>& volumes);
+    /// Mirrors the bookmark list (label = the bookmark's name); the section leaves the tree while it is empty.
+    void set_bookmarks(const std::vector<std::pair<std::filesystem::path, std::string>>& bookmarks);
+    /// The drives' eject state changed: redraws them and starts or stops the watches (a watch can keep a drive busy).
+    void ejecting_changed();
+    /// The folders being watched now (their watch asked for or registered).
+    std::vector<std::filesystem::path> watched_paths() const;
 
     /// Loads the subfolders of `folder` (once) and then calls `then`.
     void load(TreeNode* folder, std::function<void()> then);
@@ -115,6 +130,7 @@ private:
                        const std::function<std::unique_ptr<TreeNode>(std::size_t)>& make,
                        const std::function<void(TreeNode&, std::size_t)>& update);
     bool on_path(const TreeNode* node) const;
+    bool ejecting(const TreeNode* node) const;
     /// A subtree is about to leave: the marks must not point into it.
     void forget(const TreeNode* subtree);
 
@@ -123,6 +139,9 @@ private:
     std::unique_ptr<TreeNode> root_;
     TreeNode* quick_header_ = nullptr;
     TreeNode* volumes_header_ = nullptr;
+    TreeNode* bookmarks_header_ = nullptr;
+    /// Owns the Bookmarks header while it is out of the tree.
+    std::unique_ptr<TreeNode> detached_bookmarks_;
     TreeNode* current_ = nullptr;
     TreeNode* context_ = nullptr;
     TreeNode* drop_ = nullptr;

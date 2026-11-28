@@ -66,6 +66,7 @@ const fileem::bdd::Step dialog_open_with_error("the dialog is still open, showin
 
 const fileem::bdd::Step dialog_says("a dialog says {string}", [](World& w, const StepArgs& a) {
     Driver& d = w.app();
+    release_ejector(w);  // an eject held for the steps that look at it while it runs: its message comes after it
     expect(d.wait_until([&] { return d.dialog() != nullptr; }), "no dialog opened");
     const std::string text = d.dialog_text();
     expect(text.find(a.str(0)) != std::string::npos, "the dialog says \"" + text + "\"");

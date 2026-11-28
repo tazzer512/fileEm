@@ -1,5 +1,5 @@
 #pragma once
-// The folder tree widget (port of FolderTree): Quick access and drives, following the tab's folder.
+// The folder tree widget (port of FolderTree): Quick access, bookmarks and drives, following the tab's folder.
 // Clicking a folder asks the active tab to open it; the tab's navigations come back through
 // reveal(), which expands the tree down to the folder, marks it (boxed, its path bold) and folds
 // the branches the tree itself opened for earlier folders. Every selection change the program makes
@@ -11,6 +11,8 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <string>
+#include <utility>
 #include <set>
 #include <vector>
 
@@ -30,6 +32,12 @@ public:
 
     /// Shows `volumes` under the Computer header; reveals the tab's folder when nothing is selected yet.
     void sync_volumes(const std::vector<platform::Volume>& volumes);
+    /// Mirrors the bookmarks (path, name) in their own section, shown only while there are any.
+    void sync_bookmarks(const std::vector<std::pair<std::filesystem::path, std::string>>& bookmarks);
+    /// The drives' eject state changed (redraw, watches).
+    void ejecting_changed() { model_->ejecting_changed(); }
+    /// The eject button of a removable drive's row, in viewport coordinates; empty when it has none or is scrolled away.
+    QRect eject_button_rect(const TreeNode* node) const;
     /// Expands the tree down to `dir` and selects it, without navigating.
     void reveal(const std::filesystem::path& dir);
     /// Reloads the loaded items that show `dir`.
@@ -64,10 +72,13 @@ public:
 signals:
     void navigate_requested(const std::filesystem::path& dir);
     void open_in_new_tab_requested(const std::filesystem::path& dir);
+    /// The eject button of a drive was pressed.
+    void eject_requested(const std::filesystem::path& root, const std::string& label);
 
 protected:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseDoubleClickEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dragMoveEvent(QDragMoveEvent* event) override;
@@ -87,6 +98,7 @@ private:
     void on_selection_changed();
     void forget_nodes(const QModelIndex& parent, int first, int last);
     static bool is_on_path(const TreeNode* t, const TreeNode* item);
+    bool on_eject_button(const QPoint& pos) const;
 
     Services& services_;
     std::unique_ptr<TreeModel> model_;

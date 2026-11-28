@@ -101,11 +101,12 @@ int row_of(World& w, const fileem::ops::Handle& h) {
 
 /// Starts a copy that waits in its conflict handler until the hold opens. With `more`, a second file
 /// follows the conflicting one, so the operation still has a step left to pause at.
-fileem::ops::Handle blocked_copy(World& w, std::string name, bool more) {
+/// `into`: the target folder (default `<name>-dst`).
+fileem::ops::Handle blocked_copy(World& w, std::string name, bool more, const fs::path& into = {}) {
     ProgressState& s = state(w);
     std::vector<fs::path> sources;
     const fs::path src = w.path(name + "-src");
-    const fs::path dst = w.path(name + "-dst");
+    const fs::path dst = into.empty() ? w.path(name + "-dst") : into;
     write_file(src / (name + ".txt"), name);
     write_file(dst / (name + ".txt"), "existing");
     sources.push_back(src / (name + ".txt"));
@@ -144,6 +145,13 @@ QPushButton& button(QPushButton* b, const std::string& what) {
 const fileem::bdd::Step long_copy("a long-running copy", [](World& w, const StepArgs&) {
     const auto h = blocked_copy(w, "run" + std::to_string(++state(w).counter), true);
     expect(wait_row(w, h), "no progress row appeared");
+});
+
+const fileem::bdd::Step long_copy_into("a long-running copy into {string}", [](World& w, const StepArgs& a) {
+    const auto h = blocked_copy(w, "busy", true, w.path(a.str(0)));
+    expect(w.app().wait_until([&] { return w.app().main_window().operations().running_count() > 0; }),
+           "the copy is not running");
+    static_cast<void>(h);
 });
 
 const fileem::bdd::Step two_long_copies("two long-running copies", [](World& w, const StepArgs&) {

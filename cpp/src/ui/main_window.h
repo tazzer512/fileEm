@@ -17,6 +17,8 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <stop_token>
+#include <string>
 #include <vector>
 
 #include "core/autosave.h"
@@ -35,7 +37,20 @@ namespace fileem::ui {
 class PropertiesWindow;
 class PreviewWindow;
 class SearchWindow;
+class BookmarksWindow;
 class DragGesture;
+
+/// Ejects drives for a main window (port of MainWindow.Ejector). Both calls block and run on a job; tests put in a
+/// fake (`MainWindow::set_ejector`), so nothing is ever ejected for real.
+class DriveEjector {
+public:
+    virtual ~DriveEjector() = default;
+    /// Every mount point that goes away with the drive holding `root`, `root` first.
+    virtual std::vector<std::filesystem::path> drive(const std::filesystem::path& root) { return {root}; }
+    /// Unmounts `roots` and powers the drive off where the system can; throws with the reason to show. `stop` is
+    /// requested when the window closes meanwhile.
+    virtual void eject(const std::vector<std::filesystem::path>& roots, const std::stop_token& stop) = 0;
+};
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -125,6 +140,30 @@ public:
     void toggle_bookmark(const std::filesystem::path& dir);
     /// Both sides' bookmarks (the list shared by the trees; saved on every change).
     Bookmarks& bookmarks() { return *bookmarks_; }
+    /// Asks for a bookmark's new name (over `owner`, null: this window); a blank name is the folder's own.
+    void rename_bookmark(const std::filesystem::path& dir, QWidget* owner = nullptr);
+    /// Opens a bookmark in the active tab and focuses its list.
+    void open_bookmark(const std::filesystem::path& dir);
+    /// The Manage bookmarks window (Ctrl+Shift+B): opened, or raised when it is open already.
+    BookmarksWindow* manage_bookmarks();
+    /// The Manage bookmarks window while it is open, else null.
+    BookmarksWindow* bookmarks_window() const;
+
+    // ---- drives ----
+    /// Safely removes the drive at `root` with all its other mounted partitions (the whole drive goes, as on Windows
+    /// and macOS). Refused while a file operation uses one of them. Tabs on them move to the home folder first and
+    /// the trees stop watching there (an open folder can keep the drive busy); then it is ejected on a job and a
+    /// message says it can be unplugged, or why not.
+    void eject(const std::filesystem::path& root, const std::string& label);
+    /// An eject of the drive at `root` is running (also for the other partitions of the drive once they are known).
+    bool is_ejecting(const std::filesystem::path& root) const;
+    /// Whether `dir` is on a drive being ejected.
+    bool on_ejecting_drive(const std::filesystem::path& dir) const;
+    /// Tests: ejects through `ejector` instead of the system's.
+    void set_ejector(std::shared_ptr<DriveEjector> ejector) { ejector_ = std::move(ejector); }
+    /// Tests: the drive list comes from `lister` (polled every `interval`) instead of the system.
+    void set_volume_lister(platform::volumes::VolumeMonitor::Lister lister,
+                           std::chrono::milliseconds interval = platform::volumes::VolumeMonitor::kInterval);
     /// Runs an operation with progress; its folders are refreshed when it ends. `finished` is called after
     /// that with the ended operation (still on the UI thread).
     ops::Handle run_operation(ops::Kind kind, const std::vector<std::filesystem::path>& sources,
@@ -238,6 +277,13 @@ private:
     /// Closes the Properties windows and hides the progress window (top-level, not children).
     void close_satellite_windows();
     QAction* add_action(const QString& name, const QString& text, const QIcon& icon, const QString& tip);
+    void start_volumes(platform::volumes::VolumeMonitor::Lister lister, std::chrono::milliseconds interval);
+    void bookmarks_changed();
+    void ejecting_changed();
+    void eject_finished(const std::vector<std::filesystem::path>& roots);
+    /// Runs `then` once no tab of `tabs` shows a folder on `roots`, or after `tries` x 100 ms.
+    void when_left(std::vector<QPointer<FileTab>> tabs, std::vector<std::filesystem::path> roots, int tries,
+                   std::function<void()> then);
 
     std::unique_ptr<Services> services_;
     bool show_hidden_ = false;
@@ -272,6 +318,11 @@ private:
     QtTicker ticker_;
     std::unique_ptr<Autosave> autosave_;
     std::unique_ptr<platform::volumes::VolumeMonitor> volumes_;
+    QPointer<BookmarksWindow> bookmarks_window_;
+    std::shared_ptr<DriveEjector> ejector_;
+    /// Roots of the drives being ejected.
+    std::set<std::filesystem::path> ejecting_;
+    std::vector<JobHandle> eject_jobs_;
 };
 
 }  // namespace fileem::ui

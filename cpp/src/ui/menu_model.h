@@ -53,8 +53,6 @@ struct Environment {
     std::string file_manager = "file manager";
     /// The folder (or the single selected folder) is bookmarked.
     bool bookmarked = false;
-    /// Eject works (the eject flow is a later milestone: the item is shown disabled until then).
-    bool eject = false;
 };
 
 /// The right-click menu of the file list for a non-empty selection.
@@ -97,8 +95,12 @@ struct TreeTarget {
 };
 
 /// The menu of a folder, bookmark or drive in the tree. Quick access, bookmarks and drives are shortcuts:
-/// no cut, rename, delete or duplicate (drives not even Copy and Compress).
+/// no cut, rename, delete or duplicate (drives not even Copy and Compress). Eject (removable drives only) is
+/// disabled while that drive is being ejected.
 Items tree_menu(const TreeTarget& target, const Environment& env);
+
+/// The menu of the Bookmarks section's header: Manage bookmarks.
+Items bookmarks_header_menu();
 
 /// Whether the name ends in .zip (any case).
 bool is_zip(const std::filesystem::path& p);

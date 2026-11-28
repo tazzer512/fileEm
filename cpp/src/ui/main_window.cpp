@@ -26,6 +26,7 @@
 #include "core/os.h"
 #include "platform/clipboard.h"
 #include "platform/shell.h"
+#include "ui/bookmarks_window.h"
 #include "ui/context_menu.h"
 #include "ui/dialogs.h"
 #include "ui/dnd.h"
@@ -63,6 +64,24 @@ ExplorerSide* side_of(QWidget* w) {
     }
     return nullptr;
 }
+
+bool on_any(const fs::path& dir, const std::vector<fs::path>& roots) {
+    return !dir.empty() && std::any_of(roots.begin(), roots.end(),
+                                       [&](const fs::path& r) { return fs_util::is_same_or_inside(dir, r); });
+}
+
+/// The system's way to eject: the drive's partitions from the mount table, udisks/gio/umount or Explorer's verb.
+class SystemEjector final : public DriveEjector {
+public:
+    std::vector<fs::path> drive(const fs::path& root) override { return platform::volumes::same_drive(root); }
+    void eject(const std::vector<fs::path>& roots, const std::stop_token&) override {
+        try {
+            platform::volumes::make_system_ejector()->eject(roots);
+        } catch (const platform::volumes::EjectError& e) {
+            throw std::runtime_error(e.what());
+        }
+    }
+};
 
 std::string describe(const std::vector<std::filesystem::path>& paths) {
     return paths.size() == 1 ? "\"" + fs_util::display_name(paths[0]) + "\"" : std::to_string(paths.size()) + " items";
@@ -208,11 +227,15 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
         addAction(a);
     }
 
-    volumes_ = std::make_unique<platform::volumes::VolumeMonitor>(services_->jobs, services_->dispatcher);
-    volumes_->start([this](const std::vector<platform::Volume>& vols) {
-        left_->tree().sync_volumes(vols);
-        right_->tree().sync_volumes(vols);
-    });
+    ejector_ = std::make_shared<SystemEjector>();
+    services_->on_ejecting_drive = [this](const fs::path& dir) { return on_ejecting_drive(dir); };
+    for (ExplorerSide* side : {left_, right_}) {
+        connect(&side->tree(), &FolderTree::eject_requested, this,
+                [this](const fs::path& root, const std::string& label) { eject(root, label); });
+    }
+    bookmarks_->add_listener([this] { bookmarks_changed(); });
+    bookmarks_changed();
+    start_volumes(nullptr, platform::volumes::VolumeMonitor::kInterval);
 
     autosave_ = std::make_unique<Autosave>(s, [this] { collect_session(); }, ticker_);
     autosave_->start();
@@ -234,6 +257,10 @@ MainWindow::~MainWindow() {
     }
     for (const QPointer<SearchWindow>& w : searches_) {
         delete w.data();
+    }
+    delete bookmarks_window_.data();
+    for (JobHandle& job : eject_jobs_) {
+        job.cancel();  // a running eject finishes on its own; its message has no window to go to
     }
     services_->session->save();
     volumes_.reset();
@@ -742,6 +769,9 @@ void MainWindow::close_satellite_windows() {
             w->close();
         }
     }
+    if (bookmarks_window_) {
+        bookmarks_window_->close();
+    }
     operations_->hide_progress();
     preview_->hide_for_exit();
 }
@@ -1149,6 +1179,8 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
         action = [this] { edit_address(); };
     } else if (shortcut && shift && !alt && key == Qt::Key_F) {
         action = [this] { search(tab()->current_dir()); };
+    } else if (shortcut && shift && !alt && key == Qt::Key_B) {
+        action = [this] { manage_bookmarks(); };
     } else if (shortcut && !alt && !shift && key == Qt::Key_F) {
         action = [this] { focus_filter(); };
     } else if ((shortcut && !alt && key == Qt::Key_H) || (shortcut && shift && key == Qt::Key_Period)) {
@@ -1262,6 +1294,175 @@ void MainWindow::toggle_bookmark(const fs::path& dir) {
     }
 }
 
+void MainWindow::rename_bookmark(const fs::path& dir, QWidget* owner) {
+    const auto b = bookmarks_->find(dir);
+    if (!b) {
+        return;
+    }
+    dialogs::ask_text(owner != nullptr ? owner : this, "Rename bookmark", "Name:", b->name,
+                      [this, dir](const std::string& name) { bookmarks_->rename(dir, name); });
+}
+
+void MainWindow::open_bookmark(const fs::path& dir) {
+    FileTab* t = tab();
+    t->navigate_to(dir);
+    activateWindow();
+    t->focus_table();
+}
+
+BookmarksWindow* MainWindow::bookmarks_window() const {
+    return bookmarks_window_.data();
+}
+
+BookmarksWindow* MainWindow::manage_bookmarks() {
+    if (!bookmarks_window_) {
+        bookmarks_window_ = new BookmarksWindow(*this, *services_, *bookmarks_);
+    }
+    bookmarks_window_->show();
+    bookmarks_window_->raise();
+    bookmarks_window_->activateWindow();
+    return bookmarks_window_;
+}
+
+void MainWindow::bookmarks_changed() {
+    if (left_ == nullptr) {
+        return;  // going away
+    }
+    std::vector<std::pair<fs::path, std::string>> items;
+    for (const Bookmark& b : bookmarks_->items()) {
+        items.emplace_back(b.path, b.name);
+    }
+    left_->tree().sync_bookmarks(items);
+    right_->tree().sync_bookmarks(items);
+    if (bookmarks_window_) {
+        bookmarks_window_->reload();
+    }
+}
+
+// ---- drives ----
+
+void MainWindow::start_volumes(platform::volumes::VolumeMonitor::Lister lister, std::chrono::milliseconds interval) {
+    volumes_.reset();  // a poll in flight never reports
+    volumes_ = std::make_unique<platform::volumes::VolumeMonitor>(services_->jobs, services_->dispatcher,
+                                                                  std::move(lister), interval);
+    volumes_->start([this](const std::vector<platform::Volume>& vols) {
+        left_->tree().sync_volumes(vols);
+        right_->tree().sync_volumes(vols);
+    });
+}
+
+void MainWindow::set_volume_lister(platform::volumes::VolumeMonitor::Lister lister, std::chrono::milliseconds interval) {
+    start_volumes(std::move(lister), interval);
+}
+
+bool MainWindow::is_ejecting(const fs::path& root) const {
+    return ejecting_.count(root) > 0;
+}
+
+bool MainWindow::on_ejecting_drive(const fs::path& dir) const {
+    return on_any(dir, std::vector<fs::path>(ejecting_.begin(), ejecting_.end()));
+}
+
+void MainWindow::ejecting_changed() {
+    if (left_ != nullptr) {
+        left_->tree().ejecting_changed();
+        right_->tree().ejecting_changed();
+    }
+}
+
+void MainWindow::eject_finished(const std::vector<fs::path>& roots) {
+    for (const fs::path& r : roots) {
+        ejecting_.erase(r);
+    }
+    ejecting_changed();
+}
+
+void MainWindow::eject(const fs::path& root, const std::string& label) {
+    if (root.empty() || is_ejecting(root)) {
+        return;
+    }
+    ejecting_.insert(root);
+    ejecting_changed();
+    eject_jobs_.erase(std::remove_if(eject_jobs_.begin(), eject_jobs_.end(), [](const JobHandle& j) { return j.finished(); }),
+                      eject_jobs_.end());
+    const std::shared_ptr<DriveEjector> ejector = ejector_;
+    const auto failed = [this, label](const std::vector<fs::path>& roots, const std::string& reason) {
+        eject_finished(roots);
+        dialogs::error(this, "Eject", "Cannot eject \"" + label + "\":\n" + reason);
+    };
+    eject_jobs_.push_back(services_->jobs.io(
+        [ejector, root](std::stop_token) {
+            std::vector<fs::path> roots = ejector->drive(root);
+            if (roots.empty()) {
+                roots.push_back(root);
+            }
+            return roots;
+        },
+        [this, root, label, ejector, failed](std::vector<fs::path> roots) {
+            for (const ops::Handle& op : operations_->running()) {
+                bool uses = on_any(op.target_dir(), roots);
+                for (const fs::path& src : op.sources()) {
+                    uses = uses || on_any(src, roots);
+                }
+                if (uses) {
+                    eject_finished({root});
+                    dialogs::error(this, "Eject",
+                                   "\"" + label +
+                                       "\" is in use by a running file operation.\nWait for it to finish or cancel it, "
+                                       "then try again.");
+                    return;
+                }
+            }
+            ejecting_.insert(roots.begin(), roots.end());
+            ejecting_changed();  // the trees stop watching there
+            std::vector<QPointer<FileTab>> leaving;
+            for (ExplorerSide* side : {left_, right_}) {
+                for (FileTab* t : side->tabs()) {
+                    if (on_any(t->current_dir(), roots)) {
+                        t->navigate_to(os::home());  // an open folder (its listing, its watch) keeps the drive busy
+                        leaving.emplace_back(t);
+                    }
+                }
+            }
+            when_left(std::move(leaving), roots, 50, [this, roots, label, ejector, failed] {
+                eject_jobs_.push_back(services_->jobs.io(
+                    [ejector, roots](std::stop_token stop) {
+                        ejector->eject(roots, stop);
+                        return true;
+                    },
+                    [this, roots, label](bool) {
+                        eject_finished(roots);
+                        volumes_->poll_now();
+                        std::string what;
+                        if (roots.size() == 1) {
+                            what = "\"" + label + "\"";
+                        } else {
+                            for (const fs::path& r : roots) {
+                                what += (what.empty() ? "" : " and ") + ("\"" + fs_util::display_name(r) + "\"");
+                            }
+                            what = "The drive with " + what;
+                        }
+                        dialogs::info(this, "Eject", what + " can now be safely removed.");
+                    },
+                    [roots, failed](const std::string& reason) { failed(roots, reason); }));
+            });
+        },
+        [root, failed](const std::string& reason) { failed({root}, reason); }));
+}
+
+void MainWindow::when_left(std::vector<QPointer<FileTab>> tabs, std::vector<fs::path> roots, int tries,
+                           std::function<void()> then) {
+    const bool gone = std::none_of(tabs.begin(), tabs.end(),
+                                   [&](const QPointer<FileTab>& t) { return t && on_any(t->current_dir(), roots); });
+    if (gone || tries <= 0) {
+        then();
+        return;
+    }
+    QTimer::singleShot(100, this, [this, tabs = std::move(tabs), roots = std::move(roots), tries, then = std::move(then)] {
+        when_left(tabs, roots, tries - 1, then);
+    });
+}
+
 // ---- context menus ----
 
 menu::Environment MainWindow::menu_environment(bool bookmarked) const {
@@ -1295,15 +1496,29 @@ menu::Items MainWindow::file_menu_items(FileTab* t) {
 }
 
 menu::Items MainWindow::tree_menu_items(const TreeNode* node) {
-    if (node == nullptr || node->path.empty()) {
+    if (node == nullptr) {
+        return {};
+    }
+    if (node == left_->tree().tree_model().bookmarks_header() || node == right_->tree().tree_model().bookmarks_header()) {
+        return menu::bookmarks_header_menu();
+    }
+    if (node->path.empty()) {
         return {};
     }
     menu::TreeTarget target;
     target.path = node->path;
-    target.kind = node->kind == TreeNode::Kind::Quick    ? menu::TreeKind::Quick
-                  : node->kind == TreeNode::Kind::Volume ? menu::TreeKind::Volume
-                                                         : menu::TreeKind::Folder;
+    target.kind = node->kind == TreeNode::Kind::Quick      ? menu::TreeKind::Quick
+                  : node->kind == TreeNode::Kind::Volume   ? menu::TreeKind::Volume
+                  : node->kind == TreeNode::Kind::Bookmark ? menu::TreeKind::Bookmark
+                                                           : menu::TreeKind::Folder;
     target.ejectable = node->ejectable;
+    target.ejecting = is_ejecting(node->path);
+    if (target.kind == menu::TreeKind::Bookmark) {
+        const auto& all = bookmarks_->items();
+        const auto it = std::find_if(all.begin(), all.end(), [&](const Bookmark& b) { return b.path == node->path; });
+        target.first_bookmark = it == all.begin();
+        target.last_bookmark = it == all.end() || it + 1 == all.end();
+    }
     return menu::tree_menu(target, menu_environment(bookmarks_->contains(node->path)));
 }
 
@@ -1332,8 +1547,11 @@ QMenu* MainWindow::build_tree_menu(ExplorerSide* side, TreeNode* node) {
     }
     QPointer<ExplorerSide> guard(side);
     const fs::path dir = node->path;
-    return render_menu(this, items, [this, guard, dir](const std::string& id) {
-        if (guard) {
+    const std::string label = node->label;
+    return render_menu(this, items, [this, guard, dir, label](const std::string& id) {
+        if (id == "eject") {
+            eject(dir, label);
+        } else if (guard) {
             run_tree_command(id, guard, dir);
         }
     });
@@ -1445,7 +1663,11 @@ void MainWindow::run_tree_command(const std::string& id, ExplorerSide* side, con
     } else if (id == "bookmark-add" || id == "bookmark-remove") {
         toggle_bookmark(dir);
     } else if (id == "bookmark-rename") {
-        // the bookmarks window and the tree section come with M14
+        rename_bookmark(dir);
+    } else if (id == "bookmark-up" || id == "bookmark-down") {
+        bookmarks_->move(dir, id == "bookmark-up" ? -1 : 1);
+    } else if (id == "bookmarks-manage") {
+        manage_bookmarks();
     } else if (id == "extract-here" || id == "extract-folder") {
         extract(dir, id == "extract-folder");
     } else {

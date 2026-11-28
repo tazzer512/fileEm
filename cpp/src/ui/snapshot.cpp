@@ -17,8 +17,10 @@
 #include <cstdio>
 
 #include "ui/file_table.h"
+#include "ui/folder_tree.h"
 #include "ui/main_window.h"
 #include "ui/preview_window.h"
+#include "ui/bookmarks_window.h"
 #include "ui/search_window.h"
 
 namespace fileem::ui {
@@ -189,6 +191,46 @@ bool save_search(MainWindow& w, const QString& stem, const QString& mode, const 
     return ok;
 }
 
+/// The tree with a Bookmarks section and a removable drive (its eject button), and the Manage bookmarks window:
+/// `<stem>-bookmarks-<mode>.png` and `<stem>-bookmarks-window-<mode>.png`. The snapshot's session is a temporary one.
+bool save_bookmarks(MainWindow& w, const QString& stem, const QString& mode, const QString& samples) {
+    const std::filesystem::path dir(samples.toStdString());
+    w.bookmarks().add(dir, "Samples");
+    w.bookmarks().add(dir.parent_path());
+    w.set_volume_lister([dir] {
+        return std::vector<platform::Volume>{
+            {dir.root_path(), "System", platform::VolumeKind::System, 52LL << 30, 500LL << 30, false},
+            {dir, "USB STICK", platform::VolumeKind::Removable, 3LL << 30, 16LL << 30, true}};
+    });
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < 600) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    FolderTree& tree = w.left().tree();
+    for (const auto& v : tree.tree_model().volumes_header()->children) {
+        tree.set_node_expanded(v.get(), false);  // the sections on one screen
+    }
+    tree.scrollToTop();
+    timer.restart();
+    while (timer.elapsed() < 200) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    bool ok = w.grab().save(stem + QStringLiteral("-bookmarks-") + mode + QStringLiteral(".png"), "PNG");
+    BookmarksWindow* bw = w.manage_bookmarks();
+    bw->resize(640, 340);
+    timer.restart();
+    while (timer.elapsed() < 300) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    ok = bw->grab().save(stem + QStringLiteral("-bookmarks-window-") + mode + QStringLiteral(".png"), "PNG") && ok;
+    delete bw;
+    w.bookmarks().remove(dir);
+    w.bookmarks().remove(dir.parent_path());
+    w.set_volume_lister(nullptr);
+    return ok;
+}
+
 bool save_menu(MainWindow& w, const QString& path) {
     FileTab* tab = w.tab();
     if (tab->list_model().rowCount() > 0) {
@@ -220,11 +262,13 @@ int render_snapshots(MainWindow& window, const QString& out_png) {
     ok = samples.isValid() && make_preview_samples(samples.path()) && ok;
     ok = save_preview(window, stem, QStringLiteral("dark"), samples.path()) && ok;
     ok = save_search(window, stem, QStringLiteral("dark"), samples.path()) && ok;
+    ok = save_bookmarks(window, stem, QStringLiteral("dark"), samples.path()) && ok;
     ok = save_menu(window, stem + QStringLiteral("-menu-dark.png")) && ok;
     QApplication::setPalette(light);
     ok = save_menu(window, stem + QStringLiteral("-menu-light.png")) && ok;
     ok = save_preview(window, stem, QStringLiteral("light"), samples.path()) && ok;
     ok = save_search(window, stem, QStringLiteral("light"), samples.path()) && ok;
+    ok = save_bookmarks(window, stem, QStringLiteral("light"), samples.path()) && ok;
     ok = save_views(window, stem, QStringLiteral("light")) && ok;
     if (!ok) {
         std::fputs("fileem: could not write the snapshots\n", stderr);

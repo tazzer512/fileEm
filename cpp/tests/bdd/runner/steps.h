@@ -29,6 +29,8 @@ struct StepDefinition {
     std::string pattern;
     std::regex regex;
     StepFn fn;
+    /// Per capture group: a {string}, whose \" and \\ are unescaped (Cucumber's rule).
+    std::vector<bool> strings;
 };
 
 /// Registers at static-initialisation time: `static fileem::bdd::Step s("a file {string}", [](World& w, const StepArgs&

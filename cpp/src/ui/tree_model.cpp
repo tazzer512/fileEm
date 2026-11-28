@@ -54,6 +54,8 @@ TreeModel::TreeModel(Services& services, std::function<bool()> show_hidden, QObj
     volumes->parent = root_.get();
     root_->children.push_back(std::move(quick));
     root_->children.push_back(std::move(volumes));
+    detached_bookmarks_ = std::make_unique<TreeNode>(TreeNode::Kind::Header, fs::path(), "Bookmarks");
+    bookmarks_header_ = detached_bookmarks_.get();
     set_quick_access({places::home_place(os::home())});
 }
 
@@ -154,6 +156,8 @@ QVariant TreeModel::data(const QModelIndex& index, int role) const {
                     return style->standardIcon(QStyle::SP_DriveHDIcon);
                 case TreeNode::Kind::Folder:
                     return style->standardIcon(QStyle::SP_DirIcon);
+                case TreeNode::Kind::Bookmark:
+                    return style->standardIcon(QStyle::SP_DirLinkIcon);
                 default:
                     return {};
             }
@@ -171,7 +175,9 @@ QVariant TreeModel::data(const QModelIndex& index, int role) const {
         case NodePathRole:
             return n->path.empty() ? QString() : qstr(fs_util::to_utf8(n->path));
         case ExtraRole:
-            return qstr(n->extra);
+            return n->kind == TreeNode::Kind::Volume && ejecting(n) ? QStringLiteral("Ejecting…") : qstr(n->extra);
+        case EjectingRole:
+            return n->kind == TreeNode::Kind::Volume && ejecting(n);
         case KindRole:
             return static_cast<int>(n->kind);
         case CurrentRole:
@@ -187,6 +193,10 @@ QVariant TreeModel::data(const QModelIndex& index, int role) const {
         default:
             return {};
     }
+}
+
+bool TreeModel::ejecting(const TreeNode* n) const {
+    return services_.on_ejecting_drive && services_.on_ejecting_drive(n->path);
 }
 
 void TreeModel::changed(TreeNode* n, const QList<int>& roles) {
@@ -211,12 +221,23 @@ void TreeModel::for_each(TreeNode* from, const std::function<void(TreeNode&)>& v
 
 TreeNode* TreeModel::find(const fs::path& dir) const {
     TreeNode* found = nullptr;
+    TreeNode* in_bookmarks = nullptr;
     for_each(root_.get(), [&](TreeNode& n) {
-        if (found == nullptr && n.is_folder() && n.path == dir) {
-            found = &n;
+        if (n.is_folder() && n.path == dir) {
+            TreeNode*& slot = is_in_bookmarks(&n) ? in_bookmarks : found;
+            slot = slot == nullptr ? &n : slot;
         }
     });
-    return found;
+    return found != nullptr ? found : in_bookmarks;
+}
+
+bool TreeModel::is_in_bookmarks(const TreeNode* n) const {
+    for (const TreeNode* t = n; t != nullptr; t = t->parent) {
+        if (t == bookmarks_header_) {
+            return true;
+        }
+    }
+    return false;
 }
 
 TreeNode* TreeModel::make_folder(TreeNode::Kind kind, const fs::path& path, const std::string& label) {
@@ -330,6 +351,67 @@ void TreeModel::set_volumes(const std::vector<platform::Volume>& volumes) {
         });
 }
 
+void TreeModel::set_bookmarks(const std::vector<std::pair<fs::path, std::string>>& bookmarks) {
+    std::vector<fs::path> wanted;
+    for (const auto& b : bookmarks) {
+        wanted.push_back(b.first);
+    }
+    if (!wanted.empty() && !bookmarks_shown()) {  // in first (empty), so the rows below arrive as model inserts
+        beginInsertRows({}, 1, 1);
+        detached_bookmarks_->parent = root_.get();
+        root_->children.insert(root_->children.begin() + 1, std::move(detached_bookmarks_));
+        endInsertRows();
+    }
+    if (bookmarks_shown()) {
+        sync_children(
+            bookmarks_header_, wanted,
+            [&](std::size_t i) {
+                TreeNode* n = make_folder(TreeNode::Kind::Bookmark, bookmarks[i].first, bookmarks[i].second);
+                return std::unique_ptr<TreeNode>(n);
+            },
+            [&](TreeNode& n, std::size_t i) {
+                if (n.label != bookmarks[i].second) {
+                    n.label = bookmarks[i].second;
+                    changed(&n, {Qt::DisplayRole});
+                }
+            });
+    }
+    if (wanted.empty() && bookmarks_shown()) {  // out last, once its rows went as model removals
+        const int row = bookmarks_header_->row();
+        forget(bookmarks_header_);
+        beginRemoveRows({}, row, row);
+        detached_bookmarks_ = std::move(root_->children[static_cast<std::size_t>(row)]);
+        root_->children.erase(root_->children.begin() + row);
+        detached_bookmarks_->parent = nullptr;
+        endRemoveRows();
+    }
+}
+
+void TreeModel::ejecting_changed() {
+    for (const auto& v : volumes_header_->children) {
+        changed(v.get(), {ExtraRole, EjectingRole});
+    }
+    std::vector<TreeNode*> folders;
+    for_each(root_.get(), [&](TreeNode& n) {
+        if (n.is_folder()) {
+            folders.push_back(&n);
+        }
+    });
+    for (TreeNode* n : folders) {
+        update_watch(n);
+    }
+}
+
+std::vector<fs::path> TreeModel::watched_paths() const {
+    std::vector<fs::path> out;
+    for_each(root_.get(), [&](TreeNode& n) {
+        if (n.watched) {
+            out.push_back(n.path);
+        }
+    });
+    return out;
+}
+
 // ---- lazy loading ----
 
 void TreeModel::load(TreeNode* folder, std::function<void()> then) {
@@ -412,7 +494,8 @@ void TreeModel::apply(TreeNode* folder, const std::vector<fs::path>& dirs) {
 }
 
 void TreeModel::update_watch(TreeNode* folder) {
-    const bool want = services_.watching && folder->loaded && folder->expanded;
+    // not on a drive being ejected: a watch can keep it busy (Windows holds the folder open)
+    const bool want = services_.watching && folder->loaded && folder->expanded && !ejecting(folder);
     if (want == folder->watched) {
         return;
     }

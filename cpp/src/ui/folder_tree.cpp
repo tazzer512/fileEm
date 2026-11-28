@@ -7,6 +7,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScrollBar>
+#include <QPolygonF>
 #include <QStyledItemDelegate>
 #include <QTimer>
 #include <chrono>
@@ -24,10 +25,35 @@ namespace fs = std::filesystem;
 namespace {
 
 /// Draws the marks the model describes on top of the normal row: a box around the tab's folder, a
-/// dashed outline on the item a context menu is open for, and the drive's free space in muted text.
+/// dashed outline on the item a context menu is open for, a removable drive's eject button and the
+/// drive's free space (or "Ejecting…") in muted text. The eject button sits before the free space,
+/// which gets cut off first in a narrow tree.
 class TreeDelegate final : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
+
+    static constexpr int kEjectSide = 18;
+
+    /// Where the row's eject button is (empty for rows without one) and where its extra text starts.
+    struct Parts {
+        QRect eject;
+        int extra_x = 0;
+    };
+
+    Parts parts(const QStyleOptionViewItem& option, const QModelIndex& index) const {
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
+        const QFontMetrics fm(opt.font);
+        const int text_x = opt.rect.left() + (opt.icon.isNull() ? 4 : opt.decorationSize.width() + 10);
+        int x = text_x + fm.horizontalAdvance(opt.text) + 8;
+        Parts p;
+        if (index.data(EjectableRole).toBool()) {
+            p.eject = QRect(x, opt.rect.center().y() - kEjectSide / 2 + 1, kEjectSide, kEjectSide);
+            x = p.eject.right() + 1;
+        }
+        p.extra_x = x + 4;
+        return p;
+    }
 
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override {
         QSize s = QStyledItemDelegate::sizeHint(option, index);
@@ -35,25 +61,28 @@ public:
         if (!extra.isEmpty()) {
             s.setWidth(s.width() + 12 + QFontMetrics(option.font).horizontalAdvance(extra));
         }
+        if (index.data(EjectableRole).toBool()) {
+            s.setWidth(s.width() + kEjectSide + 8);
+        }
         s.setHeight(std::max(s.height(), 22));
         return s;
     }
 
     void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
         QStyledItemDelegate::paint(painter, option, index);
+        const bool selected = option.state & QStyle::State_Selected;
+        const QColor text = option.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
+        const Parts p = parts(option, index);
+        if (!p.eject.isEmpty()) {
+            paint_eject(painter, p.eject, text, index.data(EjectingRole).toBool());
+        }
         const QString extra = index.data(ExtraRole).toString();
         if (!extra.isEmpty()) {
-            QStyleOptionViewItem opt = option;
-            initStyleOption(&opt, index);
-            const QFontMetrics fm(opt.font);
-            const int text_x = opt.rect.left() + (opt.icon.isNull() ? 4 : opt.decorationSize.width() + 10);
-            const int x = text_x + fm.horizontalAdvance(opt.text) + 12;
             painter->save();
-            QColor muted = option.palette.color(option.state & QStyle::State_Selected ? QPalette::HighlightedText
-                                                                                      : QPalette::Text);
+            QColor muted = text;
             muted.setAlphaF(0.6);
             painter->setPen(muted);
-            painter->drawText(QRect(x, option.rect.top(), option.rect.right() - x, option.rect.height()),
+            painter->drawText(QRect(p.extra_x, option.rect.top(), option.rect.right() - p.extra_x, option.rect.height()),
                               Qt::AlignVCenter | Qt::AlignLeft, extra);
             painter->restore();
         }
@@ -76,6 +105,24 @@ public:
             painter->drawRect(option.rect.adjusted(0, 0, -1, -1));
             painter->restore();
         }
+    }
+
+private:
+    /// The eject symbol: a triangle over a bar, muted while the drive is being ejected.
+    static void paint_eject(QPainter* painter, const QRect& r, QColor color, bool disabled) {
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        color.setAlphaF(disabled ? 0.3 : 0.85);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(color);
+        const qreal l = r.left() + 4;
+        const qreal w = r.width() - 8;
+        const qreal top = r.top() + 4;
+        QPolygonF triangle;
+        triangle << QPointF(l, top + 6) << QPointF(l + w / 2, top) << QPointF(l + w, top + 6);
+        painter->drawPolygon(triangle);
+        painter->drawRect(QRectF(l, top + 8, w, 2));
+        painter->restore();
     }
 };
 
@@ -206,6 +253,15 @@ void FolderTree::mousePressEvent(QMouseEvent* event) {
         return;
     }
     drag_path_.reset();
+    if (event->button() == Qt::LeftButton && on_eject_button(event->position().toPoint())) {
+        // a press on the eject button must not reach the row: selecting the drive would navigate onto it
+        TreeNode* n = node_at(event->position().toPoint());
+        if (!model_->data(model_->index_of(n), EjectingRole).toBool()) {
+            emit eject_requested(n->path, n->label);
+        }
+        event->accept();
+        return;
+    }
     if (event->button() == Qt::LeftButton) {
         TreeNode* n = node_at(event->position().toPoint());
         // folders, Quick access items and bookmarks drag; drives and headers don't
@@ -215,6 +271,33 @@ void FolderTree::mousePressEvent(QMouseEvent* event) {
         }
     }
     QTreeView::mousePressEvent(event);
+}
+
+void FolderTree::mouseDoubleClickEvent(QMouseEvent* event) {
+    if (on_eject_button(event->position().toPoint())) {
+        event->accept();  // not a double click on the drive (that would fold it)
+        return;
+    }
+    QTreeView::mouseDoubleClickEvent(event);
+}
+
+QRect FolderTree::eject_button_rect(const TreeNode* node) const {
+    const QModelIndex index = model_->index_of(node);
+    if (!index.isValid() || !index.data(EjectableRole).toBool()) {
+        return {};
+    }
+    QStyleOptionViewItem opt;
+    initViewItemOption(&opt);
+    opt.rect = visualRect(index);
+    if (opt.rect.isEmpty()) {
+        return {};
+    }
+    return static_cast<const TreeDelegate*>(itemDelegate())->parts(opt, index).eject;
+}
+
+bool FolderTree::on_eject_button(const QPoint& pos) const {
+    TreeNode* n = node_at(pos);
+    return n != nullptr && n->kind == TreeNode::Kind::Volume && n->ejectable && eject_button_rect(n).contains(pos);
 }
 
 void FolderTree::mouseMoveEvent(QMouseEvent* event) {
@@ -288,7 +371,8 @@ void FolderTree::showEvent(QShowEvent* event) {
 
 void FolderTree::open_context_menu(const QPoint& pos) {
     TreeNode* n = node_at(pos);
-    if (n == nullptr || n->path.empty() || !menu_provider_) {
+    // folders, and the Bookmarks header (Manage bookmarks)
+    if (n == nullptr || (n->path.empty() && n != model_->bookmarks_header()) || !menu_provider_) {
         return;
     }
     if (context_menu_ != nullptr) {
@@ -319,6 +403,17 @@ void FolderTree::sync_volumes(const std::vector<platform::Volume>& volumes) {
     if (selected_node() == nullptr && !tab_folder_.empty()) {
         reveal(tab_folder_);
     }
+}
+
+void FolderTree::sync_bookmarks(const std::vector<std::pair<fs::path, std::string>>& bookmarks) {
+    const bool was_shown = model_->bookmarks_shown();
+    programmatic_++;  // a removed bookmark that was selected must not navigate anywhere
+    model_->set_bookmarks(bookmarks);
+    if (!was_shown && model_->bookmarks_shown()) {
+        model_->bookmarks_header()->expanded = true;
+        QTreeView::setExpanded(model_->index_of(model_->bookmarks_header()), true);
+    }
+    programmatic_--;
 }
 
 void FolderTree::refresh_dir(const fs::path& dir) {

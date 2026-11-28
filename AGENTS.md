@@ -127,7 +127,7 @@ it is installed (`rtk err cmake --build …`, `rtk ctest …`, `rtk git …`), p
 (presets under `cpp/`, local Qt 6.8 in `~/Qt`; BDD runner and milestone gate
 `FILEEM_BDD_MILESTONE`, raised when a milestone lands).
 C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → lessons):
-- Secondary windows (progress, Properties, preview, search, and later bookmarks) are parentless
+- Secondary windows (progress, Properties, preview, search, Manage bookmarks) are parentless
   top-level windows with `WA_QuitOnClose` off, closed by `MainWindow` when its close is accepted:
   a window parented to the main window is blocked by every window-modal dialog on it, and a
   parentless one left with `WA_QuitOnClose` keeps `exec()` from returning. A native transient parent
@@ -171,6 +171,10 @@ C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → les
   queues results and posts one drain at a time; the window drops the run on stop, restart and destruction). Result
   commands call `MainWindow`'s owner-taking `rename` / `delete_paths` / `show_properties`. Tests hold a walk with
   `SearchWindow::set_pace_for_tests`, never with a big folder.
+- C++ bookmarks and drives: the trees mirror `Bookmarks` through `MainWindow`'s one listener (`FolderTree::sync_bookmarks`;
+  the section is in the tree only while there are bookmarks); `ui/bookmarks_window` is the Manage window. Eject goes
+  through `MainWindow::eject` and a `DriveEjector`; tests never eject for real: they put in a fake with `set_ejector`
+  and their own drives with `set_volume_lister` (keep a system drive in the list).
 - Regression tests must fail without the fix: check by reverting it once (a test that only
   passes by timing, like a row already gone, doesn't count). Click through the window system
   (`QTest::mouseClick(QWindow*, ...)`) when modality matters; widget clicks bypass it.

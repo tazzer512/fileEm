@@ -30,6 +30,10 @@ QDialog* ask_name(QWidget* owner, const std::string& title, const std::string& p
 QDialog* ask_target(QWidget* owner, const std::string& title, const std::string& message, const std::string& initial,
                     std::function<void(const std::string&)> on_accept);
 
+/// Asks for a line of text (all of `initial` selected); `on_accept` gets it trimmed, also when blank.
+QDialog* ask_text(QWidget* owner, const std::string& title, const std::string& prompt, const std::string& initial,
+                  std::function<void(const std::string&)> on_accept);
+
 /// A question with `accept_text` and Cancel; `on_accept` runs only for the first.
 QDialog* confirm(QWidget* owner, const std::string& title, const std::string& message, const std::string& accept_text,
                  std::function<void()> on_accept);
@@ -38,6 +42,9 @@ QDialog* confirm(QWidget* owner, const std::string& title, const std::string& me
 /// items; `on_choice` gets true for Move, false for Copy, and is not called for Cancel.
 QDialog* move_or_copy(QWidget* owner, const std::string& what, const std::filesystem::path& target,
                       std::function<void(bool move)> on_choice);
+
+/// A message with OK.
+QDialog* info(QWidget* owner, const std::string& title, const std::string& message);
 
 /// A message with OK.
 QDialog* error(QWidget* owner, const std::string& title, const std::string& message);

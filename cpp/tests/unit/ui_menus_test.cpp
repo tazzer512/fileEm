@@ -141,7 +141,11 @@ TEST_CASE("tree menus: shortcuts and drives never offer cut, rename, delete or d
     CHECK_FALSE(offers(drive, "Compress to ZIP"));
     CHECK_FALSE(offers(drive, "Eject"));
     menu::TreeTarget stick{menu::TreeKind::Volume, kDir / "stick", true};
+    CHECK(enabled(menu::tree_menu(stick, env()), "Eject"));
+    stick.ejecting = true;  // no second eject of the same drive meanwhile
     CHECK(offers(menu::tree_menu(stick, env()), "Eject"));
+    CHECK_FALSE(enabled(menu::tree_menu(stick, env()), "Eject"));
+    CHECK(menu::labels(menu::bookmarks_header_menu()) == std::vector<std::string>{"Manage bookmarks…"});
 }
 
 TEST_CASE("a bookmark's menu moves and removes it; the ends can't move further", "[menu]") {

@@ -12,8 +12,8 @@ for **Windows 11 (x64)** and **Linux (X11 and Wayland)**. macOS is not a target.
 see `spec/README.md`). It was written before any C++ code. A milestone is done when its
 scenarios pass on Linux and Windows in CI, plus its unit tests.
 
-**Status (2026-11-28)**: M0–M13 done (Linux GCC verified locally, Clang built locally; Windows/MSVC
-only through CI, not yet run). Next: M14 (the gate is 13). M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
+**Status (2026-11-28)**: M0–M14 done (Linux GCC verified locally, Clang built locally; Windows/MSVC
+only through CI, not yet run). Next: M15 (the gate is 14). M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
 `CPP.md`) is the last finished milestone: raise it when a milestone lands.
 
 | Milestone | Scope | Scenarios (highest `@M` tag) | Status |
@@ -32,7 +32,7 @@ only through CI, not yet run). Next: M14 (the gate is 13). M4's manual clipboard
 | M11 | View modes, item sizes, thumbnails | 25 | done |
 | M12 | Preview pane | 14 | done |
 | M13 | Search window | 8 | done |
-| M14 | Bookmarks UI, drives in the tree, eject flow | 14 | open |
+| M14 | Bookmarks UI, drives in the tree, eject flow | 14 | done (1 @manual scenario: a real USB stick) |
 | M15 | Themes, icons, About | 14 | open |
 | M16 | Packaging, release checklist, cutover | 5 | open |
 
@@ -655,6 +655,34 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   updated by polling; eject button and menu item for ejectable drives; the eject flow (refuse
   while an operation uses any partition of the drive, move tabs off every partition and wait,
   stop watching, eject on a job, "can now be safely removed", failure reason, retry).
+- **Status**: done, gate 14. All 13 automated @M14 scenarios of `ui/bookmarks_and_eject` pass (also under linux-asan);
+  the @manual one (a real USB stick) belongs to M16's checklist. The `bdd-stubs` fixture now uses an M15 stub
+  (`fileEm is showing <tmp> with the About box open`; its ctest runs at `--milestone 14`). Tree: `TreeNode::Kind::Bookmark`
+  and a Bookmarks header that `TreeModel::set_bookmarks` puts in at row 1 (below Quick access) while there are
+  bookmarks and takes out when the last one goes (the model owns the detached header, so a removed section sends model
+  signals only while it is in the tree); bookmarks update in place (a rename keeps the row and its expansion);
+  `TreeModel::find` prefers a folder's own item over its bookmark. `FolderTree::sync_bookmarks` changes the section as a
+  program change (a removed bookmark that was selected never navigates). The delegate draws a removable drive's eject
+  button (a triangle over a bar) before its free space, muted and inactive while it is being ejected ("Ejecting…" in
+  place of the free space); a press or double click on it never reaches the row (`FolderTree::eject_requested`). The
+  Bookmarks header has its own menu (Manage bookmarks); a bookmark's menu renames (`dialogs::ask_text`), moves and
+  removes it. `ui/bookmarks_window` (`BookmarksWindow`): parentless, kept above, deleted on close, one per main window
+  (Ctrl+Shift+B raises it), reloaded by the main window's one bookmarks listener, buttons Open / Rename… / Remove /
+  Move up / Move down / Close and the keys Enter, Delete, F2, Alt+Up/Down; which folders still exist is checked on a
+  job ("(not found)"). Eject (`MainWindow::eject`): a `DriveEjector` (`drive(root)` = `volumes::same_drive`, `eject`
+  through the system ejector; tests `set_ejector`) works out the drive's partitions on a job, refuses while a running
+  operation's sources or target are on one of them, marks them as ejecting (`Services::on_ejecting_drive`: the trees stop
+  their watches there), moves the tabs on them to the home folder and waits up to 5 s for them to leave, then ejects on
+  a job and says "… can now be safely removed" (the drive's partitions named when there are several) or "Cannot eject
+  …" with the reason; either way the drive can be ejected again. The Eject menu item is disabled while the drive is
+  being ejected. `MainWindow::set_volume_lister` swaps the drive list (tests, the snapshot). The snapshot command saves
+  `-bookmarks-light/-dark.png` (the tree's sections, a drive's eject button) and `-bookmarks-window-light/-dark.png`.
+  Unit tests: `ui_bookmarks_test` (the section comes and goes and keeps its rows, a removed selected bookmark doesn't
+  navigate, the header's menu, Ctrl+Shift+B opens one window that the main window's close takes along, the window's
+  keys, missing folders, the eject button neither selects nor folds) and the Eject item in `ui_menus_test`.
+  - The runner's `{string}` now takes `\"` inside a string, unescaped like Cucumber's (the eject scenario's
+    `"\"photos\" and \"storage\""`).
+  - Not done on purpose: the bookmarks window and the tree use Qt's stock icons until M15.
 
 ### M15 — Themes, icons, About
 
@@ -839,6 +867,16 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   in a tool command kills the shell running it (the pattern is in its own command line). (8) Scenario steps that click
   item names must not clash with the existing `I click {string}` (the progress row's button): that step is now the one
   dispatcher (`click_in_view` first, the progress button otherwise).
+- M14: done, gate raised to 14. Lessons: (1) A model section that comes and goes (the Bookmarks header) is owned by the
+  model while it is out and inserted empty / removed empty, so its rows always come and go as model signals of a parent
+  that is in the tree (`index_of` a detached node is a bogus index). (2) A fake drive list must keep a system drive:
+  `VolumeMonitor` treats an empty list as a failed poll and keeps the old one, so a drive's removal is never seen
+  otherwise. (3) A fake ejector that must show the window "as it was when the eject ran" posts a look to the UI thread
+  and waits on a future (Java's `asyncFx(...).get()`), then is held until a step wants the outcome; `release_ejector`
+  is called by the shared "a dialog says" step, since the message only comes after it. Its waits are bounded and stop
+  on the job's stop token (the window's destructor cancels the eject jobs, and `Jobs` waits for running ones). (4)
+  `MainWindow::busy()` counts running operations, so steps of a scenario that holds a copy must not use `wait_idle`.
+  (5) Once bookmarks are in the tree, a path has two items; lookups for "the folder's item" must skip the bookmark.
 - M13: done, gate raised to 13. Lessons: (1) A step text used by a core and a UI feature ("I search <tmp> for ...")
   can't be defined twice (ambiguous): the core step hands it on when an earlier UI step set
   `SearchDispatch::run` (`steps/search_dispatch.h`); likewise "the columns are" and "I select ... and press" act on the

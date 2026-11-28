@@ -134,7 +134,7 @@ TEST_CASE("closing the main window closes its search windows, also one that is s
     QPointer<ui::SearchWindow> idle(f.window->search(f.tmp.path()));
     f.window->close();
     CHECK(wait_for([&] { return guard.isNull() && idle.isNull(); }));
-    CHECK(f.released->load());
+    CHECK(wait_for([&] { return f.released->load(); }));  // the walk notices the stop on its own thread
 }
 
 TEST_CASE("no search window opens without a folder", "[search][ui]") {

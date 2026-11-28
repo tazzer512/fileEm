@@ -41,6 +41,9 @@ inline void expect(bool condition, const std::string& message) {
     throw UndefinedScenario{"needs " + what};
 }
 
+/// Lets a fake eject that is held while it runs go on (steps/ui_bookmarks_eject_steps.cpp; nothing without one).
+void release_ejector(World& w);
+
 /// "I click ...": the size buttons ("+", "\xE2\x88\x92") or an item of the shown view; false when it is neither
 /// (steps/ui_views_steps.cpp).
 bool click_in_view(World& w, const std::string& text);

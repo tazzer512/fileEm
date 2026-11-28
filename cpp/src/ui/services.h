@@ -36,6 +36,8 @@ struct Services {
     platform::FileClipboard clipboard{*clipboard_backend};
     /// False in tests that must not see changes made behind the app's back ("watching is switched off").
     bool watching = true;
+    /// Whether a folder is on a drive being ejected (set by the window; the trees stop watching there).
+    std::function<bool(const std::filesystem::path&)> on_ejecting_drive;
     /// Files dropped into a folder (set by the window, which asks Move or Copy once the drag ended).
     std::function<void(const std::vector<std::filesystem::path>&, const std::filesystem::path&)> drop;
 };

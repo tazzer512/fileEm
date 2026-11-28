@@ -254,9 +254,13 @@ Items tree_menu(const TreeTarget& t, const Environment& env) {
     out.push_back(action("properties", "Properties"));
     if (volume && t.ejectable) {
         separator(out);
-        out.push_back(disabled(action("eject", "Eject"), !env.eject || t.ejecting));
+        out.push_back(disabled(action("eject", "Eject"), t.ejecting));
     }
     return out;
+}
+
+Items bookmarks_header_menu() {
+    return {action("bookmarks-manage", "Manage bookmarks…", "Ctrl+Shift+B")};
 }
 
 std::string plain(std::string_view label) {
