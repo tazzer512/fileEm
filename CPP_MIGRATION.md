@@ -947,7 +947,13 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   `registering` lock only. (10) The tests' temp folders live in `RUNNER_TEMP` on Windows CI: the user's temp folder is in
   AppData, a hidden folder, which the tree (like Java's) never lists, so it could not reveal any test folder. A real
   user opening a folder under AppData has the same problem in the Java and C++ apps (not fixed: Java is the spec). (11)
-  windeployqt puts plugins in `plugins/` next to `bin/` with a `qt.conf`; `qoffscreen` is added for headless runs.
+  windeployqt puts plugins in `plugins/` next to `bin/` with a `qt.conf`; `qoffscreen` is added for headless runs. (12)
+  Windows cancels a thread's pending overlapped I/O when the thread ends: a `ReadDirectoryChangesW` issued by the job
+  that registered the watch was aborted when the job finished, the watch ended but kept its folder open, and renaming
+  the folder around it failed ("Access is denied"). Reads are issued by the watch's own thread (`add()` waits for the
+  first, so no change is lost), and a watch that ends lets its folder go at once. Found with the watcher's event log
+  (`DirWatcher::events`), which the rename test prints when it fails; (13) Catch2's `UNSCOPED_INFO` reaches only the
+  next assertion: collect diagnostics into one string for the final one.
 - M15: done, gate raised to 15. Lessons: (1) A function-local `static QIcon` (or any static holding pixmaps) is
   destroyed after the `QApplication` and crashes the exit: keep such caches on the heap and never free them. (2) A
   dialog closed without an event loop afterwards is never deleted (`WA_DeleteOnClose` posts a `deleteLater`): a test

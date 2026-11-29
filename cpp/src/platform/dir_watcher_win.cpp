@@ -1,12 +1,16 @@
 // Windows backend: ReadDirectoryChangesW, one thread per watched folder. The folder is opened with
 // FILE_SHARE_DELETE, so renaming or deleting it is not blocked by our own watch (a folder *inside* a renamed one is:
-// see DirWatcher::release_under). The first read is issued by add() itself: Windows only records changes once a read
-// was asked for, and a change made right after watch() returned was lost while the thread was still starting.
+// see DirWatcher::release_under). add() returns once the watch's thread asked for the first changes: Windows records
+// changes only from then on, and a change made right after watch() returned was lost. The reads are issued by that
+// thread, never by add()'s caller: Windows cancels a thread's pending I/O when the thread ends (the caller is often a
+// short job), which ended the watch while its folder stayed open and blocked renaming the folders around it.
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
 
+#include <atomic>
+#include <future>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -24,9 +28,14 @@ public:
 
     std::optional<int> add(const std::filesystem::path& dir) override {
         const std::lock_guard lock(mutex_);
-        for (const auto& [id, w] : watches_) {
-            if (w->dir == dir) {
-                return id;
+        for (auto it = watches_.begin(); it != watches_.end();) {
+            if (it->second->dir != dir) {
+                ++it;
+            } else if (it->second->ended) {
+                finish(*it->second);  // its folder went away (reported as gone): never hand it out again
+                it = watches_.erase(it);
+            } else {
+                return it->first;
             }
         }
         HANDLE handle =
@@ -46,15 +55,15 @@ public:
         w->handle = handle;
         w->stop_event = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
         w->ov.hEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        if (!read(*w)) {
-            ::CloseHandle(w->ov.hEvent);
-            ::CloseHandle(w->stop_event);
-            ::CloseHandle(handle);
-            return std::nullopt;
-        }
         const int id = next_id_++;
         Watch* raw = w.get();
-        w->thread = std::thread([this, raw, id] { loop(*raw, id); });
+        std::promise<bool> asked;
+        std::future<bool> first_read = asked.get_future();
+        w->thread = std::thread([this, raw, id, asked = std::move(asked)]() mutable { loop(*raw, id, asked); });
+        if (!first_read.get()) {
+            finish(*w);
+            return std::nullopt;
+        }
         watches_[id] = std::move(w);
         return id;
     }
@@ -91,6 +100,7 @@ private:
         std::filesystem::path dir;
         HANDLE handle = INVALID_HANDLE_VALUE;
         HANDLE stop_event = nullptr;
+        std::atomic<bool> ended{false};  // the thread stopped on its own: the folder went away
         OVERLAPPED ov{};
         alignas(DWORD) char buffer[64 * 1024];
         std::thread thread;
@@ -113,11 +123,30 @@ private:
         }
         ::CloseHandle(w.stop_event);
         ::CloseHandle(w.ov.hEvent);
-        ::CloseHandle(w.handle);
+        if (w.handle != INVALID_HANDLE_VALUE) {
+            ::CloseHandle(w.handle);
+        }
     }
 
-    void loop(Watch& w, int id) {
-        // add() issued the first read
+    /// The watch is over without being asked to stop: the folder is let go at once (an open handle keeps the folders
+    /// around it from being renamed), and the watcher is told.
+    void end(Watch& w, int id) {
+        ::CloseHandle(w.handle);
+        w.handle = INVALID_HANDLE_VALUE;
+        w.ended = true;
+        sink_.gone(id);
+    }
+
+    void loop(Watch& w, int id, std::promise<bool>& asked) {
+        const bool first = read(w);
+        if (!first) {
+            ::CloseHandle(w.handle);
+            w.handle = INVALID_HANDLE_VALUE;
+        }
+        asked.set_value(first);  // add() waits for this; it closes the rest when the read failed
+        if (!first) {
+            return;
+        }
         for (;;) {
             const HANDLE waits[2] = {w.ov.hEvent, w.stop_event};
             if (::WaitForMultipleObjects(2, waits, FALSE, INFINITE) != WAIT_OBJECT_0) {
@@ -128,7 +157,7 @@ private:
             }
             DWORD bytes = 0;
             if (!::GetOverlappedResult(w.handle, &w.ov, &bytes, FALSE)) {
-                sink_.gone(id);  // the folder was deleted or its volume went away
+                end(w, id);  // the folder was deleted or its volume went away
                 break;
             }
             if (bytes == 0) {
@@ -137,7 +166,7 @@ private:
                 sink_.changed(id);
             }
             if (!read(w)) {
-                sink_.gone(id);
+                end(w, id);
                 break;
             }
         }
