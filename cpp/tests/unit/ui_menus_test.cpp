@@ -370,9 +370,25 @@ TEST_CASE("renaming a folder moves the tabs of both sides and the bookmarks", "[
     f.show(f.window->left().active_tab(), f.tmp.path() / "orig" / "inner");
     f.show(f.window->right().active_tab(), f.tmp.path() / "orig");
     f.window->bookmarks().add(f.tmp.path() / "orig" / "inner");
-    for (const auto& d : f.window->services().watcher.watched_dirs()) {
-        UNSCOPED_INFO("watched before: " << d.string());
-    }
+    // diagnostics for Windows, which refused this rename on the runner (one string: UNSCOPED_INFO only reaches the
+    // next assertion, and f.show has some)
+    std::string diag;
+    const auto watched = [&](const char* when) {
+        diag += when;
+        for (const auto& d : f.window->services().watcher.watched_dirs()) {
+            diag += " " + d.string();
+        }
+        diag += "\n";
+    };
+    const auto probe = [&](const char* when) {
+        std::error_code ec;
+        fs::rename(f.tmp.path() / "orig", f.tmp.path() / "probe", ec);
+        diag += std::string(when) + ": " + (ec ? ec.message() : "ok") + "\n";
+        if (!ec) {
+            fs::rename(f.tmp.path() / "probe", f.tmp.path() / "orig", ec);
+        }
+    };
+    watched("watched before:");
     f.window->rename(f.tmp.path() / "orig");
     Fixture::answer(QStringLiteral("renamed"));
     const fs::path moved = f.tmp.path() / "renamed";
@@ -381,31 +397,27 @@ TEST_CASE("renaming a folder moves the tabs of both sides and the bookmarks", "[
                f.window->right().active_tab()->current_dir() == moved;
     });
     if (!followed) {
-        for (const auto& d : f.window->services().watcher.watched_dirs()) {
-            UNSCOPED_INFO("watched after: " << d.string());
-        }
-        {
-            const auto released = f.window->services().watcher.release_under(f.tmp.path() / "orig");
-            std::error_code ec;
-            fs::rename(f.tmp.path() / "orig", f.tmp.path() / "probe1", ec);
-            UNSCOPED_INFO("released, rename: " << (ec ? ec.message() : "ok"));
-            if (!ec) {
-                fs::rename(f.tmp.path() / "probe1", f.tmp.path() / "orig", ec);
-            }
-        }
-        f.show(f.window->left().active_tab(), f.tmp.path());
-        f.show(f.window->right().active_tab(), f.tmp.path());
-        std::error_code ec;
-        fs::rename(f.tmp.path() / "orig", f.tmp.path() / "probe2", ec);
-        UNSCOPED_INFO("tabs away, rename: " << (ec ? ec.message() : "ok"));
         for (QWidget* top : QApplication::topLevelWidgets()) {  // the error the rename showed, if any
             if (qobject_cast<QDialog*>(top) != nullptr && top->isVisible()) {
                 for (const QLabel* l : top->findChildren<QLabel*>()) {
-                    UNSCOPED_INFO("dialog: " << l->text().toStdString());
+                    diag += "dialog: " + l->text().toStdString() + "\n";
                 }
             }
         }
+        watched("watched after:");
+        {
+            const auto released = f.window->services().watcher.release_under(f.tmp.path() / "orig");
+            watched("watched while released:");
+            probe("released, rename");
+        }
+        f.show(f.window->left().active_tab(), f.tmp.path());
+        watched("left tab away:");
+        probe("left tab away, rename");
+        f.show(f.window->right().active_tab(), f.tmp.path());
+        watched("both tabs away:");
+        probe("both tabs away, rename");
     }
+    INFO(diag);
     REQUIRE(followed);
     CHECK(f.window->bookmarks().contains(moved / "inner"));
     CHECK_FALSE(f.window->bookmarks().contains(f.tmp.path() / "orig" / "inner"));
