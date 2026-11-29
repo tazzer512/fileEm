@@ -48,3 +48,8 @@ set_tests_properties(bdd-stubs PROPERTIES
     LABELS bdd
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     PASS_REGULAR_EXPRESSION "2 scenarios: 0 passed, 0 failed, 1 pending, 1 skipped")
+
+if(WIN32)
+    set_tests_properties(bdd bdd-pending bdd-stubs PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${FILEEM_TEST_DL_PATHS}")
+endif()
