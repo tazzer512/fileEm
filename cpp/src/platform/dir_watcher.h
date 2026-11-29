@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <system_error>
+#include <vector>
 
 #include "core/dispatcher.h"
 #include "core/jobs.h"
@@ -66,6 +67,8 @@ public:
 
     /// Folders with an OS watch right now (tests).
     std::size_t watched_folders() const;
+    /// The folders with an open OS watch (tests, diagnostics).
+    std::vector<std::filesystem::path> watched_dirs() const;
 
     /// Whether watches have to be released before their folders change (Windows).
 #ifdef _WIN32

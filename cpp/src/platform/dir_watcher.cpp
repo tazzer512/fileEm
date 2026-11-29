@@ -411,6 +411,17 @@ void DirWatcher::report_dropped_events() {
     impl_->dropped();
 }
 
+std::vector<fs::path> DirWatcher::watched_dirs() const {
+    const std::lock_guard lock(impl_->mutex);
+    std::vector<fs::path> out;
+    for (const auto& [dir, e] : impl_->entries) {
+        if (e->id >= 0) {
+            out.push_back(dir);
+        }
+    }
+    return out;
+}
+
 std::size_t DirWatcher::watched_folders() const {
     const std::lock_guard lock(impl_->mutex);
     return impl_->entries.size();
