@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <system_error>
 
+#include "core/fs_util.h"
 #include "core/image_extensions.h"
 #include "core/text.h"
 
@@ -97,7 +98,7 @@ std::optional<Text> read_text(const std::filesystem::path& file, std::size_t max
     }
     std::ifstream in(file, std::ios::binary);
     if (!in) {
-        throw std::runtime_error("cannot read " + file.string());
+        throw std::runtime_error("cannot read " + fs_util::to_utf8(file));
     }
     std::vector<std::uint8_t> data(max_bytes);
     in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(max_bytes));

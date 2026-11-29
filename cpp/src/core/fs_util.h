@@ -11,9 +11,10 @@
 
 namespace fileem::fs_util {
 
-/// The path as UTF-8 (a lossless copy of the bytes on Linux, UTF-16 to UTF-8 on Windows).
+/// The path as UTF-8 (a lossless copy of the bytes on Linux, UTF-16 to UTF-8 on Windows, U+FFFD for an unpaired
+/// surrogate). Never throws.
 std::string to_utf8(const std::filesystem::path& p);
-/// The inverse of to_utf8.
+/// The inverse of to_utf8; on Windows bytes that are not UTF-8 become U+FFFD. Never throws.
 std::filesystem::path from_utf8(std::string_view s);
 
 /// The last name of `p`; a root ("/", "C:\") has none and shows its whole path. A trailing

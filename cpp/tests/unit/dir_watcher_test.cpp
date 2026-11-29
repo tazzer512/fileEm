@@ -5,6 +5,8 @@
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <fstream>
+#include <string>
+#include <thread>
 
 #include "core/dispatcher.h"
 #include "core/jobs.h"
@@ -173,4 +175,73 @@ TEST_CASE("handlesMayOutliveTheWatcher", "[platform][watcher]") {
         CHECK(handle.active());
     }
     handle.close();  // must not touch the gone watcher
+}
+
+TEST_CASE("aFolderWithAWatchedFolderInsideCanBeRenamedWhileReleased", "[platform][watcher]") {
+    if (!DirWatcher::kReleaseToChange) {
+        SKIP("only Windows keeps watched folders from changing");
+    }
+    TempDir dir;
+    Fixture f;
+    fs::create_directories(dir / "a" / "inner");
+    auto handle = f.watcher.watch(dir / "a" / "inner", [] {});
+    REQUIRE(handle.active());
+    std::error_code ec;
+    {
+        const auto released = f.watcher.release_under(dir / "a");
+        CHECK(released != nullptr);
+        fs::rename(dir / "a", dir / "b", ec);  // without the release, Windows refuses: the watch holds a/inner open
+    }
+    CHECK_FALSE(ec);
+    CHECK(fs::is_directory(dir / "b" / "inner"));
+}
+
+TEST_CASE("releasedWatchesReportAgainOnceGivenBack", "[platform][watcher]") {
+    if (!DirWatcher::kReleaseToChange) {
+        SKIP("only Windows releases watches");
+    }
+    TempDir dir;
+    Fixture f;
+    fs::create_directory(dir / "inner");
+    std::atomic<int> calls{0};
+    auto handle = f.watcher.watch(dir / "inner", [&] { ++calls; });
+    f.watcher.release_under(dir.path()).reset();
+    // giving back reports the folder once (what happened meanwhile went unseen)
+    REQUIRE(f.ui.run_until([&] { return calls > 0; }, 15s));
+    f.pump(300ms);
+    const int before = calls;
+    write_file(dir / "inner" / "x.txt", "x");
+    CHECK(f.ui.run_until([&] { return calls > before; }, 15s));  // watched again
+}
+
+TEST_CASE("releasingDoesNothingWhereWatchesDoNotBlockChanges", "[platform][watcher]") {
+    if (DirWatcher::kReleaseToChange) {
+        SKIP("Windows releases");
+    }
+    TempDir dir;
+    Fixture f;
+    auto handle = f.watcher.watch(dir.path(), [] {});
+    CHECK(f.watcher.release_under(dir.path()) == nullptr);
+    CHECK(f.watcher.watched_folders() == 1);
+}
+
+TEST_CASE("closingWatchesWhileTheirFoldersChangeNeverHangs", "[platform][watcher]") {
+    // closing a watch while its OS thread reports a change once deadlocked on Windows: the close held the lock the
+    // report needed while it waited for that thread
+    TempDir dir;
+    Fixture f;
+    std::atomic<bool> stop{false};
+    std::thread writer([&] {
+        for (int i = 0; !stop; ++i) {
+            write_file(dir / ("f" + std::to_string(i % 20) + ".txt"), std::to_string(i));
+        }
+    });
+    for (int i = 0; i < 200; ++i) {
+        auto handle = f.watcher.watch(dir.path(), [] {});
+        std::this_thread::sleep_for(1ms);
+        handle.close();
+    }
+    stop = true;
+    writer.join();
+    CHECK(f.watcher.watched_folders() == 0);
 }

@@ -8,6 +8,13 @@
 #include "driver.h"
 
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+#ifdef _WIN32
 #include <process.h>
 #else
 #include <unistd.h>
@@ -105,6 +112,22 @@ Driver& World::app() {
         driver_->start_main_window();
     }
     return *driver_;
+}
+
+void hide_dot_names(const std::filesystem::path& p) {
+#ifdef _WIN32
+    for (std::filesystem::path q = p; q.has_relative_path() && q.has_filename(); q = q.parent_path()) {
+        const std::wstring name = q.filename().native();
+        if (!name.empty() && name[0] == L'.' && name != L"." && name != L"..") {
+            const DWORD attributes = ::GetFileAttributesW(q.c_str());
+            if (attributes != INVALID_FILE_ATTRIBUTES) {
+                ::SetFileAttributesW(q.c_str(), attributes | FILE_ATTRIBUTE_HIDDEN);
+            }
+        }
+    }
+#else
+    (void)p;
+#endif
 }
 
 }  // namespace fileem::bdd

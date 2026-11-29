@@ -138,3 +138,12 @@ TEST_CASE("displayNameOfRootIsItsPath", "[fs_util]") {
     CHECK(fs_util::display_name(dir / "x") == "x");
     CHECK(fs_util::display_name(dir / "x" / "") == "x");
 }
+
+#ifdef _WIN32
+TEST_CASE("names that are not valid Unicode convert without throwing on Windows", "[fs_util]") {
+    // bytes that are not UTF-8 (a URI from another program) and an unpaired surrogate (a legal NTFS name)
+    CHECK(fs_util::from_utf8("a\xFF").native() == std::wstring(L"a\xFFFD"));
+    CHECK(fs_util::to_utf8(fs::path(std::wstring(L"a\xD800"))) == "a\xEF\xBF\xBD");
+    CHECK(fs_util::to_utf8(fs_util::from_utf8("caf\xC3\xA9")) == "caf\xC3\xA9");
+}
+#endif

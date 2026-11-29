@@ -15,7 +15,7 @@ namespace fs = std::filesystem;
 
 TEST_CASE("trashInfoPathsArePercentEncoded", "[ops][trash]") {
     CHECK(trash::encode_trash_path("/home/me/a b/c%d.txt") == "/home/me/a%20b/c%25d.txt");
-    CHECK(trash::encode_trash_path("/home/me/caf\xC3\xA9") == "/home/me/caf%C3%A9");
+    CHECK(trash::encode_trash_path(fs_util::from_utf8("/home/me/caf\xC3\xA9")) == "/home/me/caf%C3%A9");
     CHECK(trash::encode_trash_path("/tmp/dir/") == "/tmp/dir");
     CHECK(trash::encode_trash_path("/") == "/");
 }

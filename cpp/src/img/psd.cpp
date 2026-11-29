@@ -85,7 +85,8 @@ public:
         } else {
             pos_ += color_data;
         }
-        const std::uint64_t resources_end = u32() + pos_;
+        const std::uint64_t resources_len = u32();  // a statement of its own: u32() moves pos_
+        const std::uint64_t resources_end = resources_len + pos_;
         read_resources(resources_end);
         pos_ = resources_end;
         const std::uint64_t layers = psb_ ? u64() : u32();

@@ -26,7 +26,9 @@ struct Result {
 };
 
 std::string rel(const fs::path& root, const fs::path& p) {
-    return fs_util::to_utf8(p.lexically_relative(root));
+    std::string r = fs_util::to_utf8(p.lexically_relative(root));
+    std::replace(r.begin(), r.end(), '\\', '/');  // Windows: written the way the tests spell them
+    return r;
 }
 
 class Collect final : public Listener {
@@ -161,6 +163,9 @@ TEST_CASE("FileSearchTest.theFolderSearchedIsNotAResultItself", "[search]") {
 }
 
 TEST_CASE("FileSearchTest.hiddenItemsAndEverythingInHiddenFoldersOnlyWhenAsked", "[search]") {
+#ifdef _WIN32
+    SKIP("dot names are hidden on POSIX only, as the Java test (assumeTrue isPosix)");
+#endif
     TempDir dir;
     tree(dir.path(), {"a.txt", ".b.txt", ".cache/c.txt", "sub/.d.txt"});
     CHECK(search_in(dir.path(), "*.txt", false).found == V{"a.txt"});

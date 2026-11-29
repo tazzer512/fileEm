@@ -108,6 +108,8 @@ inline void write_file(const std::filesystem::path& p, const std::string& text) 
         throw std::runtime_error("cannot create " + p.string());
     }
     out << text;
+    out.close();
+    fileem::bdd::hide_dot_names(p);
 }
 
 /// The list's names (the scenario's config folder lives next to `<tmp>`, not in it).

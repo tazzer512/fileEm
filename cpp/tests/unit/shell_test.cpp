@@ -6,6 +6,7 @@
 #include <set>
 
 #include "core/dispatcher.h"
+#include "core/fs_util.h"
 #include "core/jobs.h"
 #include "core/os.h"
 #include "platform/process.h"
@@ -152,6 +153,12 @@ TEST_CASE("openAndRevealGoThroughArgumentLists", "[platform][shell]") {
     REQUIRE(ui.run_until([&] { return !launcher.opened().empty() && !launcher.started().empty(); },
                          std::chrono::seconds(10)));
     CHECK(launcher.opened() == std::vector<fs::path>{odd});  // one argument, whatever the name holds
+    if (os::is_windows()) {
+        // Explorer selects the item itself, also one argument
+        CHECK(launcher.ran().empty());
+        CHECK(launcher.started()[0] == std::vector<std::string>{"explorer.exe", "/select," + fs_util::to_utf8(odd)});
+        return;
+    }
     const auto ran = launcher.ran();
     REQUIRE(ran.size() == 1);
     CHECK(ran[0].back() == "");

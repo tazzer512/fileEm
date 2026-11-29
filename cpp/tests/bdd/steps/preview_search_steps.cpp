@@ -198,10 +198,17 @@ struct SearchState {
     }
 };
 
+/// `p` relative to the test's folder, with / as the features write it (also on Windows).
+std::string rel(World& w, const fs::path& p) {
+    std::string r = fs_util::to_utf8(p.lexically_relative(w.tmp()));
+    std::replace(r.begin(), r.end(), '\\', '/');
+    return r;
+}
+
 std::vector<std::string> rel_sorted(World& w, const std::vector<fs::path>& paths) {
     std::vector<std::string> out;
     for (const auto& p : paths) {
-        out.push_back(fs_util::to_utf8(p.lexically_relative(w.tmp())));
+        out.push_back(rel(w, p));
     }
     std::sort(out.begin(), out.end());
     return out;
@@ -249,7 +256,7 @@ const Step find_except_jpgs("searching <tmp> for {string} finds every item excep
         }
         const std::string lower = text::to_lower(name);
         if (lower.size() < 4 || lower.substr(lower.size() - 4) != ".jpg") {
-            want.push_back(fs_util::to_utf8(it->path().lexically_relative(w.tmp())));
+            want.push_back(rel(w, it->path()));
         }
     }
     std::sort(want.begin(), want.end());

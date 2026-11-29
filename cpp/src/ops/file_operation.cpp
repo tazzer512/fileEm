@@ -322,6 +322,8 @@ void Impl::work() {
     } else {
         for (const auto& src : work_list) {
             check_cancel();
+            // Windows: a watched folder in it can't be moved or deleted
+            const auto guard = kind != Kind::Copy && change_guard ? change_guard(src) : nullptr;
             try {
                 switch (kind) {
                     case Kind::Copy:
@@ -845,6 +847,12 @@ void Impl::trash_all(const std::vector<fs::path>& work_list) {
         const std::vector<fs::path> batch(present.begin() + static_cast<std::ptrdiff_t>(i),
                                           present.begin() + static_cast<std::ptrdiff_t>(end));
         set_message(fs_util::to_utf8(batch.front()));
+        std::vector<std::shared_ptr<void>> guards;  // Windows: a watched folder in it can't be moved to the Trash
+        if (change_guard) {
+            for (const auto& p : batch) {
+                guards.push_back(change_guard(p));
+            }
+        }
         if (batch.size() > 1 && trash_backend->move_all(batch)) {
             advance(0, batch.size());
             continue;
@@ -1043,6 +1051,9 @@ void FileOperation::set_trash_backend(std::shared_ptr<trash::Backend> backend) {
 }
 void FileOperation::set_free_space(FreeSpace probe) {
     impl_->free_space = std::move(probe);
+}
+void FileOperation::set_change_guard(ChangeGuard guard) {
+    impl_->change_guard = std::move(guard);
 }
 void FileOperation::set_root_check(std::function<bool(const fs::path&)> check) {
     impl_->root_check = std::move(check);

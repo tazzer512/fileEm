@@ -38,6 +38,7 @@ struct Impl {
     std::shared_ptr<trash::Backend> trash_backend;
     FileOperation::FreeSpace free_space;
     std::function<bool(const fs::path&)> root_check;
+    std::function<std::shared_ptr<void>(const fs::path&)> change_guard;
     std::function<void(const Progress&)> listener;
 
     // ---- shared state ----

@@ -928,6 +928,26 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   $ORIGIN/../lib`. (4) Fetched projects install their headers and libraries too: give our rules a component and package
   only that one. (5) `dpkg-deb` keeps directory modes as they are: under a 002 umask they are group-writable unless the
   script sets 755 (a test runs it under that umask and failed without the fix).
+- Windows CI (after M16): the first runs on MSVC. Lessons: (1) MSVC evaluates operands in another order than GCC and
+  Clang: `u32() + pos_` in the PSD reader read `pos_` before `u32()` moved it, so every PSD decoded wrong on Windows
+  only. A reader call that moves a cursor gets a statement of its own. (2) `path(std::string)` and `path::string()` use
+  the ANSI code page on Windows: build paths with `fs_util::from_utf8` and print them with `to_utf8` (also in error
+  messages: `.string()` throws for a name the code page lacks). Both helpers never throw: Windows' converters put U+FFFD
+  where the standard ones threw (bytes that are not UTF-8, an unpaired surrogate). (3) Test data is compared byte for
+  byte: `cpp/tests/data/.gitattributes` stops Git from converting line endings on Windows. (4) Dot names aren't hidden
+  on Windows: tests and steps give them the hidden attribute (`testing::make_hidden`, `bdd::hide_dot_names`). (5) A link
+  to a folder must be made with `create_directory_symlink`. (6) `long` is 32 bits: milliseconds since the epoch need
+  `stoll`; `FileTime`'s nanoseconds overflow on the way to the file clock's 1601 epoch (cast to milliseconds first). (7)
+  `CreateFileW(FILE_LIST_DIRECTORY)` opens plain files too: the watcher checks the handle is a folder. (8) A watch holds
+  its folder open, so Windows refuses to rename, move or delete a folder with a watched folder inside:
+  `DirWatcher::release_under` closes those watches for the change and watches them again after (rename in
+  `MainWindow`, moves, deletes and the Trash through `FileOperation::set_change_guard`), as the Rust app does. (9) The
+  watcher called the backend with the lock its event callback needs, and removing a Windows watch joins that callback's
+  thread: a deadlock when a change came in while a watch closed. Backend calls now happen under a separate
+  `registering` lock only. (10) The tests' temp folders live in `RUNNER_TEMP` on Windows CI: the user's temp folder is in
+  AppData, a hidden folder, which the tree (like Java's) never lists, so it could not reveal any test folder. A real
+  user opening a folder under AppData has the same problem in the Java and C++ apps (not fixed: Java is the spec). (11)
+  windeployqt puts plugins in `plugins/` next to `bin/` with a `qt.conf`; `qoffscreen` is added for headless runs.
 - M15: done, gate raised to 15. Lessons: (1) A function-local `static QIcon` (or any static holding pixmaps) is
   destroyed after the `QApplication` and crashes the exit: keep such caches on the heap and never free them. (2) A
   dialog closed without an event loop afterwards is never deleted (`WA_DeleteOnClose` posts a `deleteLater`): a test

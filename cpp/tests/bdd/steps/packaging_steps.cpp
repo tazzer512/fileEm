@@ -185,10 +185,13 @@ const fileem::bdd::Step windows_plugins(
     "the Windows package holds the Qt platform plugin {string}, and the image format plugins it loads",
     [](World&, const StepArgs& a) {
         if (windows()) {
-            const fs::path bin = package() / "bin";
-            expect(fs::exists(bin / "platforms" / (a.str(0) + ".dll")), "no platforms/" + a.str(0) + ".dll");
-            for (const char* f : {"qjpeg.dll", "qgif.dll", "qico.dll"}) {
-                expect(fs::exists(bin / "imageformats" / f), std::string("no imageformats/") + f);
+            // Qt's deploy script runs windeployqt with --plugindir plugins and writes bin/qt.conf
+            const fs::path plugins = package() / "plugins";
+            expect(fs::exists(package() / "bin" / "qt.conf"), "no bin/qt.conf");
+            for (const std::string& f : {"platforms/" + a.str(0) + ".dll", std::string("platforms/qoffscreen.dll"),
+                                         std::string("imageformats/qjpeg.dll"), std::string("imageformats/qgif.dll"),
+                                         std::string("imageformats/qico.dll")}) {
+                expect(fs::exists(plugins / f), "no plugins/" + f);
             }
             return;
         }

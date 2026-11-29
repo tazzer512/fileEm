@@ -101,6 +101,7 @@ TEST_CASE("subfolders are sorted and hidden ones optional", "[listing]") {
     for (const char* f : {"x10", "x9", ".git"}) {
         fs::create_directory(dir / f);
     }
+    testing::make_hidden(dir / ".git");
     write_file(dir / "file", "x");
     CHECK(names(listing::subfolders(dir.path(), false).entries) == Names{"x9", "x10"});
     CHECK(names(listing::subfolders(dir.path(), true).entries) == Names{".git", "x9", "x10"});

@@ -61,7 +61,7 @@ std::unique_ptr<Session> Session::load(const fs::path& file) {
         std::ostringstream buffer;
         buffer << in.rdbuf();
         if (!in && !in.eof()) {
-            std::cerr << "Could not read session: " << file.string() << "\n";
+            std::cerr << "Could not read session: " << fs_util::to_utf8(file) << "\n";
         } else {
             auto parsed = properties::parse(buffer.str());
             if (!parsed.ok()) {
@@ -105,7 +105,7 @@ void Session::write(const Snapshot& snapshot) {
         if (!parent.empty()) {
             fs::create_directories(parent, ec);
             if (ec) {
-                throw std::runtime_error("cannot create " + parent.string() + ": " + ec.message());
+                throw std::runtime_error("cannot create " + fs_util::to_utf8(parent) + ": " + ec.message());
             }
         }
         std::random_device random;
@@ -126,7 +126,7 @@ void Session::write(const Snapshot& snapshot) {
             out.write(content.data(), static_cast<std::streamsize>(content.size()));
             out.flush();
             if (!out) {
-                throw std::runtime_error("cannot write " + tmp.string());
+                throw std::runtime_error("cannot write " + fs_util::to_utf8(tmp));
             }
         }
         fs::rename(tmp, file_);  // atomic replace on POSIX; MoveFileEx(REPLACE_EXISTING) on Windows

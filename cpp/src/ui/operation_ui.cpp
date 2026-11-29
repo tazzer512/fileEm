@@ -127,6 +127,7 @@ ops::Handle OperationUi::run(ops::Kind kind, std::vector<fs::path> sources, fs::
 }
 
 ops::Handle OperationUi::start(ops::FileOperation& op, Done on_done) {
+    op.set_change_guard(services_.watcher.releaser());  // Windows: watched folders block moving and deleting them
     Entry e;
     e.handle = op.handle();
     e.title = operation_title(e.handle.kind(), e.handle.sources(), e.handle.target_dir());

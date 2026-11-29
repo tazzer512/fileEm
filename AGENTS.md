@@ -184,6 +184,10 @@ C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → les
   never the whole install (fetched projects add their headers). A Qt plugin the Linux app needs is added to the list in
   `src/app/CMakeLists.txt` (the generic deploy tool copies no plugins). Packaging tests use stand-in folders and
   `XDG_DATA_HOME` in a temp folder, never the real `~/.local`; the C++ and Rust launcher entries share the app id.
+- C++ on Windows (MSVC): paths go through `fs_util::from_utf8` / `to_utf8`, never `path(std::string)` or `.string()`
+  (ANSI code page); never read a cursor in the same expression as a call that moves it (MSVC's evaluation order
+  differs); a change to a folder (rename, move, delete, Trash) releases the watches below it
+  (`DirWatcher::release_under`, `FileOperation::set_change_guard`); tests mark dot names hidden (`make_hidden`).
 - Regression tests must fail without the fix: check by reverting it once (a test that only
   passes by timing, like a row already gone, doesn't count). Click through the window system
   (`QTest::mouseClick(QWindow*, ...)`) when modality matters; widget clicks bypass it.

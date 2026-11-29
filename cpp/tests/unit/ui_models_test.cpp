@@ -78,6 +78,7 @@ TEST_CASE("hidden entries stay in the model and show without a reload", "[qt][ui
     TempDir dir;
     write_file(dir / "visible", "x");
     write_file(dir / ".hidden", "x");
+    testing::make_hidden(dir / ".hidden");
     ui::FileListModel m;
     m.set_entries(read_all(dir.path()));
     m.set_view(false, "", listing::SortKey::Name, true);

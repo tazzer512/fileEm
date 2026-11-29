@@ -13,8 +13,10 @@ endif()
 # third-party projects (OpenJPEG) would install.
 install(TARGETS fileem RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT fileem)
 if(WIN32)
-    # windeployqt: qwindows, the image formats, the styles, the MSVC runtime
-    qt_generate_deploy_app_script(TARGET fileem OUTPUT_SCRIPT fileem_deploy_script NO_UNSUPPORTED_PLATFORM_ERROR)
+    # windeployqt: qwindows, the image formats, the styles, the MSVC runtime, in plugins/ next to bin/ (with a qt.conf);
+    # offscreen too, for headless runs, as on Linux
+    qt_generate_deploy_app_script(TARGET fileem OUTPUT_SCRIPT fileem_deploy_script NO_UNSUPPORTED_PLATFORM_ERROR
+        DEPLOY_TOOL_OPTIONS --include-plugins qoffscreen)
 elseif(UNIX AND NOT APPLE)
     # Qt's generic deploy tool copies the libraries but no plugins on Linux: these are the ones the app loads by name
     # (X11 and Wayland, the shells and decorations Wayland asks for, image formats, input methods, the desktop's file

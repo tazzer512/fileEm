@@ -56,6 +56,8 @@ void write_text(const fs::path& p, const std::string& content) {
         throw std::runtime_error("cannot create " + p.string());
     }
     out << content;
+    out.close();
+    fileem::bdd::hide_dot_names(p);
 }
 
 void make_folder(const fs::path& p) {
@@ -64,6 +66,7 @@ void make_folder(const fs::path& p) {
     if (ec) {
         throw std::runtime_error("cannot create folder " + p.string() + ": " + ec.message());
     }
+    fileem::bdd::hide_dot_names(p);
 }
 
 void set_attribute(const fs::path& p, unsigned long flag) {
@@ -93,8 +96,12 @@ const fileem::bdd::Step file_time_step("a file {string} of {int} bytes modified 
                                        [](World& w, const StepArgs& a) {
                                            const fs::path p = w.path(a.str(0));
                                            write_text(p, std::string(static_cast<std::size_t>(a.integer(1)), 'x'));
-                                           const fileem::FileTime when{std::chrono::milliseconds(a.integer(2))};
-                                           fs::last_write_time(p, std::chrono::time_point_cast<fs::file_time_type::duration>(std::chrono::clock_cast<fs::file_time_type::clock>(when)));  // clock_cast: MSVC's file clock has no from_sys
+                                           // milliseconds, not FileTime's nanoseconds: those overflow on the way to
+                                           // MSVC's file clock epoch (1601); clock_cast: that clock has no from_sys
+                                           const std::chrono::sys_time<std::chrono::milliseconds> when{
+                                               std::chrono::milliseconds(std::stoll(a.str(2)))};
+                                           fs::last_write_time(p, std::chrono::time_point_cast<fs::file_time_type::duration>(
+                                                                      std::chrono::clock_cast<fs::file_time_type::clock>(when)));
                                        });
 
 const fileem::bdd::Step files_step("the files:", [](World& w, const StepArgs& a) {

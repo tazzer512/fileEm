@@ -34,6 +34,12 @@ public:
         if (handle == INVALID_HANDLE_VALUE) {
             return std::nullopt;
         }
+        // FILE_LIST_DIRECTORY opens a plain file too (it means read access there): only folders are watched
+        BY_HANDLE_FILE_INFORMATION info{};
+        if (!::GetFileInformationByHandle(handle, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+            ::CloseHandle(handle);
+            return std::nullopt;
+        }
         auto w = std::make_unique<Watch>();
         w->dir = dir;
         w->handle = handle;

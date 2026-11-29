@@ -18,14 +18,38 @@ namespace fileem::fs_util {
 
 namespace fs = std::filesystem;
 
+#ifdef _WIN32
+// The standard conversions throw on an unpaired surrogate (a legal NTFS name) or on bytes that are not UTF-8 (a URI
+// from another program): Windows' own converters put U+FFFD there instead.
 std::string to_utf8(const fs::path& p) {
-    const auto u8 = p.u8string();
-    return std::string(u8.begin(), u8.end());
+    const std::wstring& w = p.native();
+    if (w.empty()) {
+        return {};
+    }
+    const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    std::string out(static_cast<std::size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), out.data(), n, nullptr, nullptr);
+    return out;
 }
 
 fs::path from_utf8(std::string_view s) {
-    return fs::path(std::u8string(s.begin(), s.end()));
+    if (s.empty()) {
+        return {};
+    }
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring out(static_cast<std::size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n);
+    return fs::path(std::move(out));
 }
+#else
+std::string to_utf8(const fs::path& p) {
+    return p.native();  // the bytes as they are
+}
+
+fs::path from_utf8(std::string_view s) {
+    return fs::path(std::string(s));
+}
+#endif
 
 std::string display_name(const fs::path& p) {
     fs::path name = p.filename();

@@ -1157,7 +1157,7 @@ TEST_CASE("anArchiveFromAnotherToolIsExtracted", "[ops][archives]") {
     const Handle h = f.run(Kind::ExtractToFolder, {f.dst / "python.zip"}, f.dst);
     CHECK(joined(h.errors()).empty());
     CHECK(read_file(f.dst / "python/docs/readme.txt") == "hello from python\n");
-    CHECK(read_file(f.dst / "python/docs/ünï.txt") == "unicode name\n");
+    CHECK(read_file(f.dst / "python/docs" / fs_util::from_utf8("\xC3\xBCn\xC3\xAF.txt")) == "unicode name\n");
     CHECK(fs::is_directory(f.dst / "python/empty"));
     CHECK(read_file(f.dst / "python/big.txt").size() == 100000);
 }

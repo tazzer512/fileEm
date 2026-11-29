@@ -74,4 +74,8 @@ struct UndefinedScenario {
     std::string reason;
 };
 
+/// Windows hides by attribute, POSIX by a leading dot: on Windows `p` and its parent folders whose names start with a dot
+/// get the hidden attribute, so scenarios with ".hidden" names mean the same everywhere. Does nothing elsewhere.
+void hide_dot_names(const std::filesystem::path& p);
+
 }  // namespace fileem::bdd

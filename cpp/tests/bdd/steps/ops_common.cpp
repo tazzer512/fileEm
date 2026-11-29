@@ -38,6 +38,8 @@ void write_all(const opsfs::path& p, const std::string& content) {
         fail("cannot create " + p.string());
     }
     out << content;
+    out.close();
+    fileem::bdd::hide_dot_names(p);
 }
 
 std::string describe(const std::vector<std::string>& items) {

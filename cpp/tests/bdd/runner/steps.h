@@ -20,6 +20,7 @@ struct StepArgs {
     const std::string* doc_string = nullptr;
 
     const std::string& str(std::size_t i) const { return args.at(i); }
+    /// 32 bits on Windows: parse bigger numbers (milliseconds since the epoch) with std::stoll(str(i)).
     long integer(std::size_t i) const { return std::stol(args.at(i)); }
 };
 

@@ -69,6 +69,16 @@ jobs:
         working-directory: cpp
         run: cmake --build --preset ${{ matrix.preset }}
 
+      # The tests' folders under the runner's temp folder, not the user's AppData\Local\Temp: AppData is a hidden
+      # folder, and the tree (like Java's) lists no hidden folders, so it could never reveal a test folder; the shorter
+      # path also keeps the 25-level scenario under MAX_PATH.
+      - name: Temp folder (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+
       - name: Unit and BDD tests
         working-directory: cpp
         timeout-minutes: 60

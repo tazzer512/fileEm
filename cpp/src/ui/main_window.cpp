@@ -688,6 +688,14 @@ void MainWindow::rename(const fs::path& src, std::function<void(const fs::path&,
             }
             const fs::path target = src.parent_path() / fs_util::from_utf8(name);
             std::error_code ec;
+            // Windows: a watched folder inside (a tab's, an open tree branch's) blocks the rename. Watching the
+            // folders again touches the file system: on a job, never here.
+            std::shared_ptr<void> released = services_->watcher.release_under(src);
+            const auto give_back = [&] {
+                if (released) {
+                    services_->jobs.io([r = std::move(released)](std::stop_token) mutable { r.reset(); }, [] {});
+                }
+            };
             if (exists_nofollow(target) && fs::equivalent(src, target, ec)) {
                 // a case-only rename on a case-insensitive file system: through a free name
                 const fs::path tmp =
@@ -697,11 +705,13 @@ void MainWindow::rename(const fs::path& src, std::function<void(const fs::path&,
                     fs::rename(tmp, target, ec);
                 }
             } else if (exists_nofollow(target)) {
+                give_back();
                 dialogs::error(parent, "Rename", "An item named \"" + name + "\" already exists.");
                 return;
             } else {
                 fs::rename(src, target, ec);
             }
+            give_back();
             if (ec) {
                 dialogs::error(parent, "Rename", "Cannot rename \"" + old_name + "\":\n" + ec.message());
                 return;

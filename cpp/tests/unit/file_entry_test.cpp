@@ -19,7 +19,9 @@ TEST_CASE("readsRegularFile", "[file_entry]") {
     const fs::path f = dir / "Report.PDF";
     write_file(f, "12345");
     const FileTime when{std::chrono::milliseconds(1'000'000'000'000)};
-    fs::last_write_time(f, std::chrono::time_point_cast<fs::file_time_type::duration>(std::chrono::clock_cast<fs::file_time_type::clock>(when)));  // clock_cast: MSVC's file clock has no from_sys
+    fs::last_write_time(f, std::chrono::time_point_cast<fs::file_time_type::duration>(std::chrono::clock_cast<fs::file_time_type::clock>(
+                                  std::chrono::time_point_cast<std::chrono::milliseconds>(when))));
+    // clock_cast: MSVC's file clock has no from_sys; milliseconds: nanoseconds overflow on the way to its epoch, 1601
     const FileEntry e = FileEntry::read(f);
     CHECK(e.name() == "Report.PDF");
     CHECK(e.size() == 5);

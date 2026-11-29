@@ -8,6 +8,10 @@
 #include <system_error>
 
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #include <process.h>
 #else
 #include <unistd.h>
@@ -52,8 +56,21 @@ inline void write_file(const std::filesystem::path& p, const std::string& conten
 /// Creates a symbolic link; false when the OS refuses (Windows without the privilege).
 inline bool make_symlink(const std::filesystem::path& target, const std::filesystem::path& link) {
     std::error_code ec;
-    std::filesystem::create_symlink(target, link, ec);
+    if (std::filesystem::is_directory(target, ec)) {
+        std::filesystem::create_directory_symlink(target, link, ec);  // Windows: a folder link is its own kind
+    } else {
+        std::filesystem::create_symlink(target, link, ec);
+    }
     return !ec;
+}
+
+/// Hides an item whose name starts with a dot: on POSIX the name already does, Windows needs the attribute.
+inline void make_hidden(const std::filesystem::path& p) {
+#ifdef _WIN32
+    ::SetFileAttributesW(p.c_str(), ::GetFileAttributesW(p.c_str()) | FILE_ATTRIBUTE_HIDDEN);
+#else
+    (void)p;
+#endif
 }
 
 }  // namespace fileem::testing

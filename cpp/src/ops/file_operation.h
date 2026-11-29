@@ -172,6 +172,12 @@ public:
     /// Whether `p` is a drive or file system root (operations refuse to move, delete or trash those).
     static bool is_root(const std::filesystem::path& p);
 
+    /// Called on the operation's thread before an item is moved, deleted or put in the Trash; what it returns is held
+    /// while that item is worked on. The app releases the folder watches there, which block those changes on Windows
+    /// (platform::DirWatcher::releaser). Call before run() / start().
+    using ChangeGuard = std::function<std::shared_ptr<void>(const std::filesystem::path&)>;
+    void set_change_guard(ChangeGuard guard);
+
     // ---- seams for tests; call before run() / start() ----
 
     /// Moves copy and delete like moves between drives do (tests can't span two drives).
