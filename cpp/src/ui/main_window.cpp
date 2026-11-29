@@ -700,16 +700,28 @@ void MainWindow::rename(const fs::path& src, std::function<void(const fs::path&,
                 // a case-only rename on a case-insensitive file system: through a free name
                 const fs::path tmp =
                     fs_util::unique_name(src.parent_path() / fs_util::from_utf8(name + ".renaming"), false);
-                fs::rename(src, tmp, ec);
+                ec = platform::retry_while_busy([&] {
+                    std::error_code e;
+                    fs::rename(src, tmp, e);
+                    return e;
+                });
                 if (!ec) {
-                    fs::rename(tmp, target, ec);
+                    ec = platform::retry_while_busy([&] {
+                        std::error_code e;
+                        fs::rename(tmp, target, e);
+                        return e;
+                    });
                 }
             } else if (exists_nofollow(target)) {
                 give_back();
                 dialogs::error(parent, "Rename", "An item named \"" + name + "\" already exists.");
                 return;
             } else {
-                fs::rename(src, target, ec);
+                ec = platform::retry_while_busy([&] {
+                    std::error_code e;
+                    fs::rename(src, target, e);
+                    return e;
+                });
             }
             give_back();
             if (ec) {

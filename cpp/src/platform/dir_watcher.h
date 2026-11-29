@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <system_error>
 
 #include "core/dispatcher.h"
 #include "core/jobs.h"
@@ -17,6 +18,10 @@
 namespace fileem::platform {
 
 class DirWatcher;
+
+/// Runs `attempt` again while it fails with "access denied", for up to a second, on Windows: an antivirus scanner or
+/// the indexer may hold a folder for a moment. The last result; elsewhere `attempt` runs once.
+std::error_code retry_while_busy(const std::function<std::error_code()>& attempt);
 
 /// Stops its listener when closed or destroyed. After close() returns the listener is never called
 /// again, not even for a change already queued.

@@ -7,6 +7,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <thread>
 #include <vector>
 
 #include "core/fs_util.h"
@@ -153,15 +154,25 @@ struct DirWatcher::Impl final : WatchSink {
         }
     }
 
-    /// Closes the OS watches on `path` and below (see DirWatcher::release_under); the entries it released.
-    std::vector<std::shared_ptr<Entry>> release(const fs::path& path) {
+    // Paths released for a change (see DirWatcher::release_under), guarded by `registering`: a watch asked for below
+    // one meanwhile (a tab or the tree registers on a job) gets its entry but no OS watch until it is given back, or
+    // it would hold the folder open again.
+    std::multiset<fs::path> released_roots;
+
+    bool under_released(const fs::path& dir) const {
+        return std::any_of(released_roots.begin(), released_roots.end(),
+                           [&](const fs::path& root) { return fs_util::is_same_or_inside(dir, root); });
+    }
+
+    /// Closes the OS watches on `path` and below and keeps new ones out until give_back; the real path released.
+    fs::path release(const fs::path& path) {
         std::error_code ec;
         fs::path real = fs::canonical(path, ec);  // as watch() keys them (weakly_canonical may spell it otherwise)
         if (ec) {
             real = path;
         }
         const std::lock_guard reg(registering);
-        std::vector<std::shared_ptr<Entry>> released;
+        released_roots.insert(real);
         std::set<int> ids;
         {
             const std::lock_guard lock(mutex);
@@ -173,7 +184,6 @@ struct DirWatcher::Impl final : WatchSink {
             for (const auto& [dir, e] : entries) {
                 if (ids.count(e->id) > 0) {  // also another path to the same folder
                     e->id = -1;
-                    released.push_back(e);
                 }
             }
         }
@@ -182,21 +192,27 @@ struct DirWatcher::Impl final : WatchSink {
                 backend->remove(id);
             }
         }
-        return released;
+        return real;
     }
 
-    /// Watches the released folders still wanted again, and reports them changed: what happened to them meanwhile
-    /// went unseen.
-    void give_back(const std::vector<std::shared_ptr<Entry>>& released) {
+    /// Ends the release of `root`: the folders below it still wanted are watched again and reported changed (what
+    /// happened to them meanwhile went unseen).
+    void give_back(const fs::path& root) {
         const std::lock_guard reg(registering);
-        for (const auto& e : released) {
-            {
-                const std::lock_guard lock(mutex);
-                const auto it = entries.find(e->dir);
-                if (it == entries.end() || it->second != e || e->listeners.empty() || e->id >= 0) {
-                    continue;
+        if (const auto it = released_roots.find(root); it != released_roots.end()) {
+            released_roots.erase(it);
+        }
+        std::vector<std::shared_ptr<Entry>> wanted;
+        {
+            const std::lock_guard lock(mutex);
+            for (const auto& [dir, e] : entries) {
+                if (e->id < 0 && !e->listeners.empty() && fs_util::is_same_or_inside(dir, root) &&
+                    !under_released(dir)) {
+                    wanted.push_back(e);
                 }
             }
+        }
+        for (const auto& e : wanted) {
             std::error_code ec;
             std::optional<int> id;
             std::string identity;
@@ -288,6 +304,18 @@ WatchHandle DirWatcher::watch(const fs::path& asked, std::function<void()> on_ch
     state->listener = listener;
 
     const std::lock_guard reg(impl_->registering);
+    if (impl_->under_released(dir)) {
+        // a change to it is under way: watched when it is given back
+        const std::lock_guard lock(impl_->mutex);
+        auto& entry = impl_->entries[dir];
+        if (!entry) {
+            entry = std::make_shared<Entry>();
+            entry->dir = dir;
+        }
+        entry->listeners.push_back(listener);
+        state->entry = entry;
+        return WatchHandle(std::move(state));
+    }
     const std::string identity = impl_->backend->identity(dir);
     std::shared_ptr<Entry> slot;
     int old_id = -1;
@@ -337,6 +365,18 @@ WatchHandle DirWatcher::watch(const fs::path& asked, std::function<void()> on_ch
     return WatchHandle(std::move(state));
 }
 
+std::error_code retry_while_busy(const std::function<std::error_code()>& attempt) {
+    const auto start = std::chrono::steady_clock::now();
+    for (;;) {
+        const std::error_code ec = attempt();
+        if (!DirWatcher::kReleaseToChange || ec != std::errc::permission_denied ||
+            std::chrono::steady_clock::now() - start > std::chrono::seconds(1)) {
+            return ec;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+}
+
 std::shared_ptr<void> DirWatcher::release_under(const fs::path& path) {
     return release_under(impl_, path);
 }
@@ -345,23 +385,19 @@ std::shared_ptr<void> DirWatcher::release_under(const std::shared_ptr<Impl>& imp
     if (!kReleaseToChange || !impl) {
         return nullptr;
     }
-    auto released = impl->release(path);
-    if (released.empty()) {
-        return nullptr;
-    }
     // a real object (a shared_ptr<void>(nullptr, deleter) would test as empty): its destruction gives them back
     struct Token {
         std::weak_ptr<Impl> impl;
-        std::vector<std::shared_ptr<Entry>> released;
+        fs::path root;
         ~Token() {
             if (const auto alive = impl.lock()) {
-                alive->give_back(released);
+                alive->give_back(root);
             }
         }
     };
     auto token = std::make_shared<Token>();
+    token->root = impl->release(path);
     token->impl = impl;
-    token->released = std::move(released);
     return token;
 }
 
