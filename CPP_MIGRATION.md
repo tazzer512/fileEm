@@ -12,8 +12,8 @@ for **Windows 11 (x64)** and **Linux (X11 and Wayland)**. macOS is not a target.
 see `spec/README.md`). It was written before any C++ code. A milestone is done when its
 scenarios pass on Linux and Windows in CI, plus its unit tests.
 
-**Status (2026-11-28)**: M0–M16 done in code (Linux GCC verified locally, Clang built locally; Windows/MSVC
-only through CI, not yet run); the gate is 16. Still open: M16's release checklist (the `@manual` scenarios on a real
+**Status (2026-11-29)**: M0–M16 done in code (Linux GCC verified locally, Clang built locally; Windows/MSVC built
+and tested in CI, green since 2026-11-29 with the zip and MSI packages, never run by hand); the gate is 16. Still open: M16's release checklist (the `@manual` scenarios on a real
 Windows 11 machine and a real Linux desktop), so the port is not ready for daily use until that has been run. M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
 `CPP.md`) is the last finished milestone: raise it when a milestone lands.
 

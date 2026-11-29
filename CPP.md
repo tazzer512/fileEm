@@ -9,7 +9,7 @@ What exists: all milestones of the plan, M0 to M16: core, file operations, platf
 tabs, the second side, menus, drag & drop, eight views and thumbnails, the preview, search, bookmarks and drives,
 themes and the About box, and the Linux and Windows packaging. Not done: the release checklist (the `@manual`
 scenarios) has not been run on a real Windows 11 machine or a real Linux desktop yet, the Windows build has only been
-built in CI, the Java app's Material Design icons (the toolbar shows text, file types the Qt style's stock icons), Windows
+built and tested in CI (green since 2026-11-29: unit tests, scenarios, zip and MSI), the Java app's Material Design icons (the toolbar shows text, file types the Qt style's stock icons), Windows
 11 Mica and an AppImage (see `CPP_MIGRATION.md`, M16).
 
 ## Prerequisites
@@ -295,7 +295,7 @@ in view is not decoded (the running decode is stopped), a file that has no pictu
   lists what was decoded.
 - **Visual check**: `FILEEM_CONFIG_DIR` is a temp folder and `HOME` can point at a folder of sample files: `fileem --snapshot
   <out>` writes `<out>-light.png`, `-dark.png`, the menus and `<out>-view-<id>-light|dark.png` for the eight views and `<out>-preview-floating|floating-text|docked-light|dark.png` for the preview.
-- Not compiled on Windows yet (CI). The file type icons are still the Qt style's stock ones.
+- Built and tested on Windows in CI only. The file type icons are still the Qt style's stock ones.
 
 ## Main window (M6)
 
@@ -338,8 +338,8 @@ icons (the toolbar shows text, the file types the Qt style's stock icons) and Wi
   application's key filter sees them like a user's), clicks with `QTest::mouseClick` on the real widgets, and holds
   listings with `Driver::hold_listing` (a gate in `FileTab::set_after_listing`, which runs in the listing job). The
   World keeps its config folder next to `<tmp>` (`<tmp>-config`), not inside it.
-- Not compiled yet (Windows CI is the first check): the whole UI is portable Qt, but `ui_browsing_steps.cpp`'s hidden
-  attribute (`SetFileAttributesW`) and every MSVC `/W4 /WX` diagnostic are unchecked.
+- Windows: built with MSVC `/W4 /WX` and tested in CI (`RUNNER_TEMP` as the temp folder: the default one lies in the
+  hidden AppData, which the tree never lists); never run by hand.
 
 ## File commands, dialogs and clipboard (M7a)
 
