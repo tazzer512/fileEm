@@ -4,6 +4,10 @@
 include_guard(GLOBAL)
 include(FetchContent)
 
+# zlib-ng builds a shared library too while BUILD_SHARED_LIBS is undefined, and minizip links that one (on Windows a
+# zlib-ng2.dll nothing finds): static only, like OpenJPEG.cmake.
+set(BUILD_SHARED_LIBS_SAVED ${BUILD_SHARED_LIBS})
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(MZ_COMPAT OFF CACHE BOOL "" FORCE)         # the native mz_* API, not the zlib-style one
 set(MZ_ZLIB ON CACHE BOOL "" FORCE)
 set(MZ_BZIP2 OFF CACHE BOOL "" FORCE)
@@ -28,3 +32,4 @@ FetchContent_Declare(minizip
     GIT_TAG 4.0.10
     GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(minizip)
+set(BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS_SAVED} CACHE BOOL "" FORCE)
