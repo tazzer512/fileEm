@@ -98,7 +98,7 @@
       "name": "base",
       "hidden": true,
       "output": { "outputOnFailure": true },
-      "execution": { "noTestsAction": "error" },
+      "execution": { "noTestsAction": "error", "timeout": 300 },
       "environment": { "QT_QPA_PLATFORM": "offscreen" }
     },
     { "name": "linux-gcc-debug", "inherits": "base", "configurePreset": "linux-gcc-debug" },

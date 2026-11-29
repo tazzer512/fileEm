@@ -71,6 +71,7 @@ jobs:
 
       - name: Unit and BDD tests
         working-directory: cpp
+        timeout-minutes: 60
         run: ctest --preset ${{ matrix.preset }}
 
       # The self-contained folder (the app, its Qt libraries and plugins) and the packages made from it.
