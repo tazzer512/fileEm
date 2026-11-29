@@ -188,6 +188,7 @@ TEST_CASE("aFolderWithAWatchedFolderInsideCanBeRenamedWhileReleased", "[platform
     REQUIRE(handle.active());
     std::error_code ec;
     {
+        INFO("watched " << fs::canonical(dir / "a" / "inner").string() << ", released " << fs::canonical(dir / "a").string());
         const auto released = f.watcher.release_under(dir / "a");
         CHECK(released != nullptr);
         fs::rename(dir / "a", dir / "b", ec);  // without the release, Windows refuses: the watch holds a/inner open

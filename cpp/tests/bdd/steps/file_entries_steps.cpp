@@ -105,7 +105,7 @@ const fileem::bdd::Step ext_cat_entry_step("its extension is {string} and its ca
 
 const fileem::bdd::Step mtime_step("its modification time is {int} ms since the epoch", [](World& w,
                                                                                            const StepArgs& a) {
-    expect(millis(entry_of(w)) == a.integer(0), "modification time is " + std::to_string(millis(entry_of(w))));
+    expect(millis(entry_of(w)) == std::stoll(a.str(0)), "modification time is " + std::to_string(millis(entry_of(w))));
 });
 
 const fileem::bdd::Step folder_entry_step("it is a folder with size {int}, type {string} and extension {string}",

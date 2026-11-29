@@ -393,7 +393,11 @@ void Driver::click_header(fileem::columns::Column column) {
 }
 
 void Driver::click_crumb(const std::string& label) {
-    for (QToolButton* b : tab().address()->crumb_buttons()) {
+    // the last crumb with that name: scenarios name folders below <tmp>, whose own path may hold the same name
+    // (D:\a\_temp on the Windows runners)
+    const auto crumbs = tab().address()->crumb_buttons();
+    for (auto it = crumbs.rbegin(); it != crumbs.rend(); ++it) {
+        QToolButton* b = *it;
         if (b->text() == ui::plain_text(label)) {
             QTest::mouseClick(b, Qt::LeftButton);
             QCoreApplication::processEvents();

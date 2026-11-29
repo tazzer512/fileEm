@@ -1,6 +1,7 @@
 // Windows backend: ReadDirectoryChangesW, one thread per watched folder. The folder is opened with
-// FILE_SHARE_DELETE, so renaming or deleting it is not blocked by our own watch. Not compiled on
-// Linux: written against the Win32 docs, first built by the windows-2025 CI job.
+// FILE_SHARE_DELETE, so renaming or deleting it is not blocked by our own watch (a folder *inside* a renamed one is:
+// see DirWatcher::release_under). The first read is issued by add() itself: Windows only records changes once a read
+// was asked for, and a change made right after watch() returned was lost while the thread was still starting.
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -44,6 +45,13 @@ public:
         w->dir = dir;
         w->handle = handle;
         w->stop_event = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        w->ov.hEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!read(*w)) {
+            ::CloseHandle(w->ov.hEvent);
+            ::CloseHandle(w->stop_event);
+            ::CloseHandle(handle);
+            return std::nullopt;
+        }
         const int id = next_id_++;
         Watch* raw = w.get();
         w->thread = std::thread([this, raw, id] { loop(*raw, id); });
@@ -83,8 +91,20 @@ private:
         std::filesystem::path dir;
         HANDLE handle = INVALID_HANDLE_VALUE;
         HANDLE stop_event = nullptr;
+        OVERLAPPED ov{};
+        alignas(DWORD) char buffer[64 * 1024];
         std::thread thread;
     };
+
+    /// Asks for the next batch of changes (asynchronously, into w.buffer).
+    static bool read(Watch& w) {
+        constexpr DWORD filter = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME |
+                                 FILE_NOTIFY_CHANGE_ATTRIBUTES | FILE_NOTIFY_CHANGE_SIZE |
+                                 FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_CREATION;
+        ::ResetEvent(w.ov.hEvent);
+        return ::ReadDirectoryChangesW(w.handle, w.buffer, sizeof w.buffer, FALSE, filter, nullptr, &w.ov, nullptr) !=
+               FALSE;
+    }
 
     static void finish(Watch& w) {
         ::SetEvent(w.stop_event);
@@ -92,31 +112,22 @@ private:
             w.thread.join();
         }
         ::CloseHandle(w.stop_event);
+        ::CloseHandle(w.ov.hEvent);
         ::CloseHandle(w.handle);
     }
 
     void loop(Watch& w, int id) {
-        alignas(DWORD) char buffer[64 * 1024];
-        OVERLAPPED ov{};
-        ov.hEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        constexpr DWORD filter = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME |
-                                 FILE_NOTIFY_CHANGE_ATTRIBUTES | FILE_NOTIFY_CHANGE_SIZE |
-                                 FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_CREATION;
+        // add() issued the first read
         for (;;) {
-            ::ResetEvent(ov.hEvent);
-            if (!::ReadDirectoryChangesW(w.handle, buffer, sizeof buffer, FALSE, filter, nullptr, &ov, nullptr)) {
-                sink_.gone(id);
-                break;
-            }
-            const HANDLE waits[2] = {ov.hEvent, w.stop_event};
+            const HANDLE waits[2] = {w.ov.hEvent, w.stop_event};
             if (::WaitForMultipleObjects(2, waits, FALSE, INFINITE) != WAIT_OBJECT_0) {
-                ::CancelIoEx(w.handle, &ov);
+                ::CancelIoEx(w.handle, &w.ov);
                 DWORD ignored = 0;
-                ::GetOverlappedResult(w.handle, &ov, &ignored, TRUE);
+                ::GetOverlappedResult(w.handle, &w.ov, &ignored, TRUE);
                 break;
             }
             DWORD bytes = 0;
-            if (!::GetOverlappedResult(w.handle, &ov, &bytes, FALSE)) {
+            if (!::GetOverlappedResult(w.handle, &w.ov, &bytes, FALSE)) {
                 sink_.gone(id);  // the folder was deleted or its volume went away
                 break;
             }
@@ -125,8 +136,11 @@ private:
             } else {
                 sink_.changed(id);
             }
+            if (!read(w)) {
+                sink_.gone(id);
+                break;
+            }
         }
-        ::CloseHandle(ov.hEvent);
     }
 
     WatchSink& sink_;

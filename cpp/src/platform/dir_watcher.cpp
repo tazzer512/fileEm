@@ -156,7 +156,7 @@ struct DirWatcher::Impl final : WatchSink {
     /// Closes the OS watches on `path` and below (see DirWatcher::release_under); the entries it released.
     std::vector<std::shared_ptr<Entry>> release(const fs::path& path) {
         std::error_code ec;
-        fs::path real = fs::weakly_canonical(path, ec);
+        fs::path real = fs::canonical(path, ec);  // as watch() keys them (weakly_canonical may spell it otherwise)
         if (ec) {
             real = path;
         }
