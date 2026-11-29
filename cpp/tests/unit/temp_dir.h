@@ -8,10 +8,6 @@
 #include <system_error>
 
 #ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
 #include <process.h>
 #else
 #include <unistd.h>
@@ -64,13 +60,8 @@ inline bool make_symlink(const std::filesystem::path& target, const std::filesys
     return !ec;
 }
 
-/// Hides an item whose name starts with a dot: on POSIX the name already does, Windows needs the attribute.
-inline void make_hidden(const std::filesystem::path& p) {
-#ifdef _WIN32
-    ::SetFileAttributesW(p.c_str(), ::GetFileAttributesW(p.c_str()) | FILE_ATTRIBUTE_HIDDEN);
-#else
-    (void)p;
-#endif
-}
+/// Hides an item whose name starts with a dot: on POSIX the name already does, Windows needs the attribute
+/// (temp_dir.cpp: windows.h stays out of this header, its macros clash with test names such as `small`).
+void make_hidden(const std::filesystem::path& p);
 
 }  // namespace fileem::testing

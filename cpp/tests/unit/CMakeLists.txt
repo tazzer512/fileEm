@@ -38,6 +38,7 @@ add_executable(fileem_unit_tests
     ui_bookmarks_test.cpp
     session_test.cpp
     shell_test.cpp
+    temp_dir.cpp
     ui_dialogs_test.cpp
     ui_dnd_test.cpp
     ui_models_test.cpp
