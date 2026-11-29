@@ -349,12 +349,20 @@ std::shared_ptr<void> DirWatcher::release_under(const std::shared_ptr<Impl>& imp
     if (released.empty()) {
         return nullptr;
     }
-    std::weak_ptr<Impl> weak = impl;
-    return std::shared_ptr<void>(nullptr, [weak, released = std::move(released)](void*) {
-        if (const auto alive = weak.lock()) {
-            alive->give_back(released);
+    // a real object (a shared_ptr<void>(nullptr, deleter) would test as empty): its destruction gives them back
+    struct Token {
+        std::weak_ptr<Impl> impl;
+        std::vector<std::shared_ptr<Entry>> released;
+        ~Token() {
+            if (const auto alive = impl.lock()) {
+                alive->give_back(released);
+            }
         }
-    });
+    };
+    auto token = std::make_shared<Token>();
+    token->impl = impl;
+    token->released = std::move(released);
+    return token;
 }
 
 std::function<std::shared_ptr<void>(const fs::path&)> DirWatcher::releaser() const {

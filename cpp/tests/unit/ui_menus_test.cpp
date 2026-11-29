@@ -1,6 +1,8 @@
 // Context menus (M9): the rules of the menu model, and the window's menus on a real folder. The scenarios
 // in spec/features/ui/context_menus.feature drive the same code; these pin the rules and the regressions.
 #include <QApplication>
+#include <QDialog>
+#include <QLabel>
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QLineEdit>
@@ -371,10 +373,20 @@ TEST_CASE("renaming a folder moves the tabs of both sides and the bookmarks", "[
     f.window->rename(f.tmp.path() / "orig");
     Fixture::answer(QStringLiteral("renamed"));
     const fs::path moved = f.tmp.path() / "renamed";
-    REQUIRE(wait_for([&] {
+    const bool followed = wait_for([&] {
         return f.window->left().active_tab()->current_dir() == moved / "inner" &&
                f.window->right().active_tab()->current_dir() == moved;
-    }));
+    });
+    if (!followed) {
+        for (QWidget* top : QApplication::topLevelWidgets()) {  // the error the rename showed, if any
+            if (qobject_cast<QDialog*>(top) != nullptr && top->isVisible()) {
+                for (const QLabel* l : top->findChildren<QLabel*>()) {
+                    UNSCOPED_INFO("dialog: " << l->text().toStdString());
+                }
+            }
+        }
+    }
+    REQUIRE(followed);
     CHECK(f.window->bookmarks().contains(moved / "inner"));
     CHECK_FALSE(f.window->bookmarks().contains(f.tmp.path() / "orig" / "inner"));
 }
