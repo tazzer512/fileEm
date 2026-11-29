@@ -723,6 +723,7 @@ void MainWindow::rename(const fs::path& src, std::function<void(const fs::path&,
                     return e;
                 });
             }
+            services_->watcher.note("rename " + fs_util::to_utf8(src) + ": " + (ec ? ec.message() : "ok"));
             give_back();
             if (ec) {
                 dialogs::error(parent, "Rename", "Cannot rename \"" + old_name + "\":\n" + ec.message());

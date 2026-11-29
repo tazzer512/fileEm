@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <string>
 #include <system_error>
 #include <vector>
 
@@ -69,6 +70,9 @@ public:
     std::size_t watched_folders() const;
     /// The folders with an open OS watch (tests, diagnostics).
     std::vector<std::filesystem::path> watched_dirs() const;
+    /// The last 200 things done to the OS watches, oldest first (diagnostics), and adding one of the caller's.
+    std::vector<std::string> events() const;
+    void note(const std::string& what);
 
     /// Whether watches have to be released before their folders change (Windows).
 #ifdef _WIN32

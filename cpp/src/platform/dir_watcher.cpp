@@ -150,6 +150,7 @@ struct DirWatcher::Impl final : WatchSink {
             }
         }
         if (unused >= 0 && backend) {
+            note("close " + std::to_string(unused) + " " + entry->dir.string());
             backend->remove(unused);
         }
     }
@@ -158,6 +159,17 @@ struct DirWatcher::Impl final : WatchSink {
     // one meanwhile (a tab or the tree registers on a job) gets its entry but no OS watch until it is given back, or
     // it would hold the folder open again.
     std::multiset<fs::path> released_roots;
+
+    // what happened to the OS watches, newest last (diagnostics: DirWatcher::events)
+    std::mutex log_mutex;
+    std::deque<std::string> log;
+    void note(const std::string& what) {
+        const std::lock_guard lock(log_mutex);
+        log.push_back(what);
+        if (log.size() > 200) {
+            log.pop_front();
+        }
+    }
 
     bool under_released(const fs::path& dir) const {
         return std::any_of(released_roots.begin(), released_roots.end(),
@@ -173,6 +185,7 @@ struct DirWatcher::Impl final : WatchSink {
         }
         const std::lock_guard reg(registering);
         released_roots.insert(real);
+        note("release " + real.string());
         std::set<int> ids;
         {
             const std::lock_guard lock(mutex);
@@ -189,6 +202,7 @@ struct DirWatcher::Impl final : WatchSink {
         }
         if (backend) {
             for (const int id : ids) {
+                note("released " + std::to_string(id));
                 backend->remove(id);
             }
         }
@@ -202,6 +216,7 @@ struct DirWatcher::Impl final : WatchSink {
         if (const auto it = released_roots.find(root); it != released_roots.end()) {
             released_roots.erase(it);
         }
+        note("give back " + root.string());
         std::vector<std::shared_ptr<Entry>> wanted;
         {
             const std::lock_guard lock(mutex);
@@ -220,6 +235,7 @@ struct DirWatcher::Impl final : WatchSink {
                 identity = backend->identity(e->dir);
                 id = backend->add(e->dir);
             }
+            note("again " + e->dir.string() + " " + (id ? std::to_string(*id) : "-"));
             const std::lock_guard lock(mutex);
             if (id) {
                 e->id = *id;
@@ -305,6 +321,7 @@ WatchHandle DirWatcher::watch(const fs::path& asked, std::function<void()> on_ch
 
     const std::lock_guard reg(impl_->registering);
     if (impl_->under_released(dir)) {
+        impl_->note("deferred " + dir.string());
         // a change to it is under way: watched when it is given back
         const std::lock_guard lock(impl_->mutex);
         auto& entry = impl_->entries[dir];
@@ -335,6 +352,7 @@ WatchHandle DirWatcher::watch(const fs::path& asked, std::function<void()> on_ch
     // New, or its folder was deleted (and maybe created again at the same path): a new OS watch; the listeners of
     // the old folder stay on the entry.
     const auto id = impl_->backend->add(dir);
+    impl_->note("watch " + dir.string() + " " + (id ? std::to_string(*id) : "-"));
     if (old_id >= 0 && (!id || *id != old_id)) {
         bool used = false;
         {
@@ -409,6 +427,15 @@ std::function<std::shared_ptr<void>(const fs::path&)> DirWatcher::releaser() con
 
 void DirWatcher::report_dropped_events() {
     impl_->dropped();
+}
+
+std::vector<std::string> DirWatcher::events() const {
+    const std::lock_guard lock(impl_->log_mutex);
+    return {impl_->log.begin(), impl_->log.end()};
+}
+
+void DirWatcher::note(const std::string& what) {
+    impl_->note(what);
 }
 
 std::vector<fs::path> DirWatcher::watched_dirs() const {

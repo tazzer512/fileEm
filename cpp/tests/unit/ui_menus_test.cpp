@@ -405,6 +405,9 @@ TEST_CASE("renaming a folder moves the tabs of both sides and the bookmarks", "[
             }
         }
         watched("watched after:");
+        for (const std::string& e : f.window->services().watcher.events()) {
+            diag += "  " + e + "\n";
+        }
         {
             const auto released = f.window->services().watcher.release_under(f.tmp.path() / "orig");
             watched("watched while released:");
