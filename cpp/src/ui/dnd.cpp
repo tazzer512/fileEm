@@ -12,6 +12,7 @@
 #include "core/dnd.h"
 #include "core/fs_util.h"
 #include "ui/qt_text.h"
+#include "ui/mdi.h"
 
 namespace fileem::ui {
 
@@ -128,7 +129,7 @@ QPixmap image(const std::vector<Item>& items) {
         const int y = 2 + i * kRow;
         if (i < shown) {
             const bool dir = items[static_cast<std::size_t>(i)].directory;
-            QApplication::style()->standardIcon(dir ? QStyle::SP_DirIcon : QStyle::SP_FileIcon).paint(&p, 4, y + 3, 16, 16);
+            mdi::for_category(dir ? file_types::Category::Folder : file_types::Category::File).paint(&p, 4, y + 3, 16, 16);
         }
         p.drawText(QRect(24, y, width - 20, kRow), Qt::AlignVCenter | Qt::AlignLeft,
                    fm.elidedText(names[i], Qt::ElideMiddle, width - 24));

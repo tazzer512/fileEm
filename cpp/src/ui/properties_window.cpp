@@ -1,5 +1,6 @@
 #include "ui/properties_window.h"
 
+#include <QToolButton>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QFrame>
@@ -14,6 +15,7 @@
 #include "core/fs_util.h"
 #include "ui/keep_above.h"
 #include "ui/qt_text.h"
+#include "ui/mdi.h"
 
 namespace fileem::ui {
 
@@ -145,7 +147,18 @@ void PropertiesWindow::build(const std::vector<FileEntry>& entries) {
     if (paths_.size() == 1) {
         const fs::path& p = paths_[0];
         const FileEntry& e = entries[0];
-        add_row(QStringLiteral("name"), QStringLiteral("Name:"), qstr(fs_util::display_name(p)));
+        // Java's header: the item's 32 px type icon, then its name
+        auto* icon = new QToolButton(this);
+        icon->setObjectName(QStringLiteral("props-icon"));
+        icon->setAutoRaise(true);
+        icon->setFocusPolicy(Qt::NoFocus);
+        icon->setAttribute(Qt::WA_TransparentForMouseEvents);
+        icon->setIconSize(QSize(32, 32));
+        icon->setIcon(mdi::for_category(e.category(), e.is_directory() && e.is_symlink()));
+        icon->setAccessibleName(QStringLiteral("Name:"));
+        auto* name = read_only(qstr(fs_util::display_name(p)), this);
+        name->setObjectName(QStringLiteral("props-name"));
+        form_->addRow(icon, name);
         form_->addRow(separator(this));
         add_row(QStringLiteral("type"), QStringLiteral("Type:"), qstr(e.type()));
         add_row(QStringLiteral("location"), QStringLiteral("Location:"),

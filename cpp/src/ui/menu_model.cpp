@@ -12,6 +12,7 @@ namespace {
 
 Item action(std::string id, std::string label, std::string hint = {}) {
     Item i;
+    i.icon = std::string(icon_for(id));
     i.id = std::move(id);
     i.label = std::move(label);
     i.hint = std::move(hint);
@@ -23,8 +24,9 @@ Item disabled(Item i, bool off = true) {
     return i;
 }
 
-Item submenu(std::string label, Items children) {
+Item submenu(std::string label, Items children, std::string icon = {}) {
     Item i;
+    i.icon = std::move(icon);
     i.label = std::move(label);
     i.children = std::move(children);
     return i;
@@ -37,7 +39,8 @@ void separator(Items& out) {
 }
 
 Item new_menu(const std::filesystem::path& dir) {
-    Item m = submenu("New", {action("new-folder", "Folder", "F7"), action("new-file", "Text file")});
+    Item m = submenu("New", {action("new-folder", "Folder", "F7"), action("new-file", "Text file")},
+                     "mdi2p-plus-box-outline");
     m.enabled = !dir.empty();
     return m;
 }
@@ -52,10 +55,59 @@ Item bookmark_toggle(const Environment& env) {
 }
 
 Item view_menu(const std::string& view_id) {
-    return submenu("View", view_items(view_id));
+    return submenu("View", view_items(view_id), "mdi2v-view-grid-outline");
 }
 
 }  // namespace
+
+std::string_view icon_for(std::string_view id) {
+    struct Pair {
+        std::string_view id;
+        std::string_view icon;
+    };
+    // MainWindow.fileMenuItems / folderBackgroundItems / treeMenuItems / SearchWindow's menu in the Java app
+    static constexpr Pair kIcons[] = {
+        {"open", "mdi2o-open-in-app"},
+        {"open-new-tab", "mdi2t-tab-plus"},
+        {"open-other-side", "mdi2v-view-split-vertical"},
+        {"open-containing", "mdi2f-folder-open-outline"},
+        {"terminal", "mdi2c-console"},
+        {"search", "mdi2f-file-search-outline"},
+        {"reveal", "mdi2f-folder-search-outline"},
+        {"open-folder", "mdi2f-folder-search-outline"},
+        {"cut", "mdi2c-content-cut"},
+        {"copy", "mdi2c-content-copy"},
+        {"paste", "mdi2c-content-paste"},
+        {"paste-into", "mdi2c-content-paste"},
+        {"copy-other", "mdi2f-file-move"},
+        {"move-other", "mdi2f-file-move"},
+        {"duplicate", "mdi2c-content-duplicate"},
+        {"compress", "mdi2a-archive-arrow-down-outline"},
+        {"extract-here", "mdi2a-archive-arrow-up-outline"},
+        {"extract-folder", "mdi2f-folder-zip-outline"},
+        {"rename", "mdi2r-rename-box"},
+        {"trash", "mdi2d-delete"},
+        {"delete", "mdi2d-delete-forever"},
+        {"bookmark-add", "mdi2b-bookmark-plus"},
+        {"bookmark-remove", "mdi2b-bookmark-remove"},
+        {"bookmark-rename", "mdi2p-pencil"},
+        {"bookmark-up", "mdi2a-arrow-up"},
+        {"bookmark-down", "mdi2a-arrow-down"},
+        {"bookmarks-manage", "mdi2b-bookmark-multiple"},
+        {"copy-path", "mdi2c-clipboard-text-outline"},
+        {"properties", "mdi2i-information-outline"},
+        {"refresh", "mdi2r-refresh"},
+        {"new-folder", "mdi2f-folder-plus"},
+        {"new-file", "mdi2f-file-document-outline"},
+        {"eject", "mdi2e-eject"},
+    };
+    for (const Pair& p : kIcons) {
+        if (p.id == id) {
+            return p.icon;
+        }
+    }
+    return {};
+}
 
 bool is_zip(const std::filesystem::path& p) {
     std::string name = fs_util::display_name(p);
@@ -68,6 +120,7 @@ Items view_items(const std::string& view_id) {
     for (view::Mode m : view::kAll) {
         const view::Info& info = view::info(m);
         Item i = action(std::string("view:") + info.id, info.label, "Ctrl+Shift+" + std::to_string(view::index(m) + 1));
+        i.icon = info.icon;
         i.checkable = true;
         i.checked = view_id == info.id;
         out.push_back(std::move(i));
@@ -184,7 +237,7 @@ Items background_menu(const std::filesystem::path& dir, const BackgroundState& s
     out.push_back(disabled(action("paste", "Paste"), !env.can_paste));
     separator(out);
     out.push_back(view_menu(state.view_id));
-    out.push_back(submenu("Sort by", sort_items(state.sort_id, state.ascending)));
+    out.push_back(submenu("Sort by", sort_items(state.sort_id, state.ascending), "mdi2s-sort"));
     out.push_back(new_menu(dir));
     Item hidden = action("hidden", "Show hidden files");
     hidden.checkable = true;
@@ -209,6 +262,7 @@ Items tree_menu(const TreeTarget& t, const Environment& env) {
     const bool volume = t.kind == TreeKind::Volume;
     Items out;
     Item open = action("open", "Open");
+    open.icon = "mdi2f-folder-open-outline";  // Java's tree menu: a folder
     open.is_default = true;
     out.push_back(open);
     out.push_back(action("open-new-tab", "Open in new tab"));

@@ -42,7 +42,7 @@
 #include "ui/search_window.h"
 #include "ui/qt_text.h"
 #include "ui/themes.h"
-#include "ui/view_icons.h"
+#include "ui/mdi.h"
 
 namespace fileem::ui {
 
@@ -287,56 +287,92 @@ MainWindow::~MainWindow() {
 // ---- toolbar ----
 
 QAction* MainWindow::add_action(const QString& name, const QString& text, const QIcon& icon, const QString& tip) {
+    // icon-only like Java's toolbar; the text stays the action's (its accessible name, and tests find it by it)
     QAction* a = toolbar_->addAction(icon, text);
     a->setObjectName(name);
     a->setToolTip(tip);
     return a;
 }
 
+namespace {
+
+/// A toolbar icon (Java's 18 px Icons.icon on a flat button), in the toolbar's icon colour.
+QIcon tool_icon(mdi::Name name) {
+    return mdi::icon(name, "toolbar");
+}
+
+/// Marks a toolbar button with the Java icon literal it shows (tests tell the icons apart by it).
+void mark_icon(QToolBar* bar, QAction* a, mdi::Name name) {
+    a->setProperty("icon-id", mdi::id(name));
+    if (QWidget* w = bar->widgetForAction(a)) {
+        w->setProperty("icon-id", mdi::id(name));
+    }
+}
+
+}  // namespace
+
 void MainWindow::build_toolbar() {
     toolbar_ = addToolBar(QStringLiteral("Navigation"));
     toolbar_->setObjectName(QStringLiteral("toolbar"));
     toolbar_->setMovable(false);
     toolbar_->setFloatable(false);
-    toolbar_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    QStyle* st = style();
-    connect(add_action(QStringLiteral("back"), QStringLiteral("Back"), st->standardIcon(QStyle::SP_ArrowBack),
-                       QStringLiteral("Back (Alt+Left)")),
+    toolbar_->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    toolbar_->setIconSize(QSize(mdi::kToolbarSize, mdi::kToolbarSize));
+    // Java's buildToolbar: back, forward, up, refresh | new folder, cut, copy, paste, rename, delete, properties |
+    // new tab, bookmark, then on the right view, preview, hidden, dual, palette, light/dark, about
+    const auto button = [this](const QString& name, const QString& text, mdi::Name icon, const QString& tip) {
+        QAction* a = add_action(name, text, tool_icon(icon), tip);
+        mark_icon(toolbar_, a, icon);
+        return a;
+    };
+    connect(button(QStringLiteral("back"), QStringLiteral("Back"), "mdi2a-arrow-left", QStringLiteral("Back (Alt+Left)")),
             &QAction::triggered, this, [this] { tab()->back(); });
-    connect(add_action(QStringLiteral("forward"), QStringLiteral("Forward"), st->standardIcon(QStyle::SP_ArrowForward),
-                       QStringLiteral("Forward (Alt+Right)")),
+    connect(button(QStringLiteral("forward"), QStringLiteral("Forward"), "mdi2a-arrow-right",
+                   QStringLiteral("Forward (Alt+Right)")),
             &QAction::triggered, this, [this] { tab()->forward(); });
-    connect(add_action(QStringLiteral("up"), QStringLiteral("Up"), st->standardIcon(QStyle::SP_ArrowUp),
-                       QStringLiteral("Up (Alt+Up, Backspace)")),
+    connect(button(QStringLiteral("up"), QStringLiteral("Up"), "mdi2a-arrow-up", QStringLiteral("Up (Alt+Up, Backspace)")),
             &QAction::triggered, this, [this] { tab()->up(); });
-    connect(add_action(QStringLiteral("refresh"), QStringLiteral("Refresh"), st->standardIcon(QStyle::SP_BrowserReload),
-                       QStringLiteral("Refresh (Ctrl+R)")),
+    connect(button(QStringLiteral("refresh"), QStringLiteral("Refresh"), "mdi2r-refresh",
+                   QStringLiteral("Refresh (Ctrl+R)")),
             &QAction::triggered, this, [this] { refresh_active(); });
     toolbar_->addSeparator();
-    connect(
-        add_action(QStringLiteral("newtab"), QStringLiteral("New tab"), QIcon(), QStringLiteral("New tab (Ctrl+T)")),
-        &QAction::triggered, this, [this] { new_tab(); });
-    QAction* hidden = add_action(QStringLiteral("hidden"), QStringLiteral("Hidden files"), QIcon(),
-                                 QStringLiteral("Show hidden files (Ctrl+H)"));
-    hidden->setCheckable(true);
-    hidden->setChecked(show_hidden_);
-    connect(hidden, &QAction::triggered, this, [this](bool on) { set_show_hidden(on); });
+    connect(button(QStringLiteral("newfolder"), QStringLiteral("New folder"), "mdi2f-folder-plus",
+                   QStringLiteral("New folder (F7)")),
+            &QAction::triggered, this, [this] { new_folder(); });
+    connect(button(QStringLiteral("cut"), QStringLiteral("Cut"), "mdi2c-content-cut", QStringLiteral("Cut (Ctrl+X)")),
+            &QAction::triggered, this, [this] { clipboard_put(true); });
+    connect(button(QStringLiteral("copy"), QStringLiteral("Copy"), "mdi2c-content-copy", QStringLiteral("Copy (Ctrl+C)")),
+            &QAction::triggered, this, [this] { clipboard_put(false); });
+    connect(button(QStringLiteral("paste"), QStringLiteral("Paste"), "mdi2c-content-paste",
+                   QStringLiteral("Paste (Ctrl+V)")),
+            &QAction::triggered, this, [this] { paste(); });
+    connect(button(QStringLiteral("rename"), QStringLiteral("Rename"), "mdi2r-rename-box", QStringLiteral("Rename (F2)")),
+            &QAction::triggered, this, [this] { rename_selection(); });
+    connect(button(QStringLiteral("delete"), QStringLiteral("Delete"), "mdi2d-delete", QStringLiteral("Delete (Del)")),
+            &QAction::triggered, this, [this] { delete_selection(false); });
+    connect(button(QStringLiteral("properties"), QStringLiteral("Properties"), "mdi2i-information-outline",
+                   QStringLiteral("Properties (Alt+Enter)")),
+            &QAction::triggered, this, [this] { properties_selection(); });
+    toolbar_->addSeparator();
+    connect(button(QStringLiteral("newtab"), QStringLiteral("New tab"), "mdi2t-tab-plus", QStringLiteral("New tab (Ctrl+T)")),
+            &QAction::triggered, this, [this] { new_tab(); });
+    connect(button(QStringLiteral("bookmark"), QStringLiteral("Bookmark"), "mdi2b-bookmark-outline",
+                   QStringLiteral("Bookmark this folder (Ctrl+D)")),
+            &QAction::triggered, this, [this] {
+                if (FileTab* t = tab(); t != nullptr && !t->current_dir().empty()) {
+                    toggle_bookmark(t->current_dir());
+                }
+            });
 
     auto* spacer = new QWidget;
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     toolbar_->addWidget(spacer);
-    QAction* dual = add_action(QStringLiteral("dual"), QStringLiteral("Two sides"), QIcon(),
-                               QStringLiteral("Two sides, Commander style (F9)"));
-    dual->setCheckable(true);
-    dual->setChecked(dual_);
-    connect(dual, &QAction::triggered, this, [this](bool on) { set_dual(on); });
-    QAction* view_action = add_action(QStringLiteral("view"), QStringLiteral("View"),
-                                      icons::view(view::Mode::LargeIcons, palette().color(QPalette::ButtonText)),
-                                      QStringLiteral("View (Ctrl+Shift+1\u20268, Ctrl+wheel)"));
+    QAction* view_action = button(QStringLiteral("view"), QStringLiteral("View"), "mdi2v-view-grid-outline",
+                                  QStringLiteral("View (Ctrl+Shift+1\u20268, Ctrl+wheel)"));
     view_menu_ = new QMenu(this);
     view_action->setMenu(view_menu_);
-    if (auto* button = qobject_cast<QToolButton*>(toolbar_->widgetForAction(view_action))) {
-        button->setPopupMode(QToolButton::InstantPopup);
+    if (auto* b = qobject_cast<QToolButton*>(toolbar_->widgetForAction(view_action))) {
+        b->setPopupMode(QToolButton::InstantPopup);
     }
     connect(view_menu_, &QMenu::aboutToShow, this, [this] { view_menu(); });
     connect(view_menu_, &QMenu::aboutToHide, this, [this] {
@@ -346,18 +382,28 @@ void MainWindow::build_toolbar() {
             }
         });
     });
-    QAction* preview = add_action(QStringLiteral("preview"), QStringLiteral("Preview"), QIcon(),
-                                  QStringLiteral("Preview (F3)"));
+    QAction* preview =
+        button(QStringLiteral("preview"), QStringLiteral("Preview"), "mdi2f-file-eye-outline", QStringLiteral("Preview (F3)"));
     preview->setCheckable(true);
     preview->setChecked(false);  // on once the window is shown (the session says)
     connect(preview, &QAction::triggered, this, [this](bool on) { preview_->set_enabled(on); });
+    QAction* hidden = button(QStringLiteral("hidden"), QStringLiteral("Hidden files"), "mdi2e-eye",
+                             QStringLiteral("Show hidden files (Ctrl+H)"));
+    hidden->setCheckable(true);
+    hidden->setChecked(show_hidden_);
+    connect(hidden, &QAction::triggered, this, [this](bool on) { set_show_hidden(on); });
+    QAction* dual = button(QStringLiteral("dual"), QStringLiteral("Two sides"), "mdi2v-view-split-vertical",
+                           QStringLiteral("Two sides, Commander style (F9)"));
+    dual->setCheckable(true);
+    dual->setChecked(dual_);
+    connect(dual, &QAction::triggered, this, [this](bool on) { set_dual(on); });
     QAction* palette_action =
-        add_action(QStringLiteral("theme"), QStringLiteral("Theme"), QIcon(), QStringLiteral("Theme"));
+        button(QStringLiteral("theme"), QStringLiteral("Theme"), "mdi2p-palette-outline", QStringLiteral("Theme"));
     theme_menu_ = new QMenu(this);
     theme_menu_->setObjectName(QStringLiteral("theme-menu"));
     palette_action->setMenu(theme_menu_);
-    if (auto* button = qobject_cast<QToolButton*>(toolbar_->widgetForAction(palette_action))) {
-        button->setPopupMode(QToolButton::InstantPopup);
+    if (auto* b = qobject_cast<QToolButton*>(toolbar_->widgetForAction(palette_action))) {
+        b->setPopupMode(QToolButton::InstantPopup);
     }
     auto* families = new QActionGroup(theme_menu_);
     for (theme::Family f : theme::kFamilies) {
@@ -384,14 +430,14 @@ void MainWindow::build_toolbar() {
     }
     // the light/dark button changes the theme too: the marks follow on every opening
     connect(theme_menu_, &QMenu::aboutToShow, this, [this] { sync_theme_menu(); });
-    connect(add_action(QStringLiteral("mode"), QStringLiteral("Light/dark"), QIcon(),
-                       QStringLiteral("Light / dark mode")),
+    connect(button(QStringLiteral("mode"), QStringLiteral("Light/dark"), "mdi2t-theme-light-dark",
+                   QStringLiteral("Light / dark mode")),
             &QAction::triggered, this, [this] {
                 themes::toggle();
                 remember_theme();
             });
-    connect(add_action(QStringLiteral("about"), QStringLiteral("About"), QIcon(),
-                       QStringLiteral("About fileEm ") + qstr(std::string(app_info::version()))),
+    connect(button(QStringLiteral("about"), QStringLiteral("About"), "mdi2i-information-variant",
+                   QStringLiteral("About fileEm ") + qstr(std::string(app_info::version()))),
             &QAction::triggered, this, [this] { show_about(); });
 }
 
@@ -430,15 +476,6 @@ QDialog* MainWindow::show_about() {
     return d;
 }
 
-void MainWindow::changeEvent(QEvent* event) {
-    QMainWindow::changeEvent(event);
-    if (event->type() == QEvent::PaletteChange && toolbar_ != nullptr) {
-        if (QAction* a = toolbar_action(QStringLiteral("view"))) {
-            a->setIcon(icons::view(view::Mode::LargeIcons, palette().color(QPalette::ButtonText)));
-        }
-    }
-}
-
 QMenu* MainWindow::view_menu() {
     view_menu_->clear();
     fill_menu(view_menu_, menu::view_items(tab() != nullptr ? tab()->view_id() : "details"), [this](const std::string& id) {
@@ -466,6 +503,7 @@ void MainWindow::update_toolbar() {
     const fs::path dir = t != nullptr ? t->current_dir() : fs::path();
     setWindowTitle(dir.empty() ? QStringLiteral("fileEm")
                                : qstr(fs_util::display_name(dir)) + QStringLiteral(" \u2014 fileEm"));
+    update_bookmark_button();
     tab_selection_changed(active_, t);  // the preview follows the active tab
 }
 
@@ -1518,10 +1556,25 @@ BookmarksWindow* MainWindow::manage_bookmarks() {
     return bookmarks_window_;
 }
 
+void MainWindow::update_bookmark_button() {
+    QAction* a = toolbar_action(QStringLiteral("bookmark"));
+    if (a == nullptr) {
+        return;
+    }
+    const FileTab* t = tab();
+    const bool marked = t != nullptr && !t->current_dir().empty() && bookmarks_ != nullptr &&
+                        bookmarks_->contains(t->current_dir());
+    const mdi::Name icon = marked ? mdi::Name("mdi2b-bookmark") : mdi::Name("mdi2b-bookmark-outline");
+    a->setIcon(mdi::icon(icon, "toolbar"));
+    a->setToolTip(marked ? QStringLiteral("Remove bookmark (Ctrl+D)") : QStringLiteral("Bookmark this folder (Ctrl+D)"));
+    mark_icon(toolbar_, a, icon);
+}
+
 void MainWindow::bookmarks_changed() {
     if (left_ == nullptr) {
         return;  // going away
     }
+    update_bookmark_button();
     std::vector<std::pair<fs::path, std::string>> items;
     for (const Bookmark& b : bookmarks_->items()) {
         items.emplace_back(b.path, b.name);

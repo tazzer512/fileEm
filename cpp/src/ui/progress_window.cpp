@@ -12,6 +12,7 @@
 
 #include "core/progress_line.h"
 #include "ui/qt_text.h"
+#include "ui/mdi.h"
 
 namespace fileem::ui {
 
@@ -93,6 +94,7 @@ void ProgressWindow::add_row(int id, const std::string& title, ops::Handle handl
     buttons->addStretch(1);
     r.pause = new QPushButton(QStringLiteral("Pause"), r.box);
     r.pause->setObjectName(QStringLiteral("progress-pause"));
+    r.pause->setIcon(mdi::icon("mdi2p-pause"));
     r.pause->setAutoDefault(false);
     r.cancel = new QPushButton(QStringLiteral("Cancel"), r.box);
     r.cancel->setObjectName(QStringLiteral("progress-cancel"));
@@ -310,6 +312,7 @@ void ProgressWindow::update_row(Row& r) {
     const auto total = static_cast<std::int64_t>(r.bytes ? p.bytes_total : p.items_total);
     r.detail->setText(qstr(progress_line::detail_text(fraction, done, total, r.bytes, paused, utf8(r.estimate))));
     r.pause->setText(paused ? QStringLiteral("Resume") : QStringLiteral("Pause"));
+    r.pause->setIcon(paused ? mdi::icon("mdi2p-play") : mdi::icon("mdi2p-pause"));
 }
 
 void ProgressWindow::refresh() {

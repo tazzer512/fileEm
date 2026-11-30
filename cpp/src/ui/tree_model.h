@@ -49,6 +49,8 @@ struct TreeNode {
     std::filesystem::path path;
     std::string label;
     std::string extra;
+    /// Headers, Quick access and drives: the Java icon literal (folders and bookmarks have theirs by kind).
+    std::string icon;
     bool ejectable = false;
     TreeNode* parent = nullptr;
     std::vector<std::unique_ptr<TreeNode>> children;

@@ -11,6 +11,7 @@
 #include "core/address.h"
 #include "core/fs_util.h"
 #include "core/os.h"
+#include "ui/mdi.h"
 #include "ui/qt_text.h"
 
 namespace fileem::ui {
@@ -126,6 +127,11 @@ void AddressBar::set_path(const fs::path& p) {
         b->setFocusPolicy(Qt::NoFocus);
         // "&" starts a mnemonic in Qt; "_" is nothing special and shows as it is
         b->setText(c.label.empty() ? QStringLiteral("/") : plain_text(c.label));
+        if (c.label.empty()) {
+            // the file system root: Java's drive icon (the text stays the accessible name)
+            b->setIcon(mdi::icon("mdi2h-harddisk"));
+            b->setProperty("icon-id", mdi::id("mdi2h-harddisk"));
+        }
         b->setProperty("crumb-path", qstr(fs_util::to_utf8(c.path)));
         const fs::path target = c.path;
         connect(b, &QToolButton::clicked, this, [this, target] { emit navigate(target); });

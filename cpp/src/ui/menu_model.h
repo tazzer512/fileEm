@@ -21,6 +21,8 @@ struct Item {
     std::string label;
     /// The shortcut shown at the right ("F2"), not part of the label.
     std::string hint;
+    /// The Java app's icon of the item ("mdi2c-content-copy", drawn by ui/mdi); empty for none.
+    std::string icon;
     bool separator = false;
     bool enabled = true;
     /// A check mark (or a radio dot for the Sort by choices) stands next to the label.
@@ -101,6 +103,10 @@ Items tree_menu(const TreeTarget& target, const Environment& env);
 
 /// The menu of the Bookmarks section's header: Manage bookmarks.
 Items bookmarks_header_menu();
+
+/// The icon an item id has in the Java menus ("copy" -> "mdi2c-content-copy"); empty for none. The tree's Open is a
+/// folder ("mdi2f-folder-open-outline"), every other Open "mdi2o-open-in-app".
+std::string_view icon_for(std::string_view id);
 
 /// Whether the name ends in .zip (any case).
 bool is_zip(const std::filesystem::path& p);

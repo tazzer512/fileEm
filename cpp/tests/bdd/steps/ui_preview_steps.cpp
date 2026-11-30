@@ -72,10 +72,14 @@ QToolButton* button_labelled(World& w, const std::string& text) {
     if (!w.app_running() || !preview(w).enabled()) {
         return nullptr;
     }
-    // the buttons are found by what a user reads: the tooltip ("Zoom in") or the text ("100%", "Fit")
+    // the buttons are icons (Java's), found by what a user reads in their tooltip: all of it ("Zoom in"), its
+    // first word ("Fit" for "Fit to window") or what it has in brackets ("100%" for "Actual size (100%)")
     for (QToolButton* b : pane(w).findChildren<QToolButton*>()) {
-        if (b->objectName().startsWith(QStringLiteral("preview-")) &&
-            (fileem::ui::utf8(b->toolTip()) == text || fileem::ui::utf8(b->text()) == text)) {
+        if (!b->objectName().startsWith(QStringLiteral("preview-"))) {
+            continue;
+        }
+        const std::string tip = fileem::ui::utf8(b->toolTip());
+        if (tip == text || tip.rfind(text + " ", 0) == 0 || tip.find("(" + text + ")") != std::string::npos) {
             return b;
         }
     }

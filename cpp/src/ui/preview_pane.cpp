@@ -13,6 +13,7 @@
 
 #include "core/preview_zoom.h"
 #include "ui/qt_text.h"
+#include "ui/mdi.h"
 
 namespace fileem::ui {
 
@@ -74,9 +75,11 @@ private:
     double zoom_ = 1;
 };
 
-QToolButton* PreviewPane::make_button(const QString& text, const QString& tip, const QString& id) {
+QToolButton* PreviewPane::make_button(mdi::Name icon, const QString& tip, const QString& id) {
     auto* b = new QToolButton(this);
-    b->setText(text);
+    b->setText(tip);
+    b->setIcon(mdi::icon(icon));  // Java's preview tools are icon buttons
+    b->setProperty("icon-id", mdi::id(icon));
     b->setToolTip(tip);
     b->setAccessibleName(tip);
     b->setObjectName(id);
@@ -105,8 +108,8 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
     QFont bold = title_->font();
     bold.setBold(true);
     title_->setFont(bold);
-    dock_ = make_button(QStringLiteral("⧉"), QStringLiteral("Dock in the main window"), QStringLiteral("preview-dock"));
-    close_ = make_button(QStringLiteral("✕"), QStringLiteral("Close the preview (F3)"), QStringLiteral("preview-close"));
+    dock_ = make_button("mdi2d-dock-right", QStringLiteral("Dock in the main window"), QStringLiteral("preview-dock"));
+    close_ = make_button("mdi2c-close", QStringLiteral("Close the preview (F3)"), QStringLiteral("preview-close"));
     close_->setVisible(false);
     head->addWidget(title_, 1);
     head->addWidget(dock_);
@@ -166,18 +169,22 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
     zoom_row->addStretch();
     pan_row->addStretch();
     const struct {
-        const char* text;
+        mdi::Name icon;
         const char* tip;
         const char* id;
         bool zoom_row;
     } tool_defs[] = {
-        {"−", "Zoom out", "preview-zoom-out", true},   {"+", "Zoom in", "preview-zoom-in", true},
-        {"Fit", "Fit to window", "preview-fit", true},      {"100%", "Actual size (100%)", "preview-actual", true},
-        {"←", "Pan left", "preview-pan-left", false},  {"→", "Pan right", "preview-pan-right", false},
-        {"↑", "Pan up", "preview-pan-up", false},      {"↓", "Pan down", "preview-pan-down", false},
+        {"mdi2m-magnify-minus-outline", "Zoom out", "preview-zoom-out", true},
+        {"mdi2m-magnify-plus-outline", "Zoom in", "preview-zoom-in", true},
+        {"mdi2f-fit-to-page-outline", "Fit to window", "preview-fit", true},
+        {"mdi2n-numeric-1-box-outline", "Actual size (100%)", "preview-actual", true},
+        {"mdi2a-arrow-left", "Pan left", "preview-pan-left", false},
+        {"mdi2a-arrow-right", "Pan right", "preview-pan-right", false},
+        {"mdi2a-arrow-up", "Pan up", "preview-pan-up", false},
+        {"mdi2a-arrow-down", "Pan down", "preview-pan-down", false},
     };
     for (const auto& d : tool_defs) {
-        QToolButton* b = make_button(QString::fromUtf8(d.text), QString::fromLatin1(d.tip), QString::fromLatin1(d.id));
+        QToolButton* b = make_button(d.icon, QString::fromLatin1(d.tip), QString::fromLatin1(d.id));
         (d.zoom_row ? zoom_row : pan_row)->addWidget(b);
         tools_.push_back(b);
     }
@@ -214,8 +221,11 @@ void PreviewPane::set_title(const QString& title) {
 
 void PreviewPane::set_docked(bool docked) {
     docked_ = docked;
-    dock_->setText(docked ? QStringLiteral("❐") : QStringLiteral("⧉"));
+    const mdi::Name icon = docked ? mdi::Name("mdi2d-dock-window") : mdi::Name("mdi2d-dock-right");
+    dock_->setIcon(mdi::icon(icon));
+    dock_->setProperty("icon-id", mdi::id(icon));
     dock_->setToolTip(docked ? QStringLiteral("Float in its own window") : QStringLiteral("Dock in the main window"));
+    dock_->setText(dock_->toolTip());
     dock_->setAccessibleName(dock_->toolTip());
     close_->setVisible(docked);
 }

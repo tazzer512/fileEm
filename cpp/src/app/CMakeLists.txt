@@ -12,6 +12,9 @@ endif()
 # and the plugins Qt loads by name in one tree that runs without an installed Qt. The component keeps out what fetched
 # third-party projects (OpenJPEG) would install.
 install(TARGETS fileem RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT fileem)
+# third-party notices: the icon font (Material Design Icons, Apache 2.0) is embedded in the executable
+install(FILES "${CMAKE_SOURCE_DIR}/src/ui/icons/LICENSE-materialdesignicons.txt"
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/fileem COMPONENT fileem)
 if(WIN32)
     # windeployqt: qwindows, the image formats, the styles, the MSVC runtime, in plugins/ next to bin/ (with a qt.conf);
     # offscreen too, for headless runs, as on Linux

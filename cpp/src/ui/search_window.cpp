@@ -11,6 +11,7 @@
 #include <QPointer>
 #include <QStyle>
 #include <QStyledItemDelegate>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <atomic>
@@ -30,6 +31,7 @@
 #include "ui/menu_model.h"
 #include "ui/qt_text.h"
 #include "ui/services.h"
+#include "ui/mdi.h"
 
 namespace fileem::ui {
 
@@ -107,8 +109,7 @@ QVariant SearchResultsModel::data(const QModelIndex& index, int role) const {
             return plain_tooltip(text());  // a name like "<img src=x>" is not HTML
         case Qt::DecorationRole:
             if (column == sr::Column::Name) {
-                return QApplication::style()->standardIcon(e.is_directory() ? QStyle::SP_DirIcon
-                                                                            : QStyle::SP_FileIcon);
+                return mdi::for_category(e.category(), e.is_directory() && e.is_symlink());
             }
             return {};
         case Qt::TextAlignmentRole:
@@ -273,6 +274,7 @@ SearchWindow::SearchWindow(MainWindow& main, Services& services, SearchHistory& 
     go_ = new QPushButton(QStringLiteral("Search"), this);
     go_->setObjectName(QStringLiteral("search-go"));
     go_->setAutoDefault(false);
+    go_->setIcon(mdi::icon("mdi2m-magnify"));
     connect(go_, &QPushButton::clicked, this, [this] {
         if (running()) {
             stop();
@@ -346,7 +348,20 @@ SearchWindow::SearchWindow(MainWindow& main, Services& services, SearchHistory& 
     auto* top = new QVBoxLayout;
     top->setContentsMargins(10, 10, 10, 10);
     top->setSpacing(6);
-    top->addWidget(where);
+    // Java: the folder-search icon, then the folder
+    auto* where_row = new QHBoxLayout;
+    where_row->setSpacing(6);
+    // a flat button that ignores the mouse: unlike a label's pixmap, its icon is drawn in the theme of the moment
+    auto* where_icon = new QToolButton(this);
+    where_icon->setObjectName(QStringLiteral("search-root-icon"));
+    where_icon->setAutoRaise(true);
+    where_icon->setFocusPolicy(Qt::NoFocus);
+    where_icon->setAttribute(Qt::WA_TransparentForMouseEvents);
+    where_icon->setIcon(mdi::icon("mdi2f-folder-search-outline"));
+    where_icon->setProperty("icon-id", mdi::id("mdi2f-folder-search-outline"));
+    where_row->addWidget(where_icon);
+    where_row->addWidget(where, 1);
+    top->addLayout(where_row);
     top->addLayout(bar);
     auto* bottom = new QHBoxLayout;
     bottom->setContentsMargins(10, 4, 10, 4);
@@ -504,6 +519,7 @@ void SearchWindow::pick(const QString& pattern) {
 
 void SearchWindow::update_button() {
     go_->setText(running() ? QStringLiteral("Stop") : QStringLiteral("Search"));
+    go_->setIcon(running() ? mdi::icon("mdi2s-stop") : mdi::icon("mdi2m-magnify"));
 }
 
 void SearchWindow::update_placeholder() {

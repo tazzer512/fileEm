@@ -264,7 +264,6 @@ public:
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
-    void changeEvent(QEvent* event) override;
     void showEvent(QShowEvent* event) override;
 
 private:
@@ -281,6 +280,8 @@ private:
     /// The active tab's selection (or focus) changed: the preview follows it.
     void tab_selection_changed(ExplorerSide* side, FileTab* tab);
     void update_toolbar();
+    /// The bookmark button shows whether the active tab's folder is bookmarked (Java's updateBookmarkButton).
+    void update_bookmark_button();
     void create_in(const std::filesystem::path& dir, bool folder);
     /// The New folder / New file dialog, once the free name was found.
     void ask_new_name(const std::filesystem::path& dir, bool folder, const std::string& initial);

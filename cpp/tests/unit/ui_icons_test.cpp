@@ -1,19 +1,43 @@
 // The Java app's icons in the C++ app (ui/mdi): the name table, the embedded subset font, the glyphs drawn, their
 // colours per theme, and every name that only comes from a table at run time.
+#include <QAbstractItemModel>
+#include <QApplication>
+#include <QClipboard>
+#include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QImage>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMimeData>
+#include <QTabWidget>
+#include <QToolBar>
+#include <QToolButton>
+#include <QUrl>
 #include <QPainter>
 #include <QPixmap>
 #include <catch2/catch_test_macros.hpp>
 #include <fstream>
+#include <functional>
+#include <map>
+#include <memory>
 #include <set>
 #include <string>
 
 #include "core/file_types.h"
 #include "core/places.h"
+#include "core/session.h"
 #include "core/view_mode.h"
 #include "qt_app.h"
 #include "temp_dir.h"
+#include "ui/context_menu.h"
+#include "ui/explorer_side.h"
+#include "ui/file_tab.h"
+#include "ui/file_table.h"
+#include "ui/folder_tree.h"
+#include "ui/main_window.h"
 #include "ui/mdi.h"
+#include "ui/menu_model.h"
+#include "ui/tree_model.h"
 #include "ui/themes.h"
 
 using namespace fileem;
@@ -140,6 +164,9 @@ TEST_CASE("icons take their colour class's theme colour and follow theme changes
     CHECK(near(ink(ui::mdi::icon("mdi2s-star", "icon-quick"), 24).strongest, QColor(QStringLiteral("#0969da"))));
     const QColor text = QApplication::palette().color(QPalette::Active, QPalette::ButtonText);
     CHECK(near(ink(ui::mdi::icon("mdi2a-arrow-left"), 24).strongest, text));
+    // checked (a menu's current view, a toggle that is on): the accent, since menus draw no check mark beside an icon
+    const QImage on = ui::mdi::icon("mdi2t-table").pixmap(QSize(24, 24), 1.0, QIcon::Normal, QIcon::On).toImage();
+    CHECK(near(ink(on).strongest, QColor(QStringLiteral("#0969da"))));
     const QColor disabled = QApplication::palette().color(QPalette::Disabled, QPalette::ButtonText);
     CHECK(near(ink(ui::mdi::icon("mdi2a-arrow-left"), 24, QIcon::Disabled).strongest, disabled));
 
@@ -159,4 +186,242 @@ TEST_CASE("icons take their colour class's theme colour and follow theme changes
     CHECK(near(ink(ui::mdi::pixmap(file_types::Category::Pdf, false, 24, 1.0).toImage()).strongest,
                QColor(QStringLiteral("#d93a35"))));
     ui::themes::apply(theme::Family::Classic, false);
+}
+
+// ---- the icons in the window ----
+
+namespace {
+
+bool wait_for(const std::function<bool()>& done, int timeout_ms = 10000) {
+    QElapsedTimer t;
+    t.start();
+    while (!done()) {
+        if (t.elapsed() > timeout_ms) {
+            return false;
+        }
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    }
+    return true;
+}
+
+struct Window {
+    testing::TempDir tmp;
+    std::unique_ptr<ui::MainWindow> window;
+
+    Window() {
+        testing::qt_app();
+        ui::themes::apply(theme::Family::Classic, false);
+        std::filesystem::create_directories(tmp.path() / "home" / "sub");
+        std::filesystem::create_directories(tmp.path() / "config");
+        std::ofstream(tmp.path() / "home" / "doc.pdf") << "x";
+        qputenv("HOME", QByteArray::fromStdString((tmp.path() / "home").string()));
+        qputenv("USERPROFILE", QByteArray::fromStdString((tmp.path() / "home").string()));
+        qputenv("FILEEM_CONFIG_DIR", QByteArray::fromStdString((tmp.path() / "config").string()));
+        qputenv("FILEEM_NO_LAUNCH", "1");
+        window = std::make_unique<ui::MainWindow>(Session::load(tmp.path() / "config" / "session.properties"));
+        window->show();
+        REQUIRE(wait_for([&] { return !window->busy() && window->tab()->current_dir() == tmp.path() / "home"; }));
+    }
+    ~Window() { window.reset(); }
+};
+
+/// The Java literal an icon of ours stands for (GlyphEngine::iconName), empty for any other icon.
+std::string name_of(const QIcon& icon) {
+    return icon.name().toStdString();
+}
+
+/// Every item of a menu model, submenus included.
+void flatten(const ui::menu::Items& items, std::vector<const ui::menu::Item*>& out) {
+    for (const ui::menu::Item& i : items) {
+        if (!i.separator) {
+            out.push_back(&i);
+            flatten(i.children, out);
+        }
+    }
+}
+
+}  // namespace
+
+TEST_CASE("the toolbar has Java's icon buttons, in Java's order, with their text and tooltips", "[icons][ui]") {
+    Window f;
+    QToolBar* bar = f.window->toolbar();
+    CHECK(bar->toolButtonStyle() == Qt::ToolButtonIconOnly);
+    CHECK(bar->iconSize() == QSize(18, 18));
+    const std::vector<std::pair<std::string, std::string>> java = {
+        {"back", "mdi2a-arrow-left"},
+        {"forward", "mdi2a-arrow-right"},
+        {"up", "mdi2a-arrow-up"},
+        {"refresh", "mdi2r-refresh"},
+        {"newfolder", "mdi2f-folder-plus"},
+        {"cut", "mdi2c-content-cut"},
+        {"copy", "mdi2c-content-copy"},
+        {"paste", "mdi2c-content-paste"},
+        {"rename", "mdi2r-rename-box"},
+        {"delete", "mdi2d-delete"},
+        {"properties", "mdi2i-information-outline"},
+        {"newtab", "mdi2t-tab-plus"},
+        {"bookmark", "mdi2b-bookmark-outline"},
+        {"view", "mdi2v-view-grid-outline"},
+        {"preview", "mdi2f-file-eye-outline"},
+        {"hidden", "mdi2e-eye"},
+        {"dual", "mdi2v-view-split-vertical"},
+        {"theme", "mdi2p-palette-outline"},
+        {"mode", "mdi2t-theme-light-dark"},
+        {"about", "mdi2i-information-variant"},
+    };
+    std::vector<std::string> order;
+    for (QAction* a : bar->actions()) {
+        if (!a->objectName().isEmpty()) {
+            order.push_back(a->objectName().toStdString());
+        }
+    }
+    std::vector<std::string> wanted;
+    for (const auto& [name, icon] : java) {
+        wanted.push_back(name);
+    }
+    CHECK(order == wanted);
+    for (const auto& [name, icon] : java) {
+        INFO(name);
+        QAction* a = f.window->toolbar_action(QString::fromStdString(name));
+        REQUIRE(a != nullptr);
+        CHECK(name_of(a->icon()) == icon);
+        CHECK(a->property("icon-id").toString().toStdString() == icon);
+        CHECK_FALSE(a->text().isEmpty());     // the accessible name; tests find actions by it
+        CHECK_FALSE(a->toolTip().isEmpty());  // what the icon does, as in Java
+        CHECK(ink(a->icon(), 18).pixels > 0);
+    }
+}
+
+TEST_CASE("the toolbar's bookmark button follows the folder, the file commands act on the selection", "[icons][ui]") {
+    Window f;
+    QAction* bookmark = f.window->toolbar_action(QStringLiteral("bookmark"));
+    CHECK(bookmark->toolTip() == QStringLiteral("Bookmark this folder (Ctrl+D)"));
+    bookmark->trigger();
+    CHECK(f.window->bookmarks().contains(f.tmp.path() / "home"));
+    CHECK(name_of(bookmark->icon()) == "mdi2b-bookmark");
+    CHECK(bookmark->toolTip() == QStringLiteral("Remove bookmark (Ctrl+D)"));
+    bookmark->trigger();
+    CHECK_FALSE(f.window->bookmarks().contains(f.tmp.path() / "home"));
+    CHECK(name_of(bookmark->icon()) == "mdi2b-bookmark-outline");
+
+    f.window->tab()->table()->restore_selection({f.tmp.path() / "home" / "doc.pdf"}, true);
+    QApplication::clipboard()->clear();
+    f.window->toolbar_action(QStringLiteral("copy"))->trigger();
+    const QMimeData* data = QApplication::clipboard()->mimeData();
+    REQUIRE(data != nullptr);
+    REQUIRE(data->hasUrls());
+    CHECK(data->urls().front().toLocalFile().endsWith(QStringLiteral("doc.pdf")));
+    f.window->toolbar_action(QStringLiteral("properties"))->trigger();
+    CHECK(f.window->properties_windows().size() == 1);
+}
+
+TEST_CASE("the menus carry Java's icons", "[icons][ui]") {
+    ui::menu::Environment env;
+    env.can_paste = true;
+    env.dual = true;
+    std::vector<ui::menu::Items> menus = {
+        ui::menu::file_menu({{"/x/a.zip", false}}, "/x", env),
+        ui::menu::file_menu({{"/x/d", true}}, "/x", env),
+        ui::menu::background_menu("/x", {}, env),
+        ui::menu::search_result_menu(1, env),
+        ui::menu::tree_menu({ui::menu::TreeKind::Folder, "/x/d"}, env),
+        ui::menu::tree_menu({ui::menu::TreeKind::Bookmark, "/x/d", false, false, false, false}, env),
+        ui::menu::tree_menu({ui::menu::TreeKind::Volume, "/media/u", true}, env),
+        ui::menu::bookmarks_header_menu(),
+    };
+    env.bookmarked = true;
+    menus.push_back(ui::menu::file_menu({{"/x/d", true}}, "/x", env));
+    std::set<std::string> without;
+    for (const auto& items : menus) {
+        std::vector<const ui::menu::Item*> all;
+        flatten(items, all);
+        for (const ui::menu::Item* i : all) {
+            INFO(i->label);
+            if (i->icon.empty()) {
+                without.insert(i->label);
+            } else {
+                CHECK(ui::mdi::find(i->icon));
+            }
+        }
+    }
+    // Java leaves these without an icon: the check items and the sort choices
+    CHECK(without == std::set<std::string>{"Show hidden files", "Name", "Size", "Type", "Date modified", "Date created",
+                                           "Extension", "Ascending", "Descending"});
+    const auto icon_of = [](const ui::menu::Items& items, const char* label) {
+        const ui::menu::Item* i = ui::menu::find(items, label);
+        return i != nullptr ? i->icon : std::string("(none)");
+    };
+    CHECK(icon_of(menus[0], "Open") == "mdi2o-open-in-app");
+    CHECK(icon_of(menus[4], "Open") == "mdi2f-folder-open-outline");  // the tree's Open is a folder
+    CHECK(icon_of(menus[0], "Extract to folder") == "mdi2f-folder-zip-outline");
+    CHECK(icon_of(menus[2], "View") == "mdi2v-view-grid-outline");
+    CHECK(icon_of(menus[2], "View > Tiles") == "mdi2v-view-dashboard-outline");
+    CHECK(icon_of(menus[2], "Sort by") == "mdi2s-sort");
+    CHECK(icon_of(menus[2], "New > Text file") == "mdi2f-file-document-outline");
+    CHECK(icon_of(menus[6], "Eject") == "mdi2e-eject");
+    CHECK(icon_of(menus[1], "Add to bookmarks") == "mdi2b-bookmark-plus");
+    CHECK(icon_of(menus.back(), "Remove from bookmarks") == "mdi2b-bookmark-remove");
+
+    // rendered: the actions show them
+    testing::qt_app();
+    std::unique_ptr<QMenu> rendered(ui::render_menu(nullptr, menus[2], [](const std::string&) {}));
+    QAction* copy_path = ui::find_action(rendered.get(), "Copy path");
+    REQUIRE(copy_path != nullptr);
+    CHECK(name_of(copy_path->icon()) == "mdi2c-clipboard-text-outline");
+    QAction* tiles = ui::find_action(rendered.get(), "View > Tiles");
+    REQUIRE(tiles != nullptr);
+    CHECK(name_of(tiles->icon()) == "mdi2v-view-dashboard-outline");
+    CHECK(ui::find_action(rendered.get(), "Show hidden files")->icon().isNull());
+}
+
+TEST_CASE("the tree, the list, the tab bar and the tab's buttons show Java's icons", "[icons][ui]") {
+    Window f;
+    ui::TreeModel& tree = f.window->left().tree().tree_model();
+    const auto decoration = [&](const ui::TreeNode* n) {
+        return name_of(tree.data(tree.index_of(n), Qt::DecorationRole).value<QIcon>());
+    };
+    CHECK(decoration(tree.quick_header()) == "mdi2s-star");
+    CHECK(decoration(tree.volumes_header()) == "mdi2l-laptop");
+    REQUIRE_FALSE(tree.quick_header()->children.empty());
+    CHECK(decoration(tree.quick_header()->children[0].get()) == "mdi2h-home");
+    for (const auto& v : tree.volumes_header()->children) {
+        CHECK((decoration(v.get()) == "mdi2h-harddisk" || decoration(v.get()) == "mdi2u-usb-flash-drive" ||
+               decoration(v.get()) == "mdi2s-server-network"));
+    }
+    f.window->bookmarks().add(f.tmp.path() / "home" / "sub");
+    REQUIRE(tree.bookmarks_shown());
+    CHECK(decoration(tree.bookmarks_header()) == "mdi2b-bookmark-multiple");
+    CHECK(decoration(tree.bookmarks_header()->children[0].get()) == "mdi2b-bookmark");
+
+    // the list: the file type's icon (no Qt style icon)
+    QAbstractItemModel* list = f.window->tab()->table()->model();
+    std::map<std::string, std::string> icons;
+    for (int r = 0; r < list->rowCount(); ++r) {
+        const QModelIndex i = list->index(r, 0);
+        icons[i.data(Qt::DisplayRole).toString().toStdString()] = name_of(i.data(Qt::DecorationRole).value<QIcon>());
+    }
+    CHECK(icons["sub"] == "mdi2f-folder");
+    CHECK(icons["doc.pdf"] == "mdi2f-file-pdf-box");
+
+    // the tab: a folder; the new-tab button: a plus; the tab's bar
+    auto* tabs = f.window->left().findChild<QTabWidget*>(QStringLiteral("tabs"));
+    REQUIRE(tabs != nullptr);
+    CHECK(name_of(tabs->tabIcon(0)) == "mdi2f-folder");
+    auto* plus = f.window->left().findChild<QToolButton*>(QStringLiteral("new-tab"));
+    REQUIRE(plus != nullptr);
+    CHECK(name_of(plus->icon()) == "mdi2p-plus");
+    CHECK(plus->text() == QStringLiteral("+"));
+    auto* sort = f.window->tab()->findChild<QToolButton*>(QStringLiteral("sort-button"));
+    REQUIRE(sort != nullptr);
+    CHECK(name_of(sort->icon()) == "mdi2s-sort-ascending");
+    auto* view = f.window->tab()->findChild<QToolButton*>(QStringLiteral("view-button"));
+    REQUIRE(view != nullptr);
+    CHECK(name_of(view->icon()) == "mdi2t-table");  // Details
+    auto* filter = f.window->tab()->findChild<QLineEdit*>(QStringLiteral("filter-field"));
+    REQUIRE(filter != nullptr);
+    bool magnifier = false;
+    for (QAction* a : filter->actions()) {
+        magnifier = magnifier || name_of(a->icon()) == "mdi2m-magnify";
+    }
+    CHECK(magnifier);
 }

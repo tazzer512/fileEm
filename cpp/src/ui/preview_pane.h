@@ -15,6 +15,8 @@
 #include <QWidget>
 #include <vector>
 
+#include "ui/mdi.h"
+
 namespace fileem::ui {
 
 class ImageCanvas;
@@ -76,7 +78,7 @@ protected:
 private:
     void apply_zoom();
     void set_tools_enabled(bool on);
-    QToolButton* make_button(const QString& text, const QString& tip, const QString& id);
+    QToolButton* make_button(mdi::Name icon, const QString& tip, const QString& id);
 
     QLabel* title_ = nullptr;
     QToolButton* dock_ = nullptr;

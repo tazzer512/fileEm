@@ -46,6 +46,9 @@ std::string_view fallback_token(std::string_view cls) {
     if (cls == "icon-missing") {
         return "danger";
     }
+    if (cls == "icon-checked") {
+        return "accent-text";
+    }
     return {};
 }
 
@@ -142,16 +145,16 @@ class GlyphEngine final : public QIconEngine {
 public:
     GlyphEngine(char32_t code, std::string cls) : code_(code), cls_(std::move(cls)) {}
 
-    void paint(QPainter* painter, const QRect& rect, QIcon::Mode mode, QIcon::State) override {
+    void paint(QPainter* painter, const QRect& rect, QIcon::Mode mode, QIcon::State state) override {
         const qreal dpr = painter->device() != nullptr ? painter->device()->devicePixelRatioF() : 1.0;
-        const QPixmap pm = render(code_, cls_, mode, rect.size(), dpr);
+        const QPixmap pm = render(code_, tint(state), mode, rect.size(), dpr);
         painter->drawPixmap(rect, pm);
     }
-    QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State) override {
-        return render(code_, cls_, mode, size, 1.0);
+    QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State state) override {
+        return render(code_, tint(state), mode, size, 1.0);
     }
-    QPixmap scaledPixmap(const QSize& size, QIcon::Mode mode, QIcon::State, qreal scale) override {
-        return render(code_, cls_, mode, size, scale);
+    QPixmap scaledPixmap(const QSize& size, QIcon::Mode mode, QIcon::State state, qreal scale) override {
+        return render(code_, tint(state), mode, size, scale);
     }
     QSize actualSize(const QSize& size, QIcon::Mode, QIcon::State) override {
         const int side = std::min(size.width(), size.height());
@@ -170,6 +173,13 @@ public:
     bool isNull() override { return false; }
 
 private:
+    /// A checked item (the current view in a menu, a toolbar toggle that is on) is drawn in the accent colour:
+    /// with an icon, menus show no check mark of their own in every style.
+    std::string_view tint(QIcon::State state) const {
+        return state == QIcon::On && (cls_.empty() || cls_ == "toolbar") ? std::string_view("icon-checked")
+                                                                         : std::string_view(cls_);
+    }
+
     char32_t code_;
     std::string cls_;
 };
@@ -194,7 +204,7 @@ QColor color(std::string_view style_class, QIcon::Mode mode) {
         c.setAlphaF(c.alphaF() * 0.45f);
         return c;
     }
-    if (mode == QIcon::Selected && style_class.empty()) {
+    if (mode == QIcon::Selected && (style_class.empty() || style_class == "icon-checked")) {
         return text_color(QPalette::Active, QPalette::HighlightedText);
     }
     return class_color(style_class);
@@ -217,7 +227,16 @@ std::string_view category_icon(file_types::Category category, bool linked_folder
 }  // namespace
 
 QIcon for_category(file_types::Category category, bool linked_folder) {
-    return icon_named(category_icon(category, linked_folder), file_types::info(category).style_class);
+    // one QIcon per type (they draw in the theme's colours when painted, so they never go stale); on the heap and
+    // never freed: a static QIcon would outlive the QApplication
+    constexpr int kCount = static_cast<int>(file_types::Category::Link) + 2;  // + the linked folder
+    static auto* cache = new std::array<QIcon, kCount>();
+    const int slot = linked_folder && category == file_types::Category::Folder ? kCount - 1 : static_cast<int>(category);
+    QIcon& icon = (*cache)[static_cast<std::size_t>(slot)];
+    if (icon.isNull()) {
+        icon = icon_named(category_icon(category, linked_folder), file_types::info(category).style_class);
+    }
+    return icon;
 }
 
 QPixmap pixmap(file_types::Category category, bool linked_folder, int px, qreal dpr) {

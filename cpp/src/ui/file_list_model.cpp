@@ -7,6 +7,7 @@
 
 #include "core/formats.h"
 #include "ui/qt_text.h"
+#include "ui/mdi.h"
 
 namespace fileem::ui {
 
@@ -65,8 +66,7 @@ QVariant FileListModel::data(const QModelIndex& index, int role) const {
             return {};
         case Qt::DecorationRole:
             if (column == Column::Name) {
-                QStyle* style = QApplication::style();
-                return style->standardIcon(e.is_directory() ? QStyle::SP_DirIcon : QStyle::SP_FileIcon);
+                return mdi::for_category(e.category(), e.is_directory() && e.is_symlink());
             }
             return {};
         case Qt::TextAlignmentRole:

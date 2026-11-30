@@ -77,7 +77,8 @@ inline constexpr int kToolbarSize = 18;
 
 /// An icon in the colour of `style_class` (Java's colour classes: "icon-folder", "icon-quick", ...; empty is the
 /// text colour, "toolbar" the toolbar's). Disabled icons are drawn in the disabled text colour, selected ones (Qt's
-/// Selected mode) in the selection's text colour when they use the text colour.
+/// Selected mode) in the selection's text colour when they use the text colour, checked ones (QIcon::On: the current
+/// view in a menu, a toolbar toggle that is on) in the accent colour.
 QIcon icon(Name name, std::string_view style_class = {});
 /// The same for a name known only at run time; a null icon for a name the font lacks (tests check all of them).
 QIcon icon_named(std::string_view name, std::string_view style_class = {});

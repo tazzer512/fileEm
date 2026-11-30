@@ -18,6 +18,7 @@
 #include "ui/main_window.h"
 #include "ui/qt_text.h"
 #include "ui/services.h"
+#include "ui/mdi.h"
 
 namespace fileem::ui {
 
@@ -65,6 +66,16 @@ BookmarksWindow::BookmarksWindow(MainWindow& main, Services& services, Bookmarks
     up_ = action_button(QStringLiteral("Move up"), this);
     down_ = action_button(QStringLiteral("Move down"), this);
     auto* close = action_button(QStringLiteral("Close"), this);
+    // Java's BookmarksDialog buttons: icon and text (Close has none)
+    const auto with_icon = [](QPushButton* b, mdi::Name icon) {
+        b->setIcon(mdi::icon(icon));
+        b->setProperty("icon-id", mdi::id(icon));
+    };
+    with_icon(open_, "mdi2f-folder-open");
+    with_icon(rename_, "mdi2p-pencil");
+    with_icon(remove_, "mdi2b-bookmark-remove");
+    with_icon(up_, "mdi2a-arrow-up");
+    with_icon(down_, "mdi2a-arrow-down");
 
     auto* buttons = new QVBoxLayout;
     buttons->setSpacing(6);
@@ -151,11 +162,11 @@ void BookmarksWindow::reload() {
     const fs::path keep = selected_path();
     const QSignalBlocker block(list_);
     list_->clear();
-    QStyle* st = style();
     for (const Bookmark& b : bookmarks_.items()) {
         const bool exists = missing_.count(b.path) == 0;
         const std::string where = fs_util::to_utf8(b.path) + (exists ? "" : "  (not found)");
-        auto* item = new QListWidgetItem(st->standardIcon(exists ? QStyle::SP_DirLinkIcon : QStyle::SP_MessageBoxWarning),
+        auto* item = new QListWidgetItem(exists ? mdi::icon("mdi2b-bookmark", "icon-bookmark")
+                                                : mdi::icon("mdi2b-bookmark-remove", "icon-missing"),
                                          qstr(b.name + "\n" + where), list_);
         item->setData(kPathRole, QString::fromStdU16String(b.path.u16string()));
         item->setToolTip(plain_tooltip(qstr(fs_util::to_utf8(b.path))));

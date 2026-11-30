@@ -23,7 +23,7 @@
 #include "ui/context_menu.h"
 #include "ui/menu_model.h"
 #include "ui/qt_text.h"
-#include "ui/view_icons.h"
+#include "ui/mdi.h"
 
 namespace fileem::ui {
 
@@ -102,6 +102,7 @@ FileTab::FileTab(Services& services, std::function<bool()> show_hidden, const fs
     filter_->setObjectName(QStringLiteral("filter-field"));
     filter_->setPlaceholderText(QStringLiteral("Filter (*, ?)"));
     filter_->setClearButtonEnabled(true);
+    filter_->addAction(mdi::icon("mdi2m-magnify", "icon-text"), QLineEdit::LeadingPosition);
     {
         // about 70% of a default text field's width
         QLineEdit probe;
@@ -134,11 +135,13 @@ FileTab::FileTab(Services& services, std::function<bool()> show_hidden, const fs
     smaller_ = new QToolButton(this);
     smaller_->setObjectName(QStringLiteral("size-smaller"));
     smaller_->setToolTip(QStringLiteral("Smaller items (Ctrl+\u2212)"));
-    smaller_->setProperty("icon-id", icons::magnify_name(false));
+    smaller_->setIcon(mdi::icon("mdi2m-magnify-minus-outline"));
+    smaller_->setProperty("icon-id", mdi::id("mdi2m-magnify-minus-outline"));
     bigger_ = new QToolButton(this);
     bigger_->setObjectName(QStringLiteral("size-bigger"));
     bigger_->setToolTip(QStringLiteral("Bigger items (Ctrl++)"));
-    bigger_->setProperty("icon-id", icons::magnify_name(true));
+    bigger_->setIcon(mdi::icon("mdi2m-magnify-plus-outline"));
+    bigger_->setProperty("icon-id", mdi::id("mdi2m-magnify-plus-outline"));
     for (QToolButton* b : {smaller_, bigger_}) {
         b->setAutoRaise(true);
         b->setFocusPolicy(Qt::NoFocus);
@@ -213,7 +216,8 @@ FileTab::FileTab(Services& services, std::function<bool()> show_hidden, const fs
     });
 
     update_predicate();
-    update_icons();
+    update_view_button();
+    update_sort_button();
     update_size_buttons();
     // a restored folder may be gone, or on a mount that hangs: the job finds the nearest existing one
     go(initial, std::nullopt, true, 0, false, true);
@@ -776,21 +780,6 @@ void FileTab::update_size_buttons() {
     updating_slider_ = false;
 }
 
-void FileTab::update_icons() {
-    const QColor color = palette().color(QPalette::ButtonText);
-    smaller_->setIcon(icons::magnify(false, color));
-    bigger_->setIcon(icons::magnify(true, color));
-    update_view_button();
-    update_sort_button();
-}
-
-void FileTab::changeEvent(QEvent* event) {
-    QWidget::changeEvent(event);
-    if (event->type() == QEvent::PaletteChange && smaller_ != nullptr && sort_button_ != nullptr) {
-        update_icons();  // the icons are drawn in the text colour: the theme or mode changed
-    }
-}
-
 QToolButton* FileTab::make_menu_button(const QString& tip, const QString& object_name) {
     auto* b = new QToolButton(this);
     b->setObjectName(object_name);
@@ -802,14 +791,15 @@ QToolButton* FileTab::make_menu_button(const QString& tip, const QString& object
 }
 
 void FileTab::update_view_button() {
-    view_button_->setIcon(icons::view(mode_, palette().color(QPalette::ButtonText)));
+    view_button_->setIcon(mdi::icon_named(view::info(mode_).icon));
     view_button_->setProperty("icon-id", QString::fromLatin1(view::info(mode_).icon));
 }
 
 void FileTab::update_sort_button() {
     const columns::Sort& sort = table_->sort();
-    sort_button_->setIcon(icons::sort(sort.ascending, palette().color(QPalette::ButtonText)));
-    sort_button_->setProperty("icon-id", icons::sort_name(sort.ascending));
+    const mdi::Name icon = sort.ascending ? mdi::Name("mdi2s-sort-ascending") : mdi::Name("mdi2s-sort-descending");
+    sort_button_->setIcon(mdi::icon(icon));
+    sort_button_->setProperty("icon-id", mdi::id(icon));
     sort_button_->setToolTip(
         sort.column ? qstr(std::string("Sort by ") + columns::info(*sort.column).title +
                            (sort.ascending ? ", ascending" : ", descending"))

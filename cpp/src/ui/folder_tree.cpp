@@ -16,6 +16,7 @@
 #include "core/fs_util.h"
 #include "core/os.h"
 #include "ui/dnd.h"
+#include "ui/mdi.h"
 #include "ui/qt_text.h"
 
 namespace fileem::ui {
@@ -74,7 +75,7 @@ public:
         const QColor text = option.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
         const Parts p = parts(option, index);
         if (!p.eject.isEmpty()) {
-            paint_eject(painter, p.eject, text, index.data(EjectingRole).toBool());
+            paint_eject(painter, p.eject, selected, index.data(EjectingRole).toBool());
         }
         const QString extra = index.data(ExtraRole).toString();
         if (!extra.isEmpty()) {
@@ -108,21 +109,11 @@ public:
     }
 
 private:
-    /// The eject symbol: a triangle over a bar, muted while the drive is being ejected.
-    static void paint_eject(QPainter* painter, const QRect& r, QColor color, bool disabled) {
-        painter->save();
-        painter->setRenderHint(QPainter::Antialiasing);
-        color.setAlphaF(disabled ? 0.3f : 0.85f);
-        painter->setPen(Qt::NoPen);
-        painter->setBrush(color);
-        const qreal l = r.left() + 4;
-        const qreal w = r.width() - 8;
-        const qreal top = r.top() + 4;
-        QPolygonF triangle;
-        triangle << QPointF(l, top + 6) << QPointF(l + w / 2, top) << QPointF(l + w, top + 6);
-        painter->drawPolygon(triangle);
-        painter->drawRect(QRectF(l, top + 8, w, 2));
-        painter->restore();
+    /// Java's eject button: the "mdi2e-eject" icon (14 px), disabled while the drive is being ejected.
+    static void paint_eject(QPainter* painter, const QRect& r, bool selected, bool disabled) {
+        const QRect icon(r.center().x() - 6, r.center().y() - 6, 14, 14);
+        mdi::icon("mdi2e-eject").paint(painter, icon, Qt::AlignCenter,
+                                         disabled ? QIcon::Disabled : (selected ? QIcon::Selected : QIcon::Normal));
     }
 };
 

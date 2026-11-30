@@ -106,7 +106,6 @@ private:
     bool columns() const { return layout_.columns(); }
     void items_changed();
     void relayout();
-    void rebuild_icons();
     void want_thumbnails();
     double measure_list_column() const;
     void paint_item(QPainter& p, int row, const QRect& cell);
@@ -129,8 +128,6 @@ private:
     grid::Layout layout_;
     /// List's column width, measured once per change of the items (-1: stale).
     double list_col_ = -1;
-    QPixmap dir_icon_;
-    QPixmap file_icon_;
     std::vector<std::pair<long, long>> seen_;
     std::pair<long, long> wanted_{0, -1};
 

@@ -3,6 +3,7 @@
 #include <QAction>
 #include <QFont>
 
+#include "ui/mdi.h"
 #include "ui/qt_text.h"
 
 namespace fileem::ui {
@@ -20,12 +21,15 @@ void fill(QMenu* menu, const menu::Items& items, const std::function<void(const 
             text += QLatin1Char('\t') + qstr(item.hint);
         }
         if (item.is_submenu()) {
-            QMenu* sub = menu->addMenu(text);
+            QMenu* sub = menu->addMenu(mdi::icon_named(item.icon), text);
             sub->menuAction()->setEnabled(item.enabled);
             fill(sub, item.children, run);
             continue;
         }
-        QAction* a = menu->addAction(text);
+        QAction* a = menu->addAction(mdi::icon_named(item.icon), text);
+        if (!item.icon.empty()) {
+            a->setProperty("icon-id", qstr(item.icon));
+        }
         a->setEnabled(item.enabled);
         if (item.checkable) {
             a->setCheckable(true);

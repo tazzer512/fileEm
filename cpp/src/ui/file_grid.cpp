@@ -15,6 +15,7 @@
 #include "core/marquee.h"
 #include "ui/dnd.h"
 #include "ui/qt_text.h"
+#include "ui/mdi.h"
 
 namespace fileem::ui {
 
@@ -45,7 +46,6 @@ FileGrid::FileGrid(FileTable& table, Thumbnails& thumbnails, QWidget* parent)
     connect(&model_, &QAbstractItemModel::rowsRemoved, this, [this] { items_changed(); });
     connect(table_.selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] { update(); });
     connect(table_.selectionModel(), &QItemSelectionModel::currentChanged, this, [this] { update(); });
-    rebuild_icons();
     relayout();
 }
 
@@ -62,7 +62,6 @@ void FileGrid::set_mode(view::Mode mode) {
     mode_ = mode;
     bar_->setValue(0);
     list_col_ = -1;
-    rebuild_icons();
     relayout();
     update();
 }
@@ -73,20 +72,12 @@ void FileGrid::set_size_steps(double steps) {
     if (icon_px() == before) {
         return;
     }
-    rebuild_icons();
     relayout();
     update();
     const int lead = table_.focused_row();
     if (lead >= 0) {
         ensure_visible(lead);
     }
-}
-
-void FileGrid::rebuild_icons() {
-    const int px = icon_px();
-    const qreal dpr = devicePixelRatioF();
-    dir_icon_ = style()->standardIcon(QStyle::SP_DirIcon).pixmap(QSize(px, px), dpr);
-    file_icon_ = style()->standardIcon(QStyle::SP_FileIcon).pixmap(QSize(px, px), dpr);
 }
 
 void FileGrid::items_changed() {
@@ -329,8 +320,8 @@ void FileGrid::paint_item(QPainter& p, int row, const QRect& cell) {
         const QRect t(icon_box.x() + (px - s.width()) / 2, icon_box.y() + (px - s.height()) / 2, s.width(), s.height());
         p.drawImage(t, *thumb);
     } else {
-        const QPixmap& icon = e.is_directory() ? dir_icon_ : file_icon_;
-        p.drawPixmap(icon_box, icon);
+        // the file type's icon in its colour (cached per type, size and colour: a theme change draws the new one)
+        p.drawPixmap(icon_box, mdi::pixmap(e.category(), e.is_directory() && e.is_symlink(), px, devicePixelRatioF()));
     }
 
     p.setFont(font());
@@ -409,7 +400,6 @@ void FileGrid::changeEvent(QEvent* event) {
     QWidget::changeEvent(event);
     if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange ||
         event->type() == QEvent::PaletteChange) {
-        rebuild_icons();
         list_col_ = -1;
         relayout();
         update();

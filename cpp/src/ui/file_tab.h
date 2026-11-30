@@ -156,7 +156,6 @@ signals:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
-    void changeEvent(QEvent* event) override;
 
 private:
     struct WatchSlot {
@@ -186,7 +185,6 @@ private:
     void restore_selection(const std::vector<std::filesystem::path>& paths, bool scroll);
     FileGrid& ensure_grid();
     void update_size_buttons();
-    void update_icons();
     void update_view_button();
     void update_sort_button();
     QToolButton* make_menu_button(const QString& tip, const QString& object_name);

@@ -13,6 +13,7 @@
 #include "core/fs_util.h"
 #include "core/listing.h"
 #include "core/os.h"
+#include "ui/mdi.h"
 #include "ui/qt_text.h"
 
 namespace fileem::ui {
@@ -59,12 +60,28 @@ int TreeNode::row() const {
     return 0;
 }
 
+namespace {
+/// Java's FolderTree: a USB stick, a network share or a disk.
+std::string volume_icon(platform::VolumeKind kind) {
+    switch (kind) {
+        case platform::VolumeKind::Removable:
+            return "mdi2u-usb-flash-drive";
+        case platform::VolumeKind::Network:
+            return "mdi2s-server-network";
+        default:
+            return "mdi2h-harddisk";
+    }
+}
+}  // namespace
+
 TreeModel::TreeModel(Services& services, std::function<bool()> show_hidden, QObject* parent)
     : QAbstractItemModel(parent), services_(services), show_hidden_(std::move(show_hidden)) {
     root_ = std::make_unique<TreeNode>(TreeNode::Kind::Header, fs::path(), "");
     auto quick = std::make_unique<TreeNode>(TreeNode::Kind::Header, fs::path(), "Quick access");
     auto volumes = std::make_unique<TreeNode>(TreeNode::Kind::Header, fs::path(),
                                               platform::volumes::section_title(os::is_windows()));
+    quick->icon = "mdi2s-star";
+    volumes->icon = "mdi2l-laptop";
     quick_header_ = quick.get();
     volumes_header_ = volumes.get();
     quick->parent = root_.get();
@@ -72,6 +89,7 @@ TreeModel::TreeModel(Services& services, std::function<bool()> show_hidden, QObj
     root_->children.push_back(std::move(quick));
     root_->children.push_back(std::move(volumes));
     detached_bookmarks_ = std::make_unique<TreeNode>(TreeNode::Kind::Header, fs::path(), "Bookmarks");
+    detached_bookmarks_->icon = "mdi2b-bookmark-multiple";
     bookmarks_header_ = detached_bookmarks_.get();
     set_quick_access({places::home_place(os::home())});
 }
@@ -163,22 +181,22 @@ QVariant TreeModel::data(const QModelIndex& index, int role) const {
     switch (role) {
         case Qt::DisplayRole:
             return n->kind == TreeNode::Kind::Loading ? QStringLiteral("Loading…") : qstr(n->label);
-        case Qt::DecorationRole: {
-            QStyle* style = QApplication::style();
+        case Qt::DecorationRole:
+            // Java's TreeNode icons and colour classes
             switch (n->kind) {
+                case TreeNode::Kind::Header:
+                    return n->icon.empty() ? QVariant() : QVariant(mdi::icon_named(n->icon, "icon-header"));
                 case TreeNode::Kind::Quick:
-                    return style->standardIcon(n->parent == quick_header_ && n->row() == 0 ? QStyle::SP_DirHomeIcon
-                                                                                           : QStyle::SP_DirIcon);
+                    return mdi::icon_named(n->icon, "icon-quick");
                 case TreeNode::Kind::Volume:
-                    return style->standardIcon(QStyle::SP_DriveHDIcon);
+                    return mdi::icon_named(n->icon, "icon-volume");
                 case TreeNode::Kind::Folder:
-                    return style->standardIcon(QStyle::SP_DirIcon);
+                    return mdi::for_category(file_types::Category::Folder);
                 case TreeNode::Kind::Bookmark:
-                    return style->standardIcon(QStyle::SP_DirLinkIcon);
+                    return mdi::icon("mdi2b-bookmark", "icon-bookmark");
                 default:
                     return {};
             }
-        }
         case Qt::FontRole: {
             QFont f = QApplication::font();
             if (n->kind == TreeNode::Kind::Header || (n->is_folder() && on_path(n))) {
@@ -403,12 +421,14 @@ void TreeModel::set_quick_access(const std::vector<places::Place>& places) {
         quick_header_, wanted,
         [&](std::size_t i) {
             TreeNode* n = make_folder(TreeNode::Kind::Quick, places[i].path, places[i].label);
+            n->icon = places[i].icon;
             return std::unique_ptr<TreeNode>(n);
         },
         [&](TreeNode& n, std::size_t i) {
-            if (n.label != places[i].label) {
+            if (n.label != places[i].label || n.icon != places[i].icon) {
                 n.label = places[i].label;
-                changed(&n, {Qt::DisplayRole});
+                n.icon = places[i].icon;
+                changed(&n, {Qt::DisplayRole, Qt::DecorationRole});
             }
         });
 }
@@ -428,15 +448,19 @@ void TreeModel::set_volumes(const std::vector<platform::Volume>& volumes) {
             TreeNode* n = make_folder(TreeNode::Kind::Volume, volumes[i].root, volumes[i].label);
             n->extra = extra_of(volumes[i]);
             n->ejectable = volumes[i].ejectable;
+            n->icon = volume_icon(volumes[i].kind);
             return std::unique_ptr<TreeNode>(n);
         },
         [&](TreeNode& n, std::size_t i) {
             const std::string extra = extra_of(volumes[i]);
-            if (n.label != volumes[i].label || n.extra != extra || n.ejectable != volumes[i].ejectable) {
+            const std::string icon = volume_icon(volumes[i].kind);
+            if (n.label != volumes[i].label || n.extra != extra || n.ejectable != volumes[i].ejectable ||
+                n.icon != icon) {
                 n.label = volumes[i].label;
                 n.extra = extra;
                 n.ejectable = volumes[i].ejectable;
-                changed(&n, {Qt::DisplayRole, ExtraRole, EjectableRole});
+                n.icon = icon;
+                changed(&n, {Qt::DisplayRole, ExtraRole, EjectableRole, Qt::DecorationRole});
             }
         });
 }
