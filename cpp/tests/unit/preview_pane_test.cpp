@@ -15,6 +15,8 @@
 #include <QPlainTextEdit>
 #include <QWheelEvent>
 #include <QTest>
+#include <QMediaPlayer>
+#include <QSlider>
 #include <QToolButton>
 #include <atomic>
 #include <catch2/catch_approx.hpp>
@@ -33,6 +35,7 @@
 #include "ui/main_window.h"
 #include "ui/properties_window.h"
 #include "ui/preview_window.h"
+#include "ui/video_view.h"
 
 #ifndef _WIN32
 #include <unistd.h>
@@ -852,4 +855,107 @@ TEST_CASE("the image information: a summary next to its button, the details in a
     CHECK_FALSE(info->isVisible());
     CHECK(f.pane().info_summary().isEmpty());
     CHECK_FALSE(f.pane().button(QStringLiteral("preview-rotate-right"))->isEnabled());
+}
+
+namespace {
+
+/// Whether the canvas's picture is mostly `colour` (0xRRGGBB; JPEG frames are a little off).
+bool shows_colour(const PreviewPane& pane, std::uint32_t colour) {
+    const QImage& img = pane.image();
+    if (img.isNull()) {
+        return false;
+    }
+    const QColor c = img.pixelColor(img.width() / 2, img.height() / 2);
+    const auto near = [](int a, int b) { return std::abs(a - b) < 40; };
+    return near(c.red(), static_cast<int>(colour >> 16 & 0xff)) && near(c.green(), static_cast<int>(colour >> 8 & 0xff)) &&
+           near(c.blue(), static_cast<int>(colour & 0xff));
+}
+
+/// 3 s at 10 frames a second: a second red, a second green, a second blue.
+fixtures::Bytes rgb_video() {
+    std::vector<std::uint32_t> colours;
+    for (const std::uint32_t c : {0xff0000u, 0x00ff00u, 0x0000ffu}) {
+        colours.insert(colours.end(), 10, c);
+    }
+    return fixtures::mjpeg_avi(64, 48, 10, colours);
+}
+
+}  // namespace
+
+TEST_CASE("a video plays in the preview: first frame, play, pause, seek and its information", "[ui][qt][preview][video]") {
+    Fixture f;
+    write_bytes(f.dir / "clip.avi", rgb_video());
+    write(f.dir / "notes.txt", "text");
+    f.start();
+    f.on();
+    f.select("clip.avi");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Video; }));
+    ui::VideoView* video = f.pane().video();
+    CHECK(video->isVisible());
+    // paused on its first frame, fitted like a picture
+    REQUIRE(wait_for([&] { return shows_colour(f.pane(), 0xff0000); }));
+    CHECK_FALSE(video->playing());
+    CHECK(f.pane().image().size() == QSize(64, 48));
+    CHECK(f.pane().button(QStringLiteral("preview-zoom-in"))->isEnabled());
+    CHECK_FALSE(f.pane().button(QStringLiteral("preview-rotate-left"))->isEnabled());  // turning is for pictures
+    REQUIRE(wait_for([&] { return f.pane().info_summary().startsWith(QStringLiteral("64 × 48 · AVI · 0:03 · ")); }));
+    bool has_duration = false;
+    for (const auto& [label, value] : f.pane().info_rows()) {
+        has_duration = has_duration || (label == QStringLiteral("Duration") && value == QStringLiteral("0:03"));
+    }
+    CHECK(has_duration);
+
+    // play: the frames move on (green after a second)
+    auto* play = video->findChild<QToolButton*>(QStringLiteral("preview-video-play"));
+    REQUIRE(play != nullptr);
+    QTest::mouseClick(play, Qt::LeftButton);
+    REQUIRE(wait_for([&] { return video->playing(); }));
+    CHECK(play->toolTip() == QStringLiteral("Pause"));
+    REQUIRE(wait_for([&] { return shows_colour(f.pane(), 0x00ff00) && video->position() > 1000; }));
+    QTest::mouseClick(play, Qt::LeftButton);
+    REQUIRE(wait_for([&] { return !video->playing(); }));
+    const auto time = video->findChild<QLabel*>(QStringLiteral("preview-video-time"));
+    REQUIRE(time != nullptr);
+    CHECK(time->text().endsWith(QStringLiteral(" / 0:03")));
+
+    // a seek while paused shows that frame; a click on the picture plays
+    video->seek(2500);
+    REQUIRE(wait_for([&] { return shows_colour(f.pane(), 0x0000ff); }));
+    QWidget* canvas = f.pane().findChild<QWidget*>(QStringLiteral("preview-canvas"));
+    REQUIRE(canvas != nullptr);
+    QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, QPoint(5, 5));
+    REQUIRE(wait_for([&] { return video->playing() || video->player()->mediaStatus() == QMediaPlayer::EndOfMedia; }));
+
+    // another file stops it and hides the bar
+    f.select("notes.txt");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text; }));
+    CHECK_FALSE(video->is_open());
+    CHECK_FALSE(video->playing());
+    CHECK_FALSE(video->isVisible());
+    CHECK(video->player()->source().isEmpty());
+}
+
+TEST_CASE("a file that isn't a playable video says so", "[ui][qt][preview][video]") {
+    Fixture f;
+    write(f.dir / "broken.mp4", std::string(4096, 'x'));
+    f.start();
+    f.on();
+    f.select("broken.mp4");
+    REQUIRE(wait_for([&] { return f.pane().message().contains(QStringLiteral("Cannot play this video")); }));
+    CHECK(f.pane().message().startsWith(QStringLiteral("broken.mp4\n")));
+    CHECK_FALSE(f.pane().video()->is_open());
+    CHECK_FALSE(f.pane().video()->isVisible());
+}
+
+TEST_CASE("switching the preview off pauses its video", "[ui][qt][preview][video]") {
+    Fixture f;
+    write_bytes(f.dir / "clip.avi", rgb_video());
+    f.start();
+    f.on();
+    f.select("clip.avi");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Video && !f.pane().image().isNull(); }));
+    f.pane().video()->play();
+    REQUIRE(wait_for([&] { return f.pane().video()->playing(); }));
+    f.preview().set_enabled(false);
+    REQUIRE(wait_for([&] { return !f.pane().video()->playing(); }));
 }

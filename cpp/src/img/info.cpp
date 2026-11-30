@@ -90,4 +90,58 @@ Info describe(const FileEntry& entry, int width, int height, std::span<const std
     return out;
 }
 
+std::string clock(long long ms) {
+    const long long total = std::max(0LL, ms) / 1000;
+    const long long h = total / 3600;
+    const long long m = total / 60 % 60;
+    const long long sec = total % 60;
+    const auto two = [](long long v) { return (v < 10 ? "0" : "") + std::to_string(v); };
+    return h > 0 ? std::to_string(h) + ":" + two(m) + ":" + two(sec) : std::to_string(total / 60) + ":" + two(sec);
+}
+
+Info describe_video(const FileEntry& entry, const VideoFacts& facts) {
+    Info out;
+    std::string ext = entry.extension();
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::string pixels;
+    if (facts.width > 0 && facts.height > 0) {
+        pixels = std::to_string(facts.width) + " × " + std::to_string(facts.height);
+        out.rows.push_back({"Dimensions", pixels + " pixels"});
+    }
+    const std::string duration = facts.duration_ms > 0 ? clock(facts.duration_ms) : std::string();
+    if (!duration.empty()) {
+        out.rows.push_back({"Duration", duration});
+    }
+    if (facts.frame_rate > 0 && facts.frame_rate < 10000) {
+        char buf[32];  // never a locale's comma
+        std::string fps(buf, std::to_chars(buf, buf + sizeof buf, facts.frame_rate, std::chars_format::fixed, 2).ptr);
+        while (fps.back() == '0') {
+            fps.pop_back();
+        }
+        if (fps.back() == '.') {
+            fps.pop_back();
+        }
+        out.rows.push_back({"Frame rate", fps + " frames per second"});
+    }
+    if (!facts.video_codec.empty()) {
+        out.rows.push_back({"Video codec", facts.video_codec});
+    }
+    if (!facts.audio_codec.empty()) {
+        out.rows.push_back({"Audio codec", facts.audio_codec});
+    }
+    out.summary = pixels;
+    for (const std::string& part : {format_name(ext), duration, formats::size(entry.size())}) {
+        if (!part.empty()) {
+            out.summary += (out.summary.empty() ? "" : " · ") + part;
+        }
+    }
+    out.rows.push_back({"Type", file_types::description(ext, file_types::category(ext, false))});
+    out.rows.push_back({"File size", formats::size_with_exact(entry.size())});
+    if (entry.modified()) {
+        out.rows.push_back({"Modified", formats::date_long(entry.modified())});
+    }
+    out.rows.push_back({"Folder", fs_util::to_utf8(entry.path().parent_path())});
+    return out;
+}
+
 }  // namespace fileem::img::info

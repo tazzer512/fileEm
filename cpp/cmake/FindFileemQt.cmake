@@ -25,5 +25,5 @@ if(FILEEM_SYSTEM_QT AND NOT Qt6_DIR)
     list(APPEND CMAKE_PREFIX_PATH ${_fileem_qt_hints})
 endif()
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Test)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Multimedia Test)
 message(STATUS "Qt ${Qt6_VERSION} from ${Qt6_DIR}")

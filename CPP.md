@@ -15,11 +15,12 @@ built and tested in CI (green since 2026-11-29: unit tests, scenarios, zip and M
 ## Prerequisites
 
 - CMake 3.28+, Ninja, a C++20 compiler: GCC 13+, Clang 17+ (Linux) or MSVC 17.10+ (Windows).
-- Qt 6.8 or newer (Core, Widgets). Catch2 v3, minizip-ng, zlib-ng and OpenJPEG are fetched by CMake at pinned
+- Qt 6.8 or newer (Core, Widgets, Multimedia with its FFmpeg plugin, for video in the preview). Catch2 v3, minizip-ng, zlib-ng and OpenJPEG are fetched by CMake at pinned
   tags (needs network and git on the first configure; no system zlib or minizip headers are used).
 - **Qt without sudo** (Linux and Windows): `pip install aqtinstall`, then
-  `aqt install-qt linux desktop 6.8.3 linux_gcc_64 -O ~/Qt` (Windows:
-  `aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -O %USERPROFILE%\Qt`). CMake finds
+  `aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtmultimedia -O ~/Qt` (Windows:
+  `aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtmultimedia -O %USERPROFILE%\Qt`; to add the module to
+  an existing install: `-m qtmultimedia --noarchives`). CMake finds
   `~/Qt/6.8.*/gcc_64` (or `msvc*_64`) by itself; otherwise set `QT_ROOT` (or `QT_ROOT_DIR`, which
   `install-qt-action` sets) or `CMAKE_PREFIX_PATH`.
 - **vcpkg instead** (`-DFILEEM_SYSTEM_QT=OFF`, with `CMAKE_TOOLCHAIN_FILE` of vcpkg): `vcpkg.json`
@@ -508,7 +509,19 @@ Showing the window hands the activation back to the main window and keys pressed
   lens, date taken, shutter speed, aperture, ISO, exposure compensation, focal length (and its 35 mm equivalent),
   exposure program, metering, flash, white balance, software; APEX shutter and aperture values stand in when a camera
   wrote only those; every offset bounds-checked, numbers never in the locale's format).
-- **Tests**: `preview_pane_test` (`[preview]`), the 14 scenarios of `ui/preview` (`steps/ui_preview_steps.cpp`);
+- **Video (C++ only)**: the extensions of the Video category (`mp4 mkv avi mov wmv webm m4v mpg mpeg flv 3gp ts`) are
+  `preview::Kind::Video`, played by `ui/video_view`: Qt Multimedia's `QMediaPlayer` (FFmpeg backend, its own threads, no
+  load job) decodes into a `QVideoSink`, and each frame goes as a `QImage` to the pane's picture canvas, so fit, zoom and
+  drag work as for a picture (no `QVideoWidget`: it needs a native window the offscreen platform lacks). A file opens
+  paused on its first frame; the bar under it has Play / Pause, a position slider (drag or click to seek), the time
+  ("0:12 / 1:05") and Mute; a click on the picture plays or pauses. Another file, switching the preview off or hiding it
+  stops or pauses it. The information button shows the dimensions, duration, frame rate, codecs, type, size, modified
+  and folder (`img::info::describe_video`, filled in as the player learns them); a file the player can't open gives
+  "Cannot play this video: <reason>". Packaging: `multimedia/libffmpegmediaplugin.so` and the FFmpeg libraries it
+  needs (it also pulls in Qt Quick and QML: the Linux dist folder grows to about 112 MB); windeployqt adds them on
+  Windows. Tests play a Motion-JPEG AVI that `fixtures::mjpeg_avi` writes (one colour per frame), so no video files and
+  no encoder are needed.
+- **Tests**: `preview_pane_test` (`[preview]`, `[video]`), the 14 scenarios of `ui/preview` (`steps/ui_preview_steps.cpp`);
   `rotate_test` (`[rotate]`, `[exif]`, `[info]`, `[rewrite]`: all eight orientations against `img::oriented`, crafted
   Exif blocks in both byte orders, hostile offsets, failed and read-only rewrites).
   `PreviewWindow::set_load_hook` stalls a load on its job thread (tests hold a decode there).

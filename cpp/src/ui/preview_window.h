@@ -92,6 +92,8 @@ private:
     void show_info(const FileEntry& e, const std::string& reason);
     /// Saves the shown picture turned `quarters` clockwise, in a job; errors in a dialog.
     void save_rotation(int quarters);
+    /// The shown video's information, from what its player knows so far.
+    void show_video_info();
     static bool same(const std::optional<FileEntry>& a, const std::optional<FileEntry>& b);
 
     Services& services_;

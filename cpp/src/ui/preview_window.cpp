@@ -6,6 +6,7 @@
 #include <QMoveEvent>
 #include <QResizeEvent>
 #include <QScreen>
+#include <QUrl>
 #include <QWindow>
 #include <algorithm>
 #include <atomic>
@@ -21,6 +22,7 @@
 #include "ui/dialogs.h"
 #include "ui/keep_above.h"
 #include "ui/qt_text.h"
+#include "ui/video_view.h"
 
 namespace fileem::ui {
 
@@ -107,6 +109,13 @@ PreviewWindow::PreviewWindow(Services& services, QWidget* owner, DockHost host)
     connect(pane_, &PreviewPane::dock_clicked, this, [this] { set_docked(!docked_); });
     connect(pane_, &PreviewPane::close_clicked, this, [this] { set_enabled(false); });
     connect(pane_, &PreviewPane::save_clicked, this, &PreviewWindow::save_rotation);
+    connect(pane_, &PreviewPane::video_facts_changed, this, &PreviewWindow::show_video_info);
+    connect(pane_, &PreviewPane::video_failed, this, [this](const QString& error) {
+        if (shown_ && kind_ == preview::Kind::Video) {
+            const FileEntry e = *shown_;
+            show_info(e, "Cannot play this video: " + utf8(error));
+        }
+    });
 
     docked_ = s.get_bool("preview.docked", false);
     pane_->set_docked(docked_);
@@ -324,6 +333,12 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
         pane_->show_message(qstr(e.name() + "\nFolder"));
         return;
     }
+    if (kind == preview::Kind::Video) {
+        // the player opens and decodes the file on its own threads; the facts fill in as they arrive
+        pane_->show_video(QUrl::fromLocalFile(qstr(fs_util::to_utf8(e.path()))));
+        show_video_info();
+        return;
+    }
     pane_->show_message(QStringLiteral("Loading…"));
     loading_ = true;
     Loader hook;
@@ -385,6 +400,14 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                 show_info(e, "Cannot read this file: " + error);
             }
         });
+}
+
+void PreviewWindow::show_video_info() {
+    if (!shown_ || kind_ != preview::Kind::Video || pane_->content() != PreviewPane::Content::Video) {
+        return;
+    }
+    const img::info::Info info = img::info::describe_video(*shown_, pane_->video()->facts());
+    pane_->set_info(qstr(info.summary), qt_rows(info));
 }
 
 // ---- saving a turned picture ----

@@ -96,6 +96,8 @@ const Step kind_step("a {word} with extension {string} previews as {string}", []
                 return "raw";
             case preview::Kind::ImageIo:
                 return "imageio";
+            case preview::Kind::Video:
+                return "video";
             case preview::Kind::Text:
                 return "text";
             case preview::Kind::Other:

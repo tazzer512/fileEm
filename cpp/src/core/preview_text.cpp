@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <system_error>
 
+#include "core/file_types.h"
 #include "core/fs_util.h"
 #include "core/image_extensions.h"
 #include "core/text.h"
@@ -48,6 +49,8 @@ Kind kind_of(std::string_view e, bool directory) {
         return Kind::Raw;
     if (image_ext::is_jpeg2000(e) || image_ext::is_netpbm(e))
         return Kind::ImageIo;
+    if (file_types::category(e, false) == file_types::Category::Video)
+        return Kind::Video;  // played by the pane (C++ only)
     return text_extensions().count(e) != 0 ? Kind::Text : Kind::Other;
 }
 

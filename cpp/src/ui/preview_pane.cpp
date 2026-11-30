@@ -1,10 +1,12 @@
 #include "ui/preview_pane.h"
 
+#include <QApplication>
 #include <QFontDatabase>
 #include <QFormLayout>
 #include <QScreen>
 #include <QTransform>
 #include <QFrame>
+#include <QHideEvent>
 #include <QHBoxLayout>
 #include <QMouseEvent>
 #include <QPainter>
@@ -17,6 +19,7 @@
 #include "core/preview_zoom.h"
 #include "ui/qt_text.h"
 #include "ui/mdi.h"
+#include "ui/video_view.h"
 
 namespace fileem::ui {
 
@@ -157,6 +160,30 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
     stack_->addWidget(scroll_);
     stack_->addWidget(text_);
     column->addWidget(stack_, 1);
+    video_ = new VideoView(this);
+    video_->hide();
+    column->addWidget(video_);
+    connect(video_, &VideoView::frame, this, [this](const QImage& frame) {
+        if (content_ != Content::Video) {
+            return;
+        }
+        const bool new_size = image_.size() != frame.size();
+        image_ = frame;
+        canvas_->set_image(frame);
+        if (new_size) {
+            apply_zoom();
+        }
+    });
+    connect(video_, &VideoView::facts_changed, this, [this] {
+        if (content_ == Content::Video) {
+            emit video_facts_changed();
+        }
+    });
+    connect(video_, &VideoView::failed, this, [this](const QString& error) {
+        if (content_ == Content::Video) {
+            emit video_failed(error);
+        }
+    });
     column->addWidget(line());
 
     // the picture's tools on one row, left-aligned: zoom, turning and saving, then the image information (button +
@@ -349,6 +376,7 @@ void PreviewPane::show_info_popup() {
 }
 
 void PreviewPane::show_message(const QString& message) {
+    stop_video();
     content_ = Content::Message;
     image_ = QImage();
     canvas_->set_image(QImage());
@@ -362,6 +390,7 @@ void PreviewPane::show_message(const QString& message) {
 }
 
 void PreviewPane::show_image(const QImage& image) {
+    stop_video();
     content_ = Content::Image;
     image_ = image;
     original_ = image;
@@ -374,6 +403,7 @@ void PreviewPane::show_image(const QImage& image) {
 }
 
 void PreviewPane::show_text(const QString& text) {
+    stop_video();
     content_ = Content::Text;
     image_ = QImage();
     canvas_->set_image(QImage());
@@ -387,6 +417,34 @@ void PreviewPane::show_text(const QString& text) {
     set_zoom(1);
     text_->horizontalScrollBar()->setValue(0);
     text_->verticalScrollBar()->setValue(0);
+}
+
+void PreviewPane::show_video(const QUrl& file) {
+    stop_video();
+    content_ = Content::Video;
+    image_ = QImage();
+    original_ = QImage();
+    rotation_ = 0;
+    text_->clear();
+    canvas_->set_image(QImage());
+    stack_->setCurrentWidget(scroll_);
+    set_info({}, {});
+    set_tools_enabled(true);
+    fitting_ = true;
+    video_->show();
+    video_->open(file);
+}
+
+void PreviewPane::stop_video() {
+    if (video_->is_open()) {
+        video_->close();
+    }
+    video_->hide();
+}
+
+void PreviewPane::hideEvent(QHideEvent* event) {
+    video_->pause();  // a hidden preview (switched off, the window closed) plays nothing
+    QWidget::hideEvent(event);
 }
 
 QString PreviewPane::text() const {
@@ -437,7 +495,7 @@ void PreviewPane::fit_to_window() {
 }
 
 void PreviewPane::apply_zoom() {
-    if (content_ == Content::Image && !image_.isNull()) {
+    if (shows_picture() && !image_.isNull()) {
         if (fitting_) {
             const QSize vp = scroll_->viewport()->size();
             zoom_ = pv::fit_zoom(image_.width(), image_.height(), vp.width(), vp.height());
@@ -452,7 +510,7 @@ void PreviewPane::apply_zoom() {
 
 bool PreviewPane::eventFilter(QObject* watched, QEvent* event) {
     if (watched == scroll_->viewport()) {
-        if (event->type() == QEvent::Resize && fitting_ && content_ == Content::Image) {
+        if (event->type() == QEvent::Resize && fitting_ && shows_picture()) {
             apply_zoom();
         } else if (event->type() == QEvent::Wheel) {
             auto* w = static_cast<QWheelEvent*>(event);
@@ -481,6 +539,7 @@ bool PreviewPane::eventFilter(QObject* watched, QEvent* event) {
         } else if (type == QEvent::MouseButtonPress && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton) {
             dragging_ = true;
             drag_from_ = static_cast<QMouseEvent*>(event)->globalPosition().toPoint();
+            press_at_ = drag_from_;
             drag_h_v_ = QPoint(scroll_->horizontalScrollBar()->value(), scroll_->verticalScrollBar()->value());
             canvas_->setCursor(Qt::ClosedHandCursor);
             return true;
@@ -492,6 +551,10 @@ bool PreviewPane::eventFilter(QObject* watched, QEvent* event) {
         } else if (type == QEvent::MouseButtonRelease && dragging_) {
             dragging_ = false;
             canvas_->setCursor(Qt::OpenHandCursor);
+            const QPoint moved = static_cast<QMouseEvent*>(event)->globalPosition().toPoint() - press_at_;
+            if (content_ == Content::Video && moved.manhattanLength() < QApplication::startDragDistance()) {
+                video_->toggle_play();  // a click, not a drag
+            }
             return true;
         }
     }

@@ -22,7 +22,8 @@ if(WIN32)
         DEPLOY_TOOL_OPTIONS --include-plugins qoffscreen)
 elseif(UNIX AND NOT APPLE)
     # Qt's generic deploy tool copies the libraries but no plugins on Linux: these are the ones the app loads by name
-    # (X11 and Wayland, the shells and decorations Wayland asks for, image formats, input methods, the desktop's file
+    # (X11 and Wayland, the shells and decorations Wayland asks for, image formats, FFmpeg for video (its av*
+    # libraries come with it), input methods, the desktop's file
     # dialogs and icons, offscreen for headless runs). Their own libraries (QtXcbQpa, QtWaylandClient ...) come with
     # them as additional modules.
     set(FILEEM_QT_PLUGIN_DIR "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_PLUGINS}")
@@ -38,7 +39,8 @@ elseif(UNIX AND NOT APPLE)
         platformthemes/libqxdgdesktopportal.so platformthemes/libqgtk3.so
         imageformats/libqgif.so imageformats/libqico.so imageformats/libqjpeg.so imageformats/libqsvg.so
         imageformats/libqtiff.so imageformats/libqwebp.so imageformats/libqwbmp.so imageformats/libqtga.so
-        iconengines/libqsvgicon.so)
+        iconengines/libqsvgicon.so
+        multimedia/libffmpegmediaplugin.so)
     set(FILEEM_QT_PLUGIN_FILES)
     foreach(plugin ${FILEEM_QT_PLUGINS})
         set(file "${FILEEM_QT_PLUGIN_DIR}/${plugin}")

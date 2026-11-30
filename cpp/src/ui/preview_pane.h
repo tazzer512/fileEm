@@ -1,6 +1,7 @@
 #pragma once
 // The preview's content (port of the node tree PreviewWindow builds): a header with the file name, the dock
-// and close buttons, the shown thing (a message, a picture in a scroll area, or text) and the tools row
+// and close buttons, the shown thing (a message, a picture in a scroll area, or text, or a video's
+// frames with its player bar) and the tools row
 // (zoom, turning, saving, the image information; dragging the picture pans it). It knows nothing about loading: PreviewWindow shows what it loaded here. The same widget lives in
 // the preview window and, docked, in the main window's splitter.
 
@@ -13,6 +14,7 @@
 #include <QScrollBar>
 #include <QStackedWidget>
 #include <QToolButton>
+#include <QUrl>
 #include <QWidget>
 #include <utility>
 #include <vector>
@@ -22,12 +24,13 @@
 namespace fileem::ui {
 
 class ImageCanvas;
+class VideoView;
 
 class PreviewPane : public QWidget {
     Q_OBJECT
 
 public:
-    enum class Content { Message, Image, Text };
+    enum class Content { Message, Image, Video, Text };
 
     explicit PreviewPane(QWidget* parent = nullptr);
 
@@ -41,6 +44,10 @@ public:
     void show_image(const QImage& image);
     /// Shows text at the normal size.
     void show_text(const QString& text);
+    /// Plays a video file on the picture canvas (its first frame shows, paused), with the player's bar under it.
+    void show_video(const QUrl& file);
+    /// The player (also for tests).
+    VideoView* video() const { return video_; }
 
     // ---- zoom ----
     /// Image: the scale of its pixels (1 = 100%). Text: the scale of the font.
@@ -92,11 +99,19 @@ signals:
     void close_clicked();
     /// Save, with the quarter turns clockwise (1-3) to keep.
     void save_clicked(int quarters);
+    /// The shown video's facts changed (video()->facts()).
+    void video_facts_changed();
+    /// The shown video can't be played.
+    void video_failed(const QString& error);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private:
+    /// A picture or a video's frame shows on the canvas.
+    bool shows_picture() const { return content_ == Content::Image || content_ == Content::Video; }
+    void stop_video();
     void apply_zoom();
     void set_tools_enabled(bool on);
     void update_image_tools();
@@ -110,6 +125,7 @@ private:
     QScrollArea* scroll_ = nullptr;
     ImageCanvas* canvas_ = nullptr;
     QPlainTextEdit* text_ = nullptr;
+    VideoView* video_ = nullptr;
     std::vector<QToolButton*> tools_;
     std::vector<QToolButton*> image_tools_;  // turning: pictures only
     QToolButton* save_ = nullptr;
@@ -131,6 +147,7 @@ private:
     bool dragging_ = false;
     QPoint drag_from_;
     QPoint drag_h_v_;
+    QPoint press_at_;  // where a press on the canvas started: a click without a drag plays or pauses a video
 };
 
 }  // namespace fileem::ui

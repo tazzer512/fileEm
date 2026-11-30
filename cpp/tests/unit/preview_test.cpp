@@ -16,6 +16,10 @@ TEST_CASE("PreviewTest.kindsByName", "[preview]") {
     CHECK(preview::kind_of("java", false) == Kind::Text);
     CHECK(preview::kind_of("md", false) == Kind::Text);
     CHECK(preview::kind_of("zip", false) == Kind::Other);
+    for (const char* video : {"mp4", "mkv", "avi", "mov", "webm", "m4v", "mpg", "wmv"}) {
+        INFO(video);
+        CHECK(preview::kind_of(video, false) == Kind::Video);  // C++ only: the pane plays them
+    }
     CHECK(preview::kind_of("", false) == Kind::Other);
     CHECK(preview::kind_of("cr2", false) == Kind::Raw);
     CHECK(preview::kind_of("jp2", false) == Kind::ImageIo);

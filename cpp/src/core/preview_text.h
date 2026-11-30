@@ -10,7 +10,7 @@
 
 namespace fileem::preview {
 
-enum class Kind { Image, Psd, Raw, ImageIo, Text, Folder, Other };
+enum class Kind { Image, Psd, Raw, ImageIo, Video, Text, Folder, Other };
 
 /// Text is shown up to this much; the window says when a file is longer.
 inline constexpr std::size_t MAX_TEXT_BYTES = 256 * 1024;

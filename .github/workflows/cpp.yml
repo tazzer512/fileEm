@@ -45,6 +45,7 @@ jobs:
         with:
           version: '6.8.3'
           arch: ${{ matrix.qt_arch }}
+          modules: 'qtmultimedia'
           cache: true
 
       - name: Linux packages (Qt's xcb/GL libraries, Ninja)

@@ -448,3 +448,41 @@ TEST_CASE("a read-only file is not rewritten; through a link the target changes 
     CHECK(part_files(tmp.path()) == 0);
 }
 #endif
+
+TEST_CASE("a video's information: a summary with its length, and its facts", "[img][info]") {
+    CHECK(img::info::clock(0) == "0:00");
+    CHECK(img::info::clock(-5) == "0:00");
+    CHECK(img::info::clock(5999) == "0:05");
+    CHECK(img::info::clock(754000) == "12:34");
+    CHECK(img::info::clock(3723000) == "1:02:03");
+    testing::qt_app();
+    TempDir tmp;
+    const fs::path p = tmp.path() / "Holiday.MP4";
+    write_file(p, Bytes(2048, 0));
+    const FileEntry e = FileEntry::read(p);
+    img::info::VideoFacts facts;
+    facts.width = 1920;
+    facts.height = 1080;
+    facts.duration_ms = 65000;
+    facts.frame_rate = 29.97;
+    facts.video_codec = "H.264";
+    facts.audio_codec = "AAC";
+    const img::info::Info info = img::info::describe_video(e, facts);
+    CHECK(info.summary == "1920 × 1080 · MP4 · 1:05 · 2.00 KB");
+    std::map<std::string, std::string> rows;
+    for (const auto& r : info.rows) {
+        rows[r.label] = r.value;
+    }
+    CHECK(rows["Dimensions"] == "1920 × 1080 pixels");
+    CHECK(rows["Duration"] == "1:05");
+    CHECK(rows["Frame rate"] == "29.97 frames per second");
+    CHECK(rows["Video codec"] == "H.264");
+    CHECK(rows["Audio codec"] == "AAC");
+    CHECK(rows.count("Folder") == 1);
+    // nothing known yet: the file's own facts only
+    const img::info::Info bare = img::info::describe_video(e, {});
+    CHECK(bare.summary == "MP4 · 2.00 KB");
+    CHECK(bare.rows.front().label == "Type");
+    facts.frame_rate = 25;
+    CHECK(img::info::describe_video(e, facts).rows[2].value == "25 frames per second");
+}
