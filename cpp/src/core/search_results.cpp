@@ -1,6 +1,7 @@
 #include "core/search_results.h"
 
 #include <array>
+#include <atomic>
 
 #include "core/formats.h"
 #include "core/fs_util.h"
@@ -26,7 +27,16 @@ int default_width(Column column) {
     return kWidths[static_cast<std::size_t>(column)];
 }
 
+namespace {
+std::atomic<std::uint64_t> g_folder_of_calls{0};
+}  // namespace
+
+std::uint64_t folder_of_calls() {
+    return g_folder_of_calls.load();
+}
+
 std::string folder_of(const std::filesystem::path& root, const std::filesystem::path& result) {
+    ++g_folder_of_calls;
     const std::filesystem::path parent = result.parent_path();
     if (parent.empty()) {
         return {};
@@ -39,11 +49,17 @@ std::string folder_of(const std::filesystem::path& root, const std::filesystem::
 }
 
 bool less(Column column, const std::filesystem::path& root, const FileEntry& a, const FileEntry& b) {
+    return less(column, Row(root, a), Row(root, b));
+}
+
+bool less(Column column, const Row& ra, const Row& rb) {
+    const FileEntry& a = ra.entry;
+    const FileEntry& b = rb.entry;
     switch (column) {
         case Column::Name:
             return natural_order::less(a.name(), b.name());
         case Column::Folder:
-            return folder_of(root, a.path()) < folder_of(root, b.path());
+            return ra.folder < rb.folder;
         case Column::Size:
             return a.size() < b.size();  // a folder has none (-1): first
         case Column::Type:

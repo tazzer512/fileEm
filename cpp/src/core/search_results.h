@@ -25,10 +25,22 @@ int default_width(Column column);
 
 /// The result's folder, relative to where the search started: "." for that folder itself; a parent outside `root` is
 /// shown whole; empty for a path without a parent.
+/// Not cheap (it makes the paths absolute): compute it once per result and keep it (Row).
 std::string folder_of(const std::filesystem::path& root, const std::filesystem::path& result);
+/// How many times folder_of ran (tests: sorting must not call it per comparison).
+std::uint64_t folder_of_calls();
+
+/// One result with its Folder text, computed once.
+struct Row {
+    Row(const std::filesystem::path& root, FileEntry e) : folder(folder_of(root, e.path())), entry(std::move(e)) {}
+    std::string folder;
+    FileEntry entry;
+};
 
 /// `a` sorts before `b` in `column` (ascending). Names and types in natural order, folders by their text, sizes with
 /// folders (no size) first, dates by time (no date first).
+bool less(Column column, const Row& a, const Row& b);
+/// The same for two entries (computes both folders: for one-off comparisons, not for sorting).
 bool less(Column column, const std::filesystem::path& root, const FileEntry& a, const FileEntry& b);
 
 /// "3 items found in 2 folders" (Formats.count for both numbers).

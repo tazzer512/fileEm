@@ -2,9 +2,14 @@
 #include <catch2/catch_test_macros.hpp>
 #include <fstream>
 
+#include <string>
+#include <vector>
+
 #include "core/natural_order.h"
 #include "core/search_results.h"
+#include "qt_app.h"
 #include "temp_dir.h"
+#include "ui/search_window.h"
 
 using namespace fileem;
 namespace sr = fileem::search_results;
@@ -66,4 +71,35 @@ TEST_CASE("results sort by each column", "[search]") {
     CHECK(sr::less(sr::Column::Size, root, dir, file10));      // a folder has no size: first
     CHECK(sr::less(sr::Column::Size, root, file10, file2));
     CHECK(sr::less(sr::Column::Type, root, dir, file2) == natural_order::less(dir.type(), file2.type()));
+}
+
+// CORE-3: sorting 50k results by Folder computed every folder (fs::absolute, allocations) twice per comparison on
+// the UI thread. The model keeps each result's folder from when it arrived.
+TEST_CASE("sorting results by Folder computes each folder once, not per comparison", "[search][qt]") {
+    fileem::testing::qt_app();
+    TempDir dir;
+    const fs::path root = dir.path();
+    ui::SearchResultsModel model(root);
+    ui::SearchSortModel sorted;
+    sorted.setSourceModel(&model);
+    std::vector<FileEntry> batch;
+    constexpr int kResults = 300;
+    for (int i = 0; i < kResults; ++i) {
+        // folders in an order sorting has to change: 299 first, 0 last
+        batch.push_back(FileEntry::read(root / ("d" + std::to_string(1000 + kResults - 1 - i)) / "f.txt"));
+    }
+    const std::uint64_t before_append = sr::folder_of_calls();
+    model.append(std::move(batch));
+    const std::uint64_t before_sort = sr::folder_of_calls();
+    CHECK(before_sort - before_append == kResults);
+
+    sorted.sort(static_cast<int>(sr::Column::Folder), Qt::AscendingOrder);
+    CHECK(sr::folder_of_calls() == before_sort);  // the comparisons read the kept folder
+    const int folder = static_cast<int>(sr::Column::Folder);
+    for (int row = 0; row < kResults; ++row) {
+        CHECK(sorted.index(row, folder).data().toString().toStdString() == "d" + std::to_string(1000 + row));
+    }
+    sorted.sort(folder, Qt::DescendingOrder);
+    CHECK(sorted.index(0, folder).data().toString().toStdString() == "d" + std::to_string(1000 + kResults - 1));
+    CHECK(sr::folder_of_calls() == before_sort);  // nor does showing it
 }

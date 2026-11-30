@@ -70,7 +70,7 @@ void SearchWindow::set_pace_for_tests(Pace pace) {
 // ---- the model ----
 
 int SearchResultsModel::rowCount(const QModelIndex& parent) const {
-    return parent.isValid() ? 0 : static_cast<int>(entries_.size());
+    return parent.isValid() ? 0 : static_cast<int>(rows_.size());
 }
 
 int SearchResultsModel::columnCount(const QModelIndex& parent) const {
@@ -81,7 +81,8 @@ QVariant SearchResultsModel::data(const QModelIndex& index, int role) const {
     if (!index.isValid() || index.row() >= rowCount()) {
         return {};
     }
-    const FileEntry& e = at(index.row());
+    const sr::Row& r = row(index.row());
+    const FileEntry& e = r.entry;
     const sr::Column column = column_at(index.column());
     switch (role) {
         case Qt::DisplayRole:
@@ -90,7 +91,7 @@ QVariant SearchResultsModel::data(const QModelIndex& index, int role) const {
                 case sr::Column::Name:
                     return plain_text(e.name());
                 case sr::Column::Folder:
-                    return qstr(sr::folder_of(root_, e.path()));
+                    return qstr(r.folder);
                 case sr::Column::Size:
                     return e.is_directory() ? QString() : qstr(formats::size(e.size()));
                 case sr::Column::Type:
@@ -127,11 +128,11 @@ QVariant SearchResultsModel::headerData(int section, Qt::Orientation orientation
 }
 
 void SearchResultsModel::clear() {
-    if (entries_.empty()) {
+    if (rows_.empty()) {
         return;
     }
     beginResetModel();
-    entries_.clear();
+    rows_.clear();
     endResetModel();
 }
 
@@ -141,14 +142,17 @@ void SearchResultsModel::append(std::vector<FileEntry> batch) {
     }
     const int first = rowCount();
     beginInsertRows({}, first, first + static_cast<int>(batch.size()) - 1);
-    entries_.insert(entries_.end(), std::make_move_iterator(batch.begin()), std::make_move_iterator(batch.end()));
+    rows_.reserve(rows_.size() + batch.size());
+    for (FileEntry& e : batch) {
+        rows_.emplace_back(root_, std::move(e));
+    }
     endInsertRows();
 }
 
 bool SearchResultsModel::replace(const fs::path& old_path, FileEntry entry) {
-    for (std::size_t i = 0; i < entries_.size(); ++i) {
-        if (entries_[i].path() == old_path) {
-            entries_[i] = std::move(entry);
+    for (std::size_t i = 0; i < rows_.size(); ++i) {
+        if (rows_[i].entry.path() == old_path) {
+            rows_[i] = sr::Row(root_, std::move(entry));
             const int row = static_cast<int>(i);
             emit dataChanged(index(row, 0), index(row, sr::kColumnCount - 1));
             return true;
@@ -171,7 +175,7 @@ std::size_t SearchResultsModel::remove(const std::vector<fs::path>& gone) {
             --first;
         }
         beginRemoveRows({}, first, row);
-        entries_.erase(entries_.begin() + first, entries_.begin() + row + 1);
+        rows_.erase(rows_.begin() + first, rows_.begin() + row + 1);
         endRemoveRows();
         removed += static_cast<std::size_t>(row - first + 1);
         row = first - 1;
@@ -181,7 +185,7 @@ std::size_t SearchResultsModel::remove(const std::vector<fs::path>& gone) {
 
 bool SearchSortModel::lessThan(const QModelIndex& left, const QModelIndex& right) const {
     const auto* m = static_cast<const SearchResultsModel*>(sourceModel());
-    return sr::less(column_at(left.column()), m->root(), m->at(left.row()), m->at(right.row()));
+    return sr::less(column_at(left.column()), m->row(left.row()), m->row(right.row()));
 }
 
 // ---- the pattern box ----
@@ -568,7 +572,8 @@ void SearchWindow::rename() {
 
 void SearchWindow::renamed(const fs::path& src, const fs::path& target) {
     std::vector<fs::path> affected;
-    for (const FileEntry& e : model_->entries()) {
+    for (const sr::Row& r : model_->rows()) {
+        const FileEntry& e = r.entry;
         if (fs_util::is_same_or_inside(e.path(), src)) {
             affected.push_back(e.path());
         }
@@ -610,7 +615,8 @@ void SearchWindow::delete_selection(bool permanent) {
 
 void SearchWindow::remove_gone(const std::vector<fs::path>& roots) {
     std::vector<fs::path> candidates;
-    for (const FileEntry& e : model_->entries()) {
+    for (const sr::Row& row : model_->rows()) {
+        const FileEntry& e = row.entry;
         for (const fs::path& r : roots) {
             if (fs_util::is_same_or_inside(e.path(), r)) {
                 candidates.push_back(e.path());

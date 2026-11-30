@@ -42,8 +42,10 @@ public:
     QVariant data(const QModelIndex& index, int role) const override;
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override;
 
-    const std::vector<FileEntry>& entries() const { return entries_; }
-    const FileEntry& at(int row) const { return entries_[static_cast<std::size_t>(row)]; }
+    /// The results with their Folder text (computed once per result, not per sort comparison).
+    const std::vector<search_results::Row>& rows() const { return rows_; }
+    const search_results::Row& row(int r) const { return rows_[static_cast<std::size_t>(r)]; }
+    const FileEntry& at(int r) const { return row(r).entry; }
     void clear();
     void append(std::vector<FileEntry> batch);
     /// Replaces the row showing `old_path` (when it still does) with `entry`; false when no row shows it.
@@ -54,7 +56,7 @@ public:
 
 private:
     std::filesystem::path root_;
-    std::vector<FileEntry> entries_;
+    std::vector<search_results::Row> rows_;
 };
 
 /// Sorts the results by search_results::less; unsorted (column -1) keeps the order they were found in.
