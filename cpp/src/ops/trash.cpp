@@ -122,6 +122,68 @@ void freedesktop_trash(const fs::path& p, const fs::path& data_home) {
 
 namespace {
 
+/// Watches an IFileOperation: an item that would be deleted instead of recycled is not deleted, and
+/// the operation remembers it.
+class RecycleCheck final : public IFileOperationProgressSink {
+public:
+    bool refused() const { return refused_; }
+
+    IFACEMETHODIMP QueryInterface(REFIID riid, void** out) override {
+        if (out == nullptr) {
+            return E_POINTER;
+        }
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, __uuidof(IFileOperationProgressSink))) {
+            *out = static_cast<IFileOperationProgressSink*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    IFACEMETHODIMP_(ULONG) AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refs_)); }
+    IFACEMETHODIMP_(ULONG) Release() override {
+        const LONG left = InterlockedDecrement(&refs_);
+        if (left == 0) {
+            delete this;
+        }
+        return static_cast<ULONG>(left);
+    }
+
+    IFACEMETHODIMP PreDeleteItem(DWORD flags, IShellItem*) override {
+        if ((flags & static_cast<DWORD>(TSF_DELETE_RECYCLE_IF_POSSIBLE)) == 0) {
+            refused_ = true;  // it would be deleted permanently
+            return HRESULT_FROM_WIN32(ERROR_CANCELLED);
+        }
+        return S_OK;
+    }
+
+    IFACEMETHODIMP StartOperations() override { return S_OK; }
+    IFACEMETHODIMP FinishOperations(HRESULT) override { return S_OK; }
+    IFACEMETHODIMP PreRenameItem(DWORD, IShellItem*, LPCWSTR) override { return S_OK; }
+    IFACEMETHODIMP PostRenameItem(DWORD, IShellItem*, LPCWSTR, HRESULT, IShellItem*) override { return S_OK; }
+    IFACEMETHODIMP PreMoveItem(DWORD, IShellItem*, IShellItem*, LPCWSTR) override { return S_OK; }
+    IFACEMETHODIMP PostMoveItem(DWORD, IShellItem*, IShellItem*, LPCWSTR, HRESULT, IShellItem*) override {
+        return S_OK;
+    }
+    IFACEMETHODIMP PreCopyItem(DWORD, IShellItem*, IShellItem*, LPCWSTR) override { return S_OK; }
+    IFACEMETHODIMP PostCopyItem(DWORD, IShellItem*, IShellItem*, LPCWSTR, HRESULT, IShellItem*) override {
+        return S_OK;
+    }
+    IFACEMETHODIMP PostDeleteItem(DWORD, IShellItem*, HRESULT, IShellItem*) override { return S_OK; }
+    IFACEMETHODIMP PreNewItem(DWORD, IShellItem*, LPCWSTR) override { return S_OK; }
+    IFACEMETHODIMP PostNewItem(DWORD, IShellItem*, LPCWSTR, LPCWSTR, DWORD, HRESULT, IShellItem*) override {
+        return S_OK;
+    }
+    IFACEMETHODIMP UpdateProgress(UINT, UINT) override { return S_OK; }
+    IFACEMETHODIMP ResetTimer() override { return S_OK; }
+    IFACEMETHODIMP PauseTimer() override { return S_OK; }
+    IFACEMETHODIMP ResumeTimer() override { return S_OK; }
+
+private:
+    LONG refs_ = 1;
+    bool refused_ = false;
+};
+
 class WindowsTrash final : public Backend {
 public:
     bool supported() const override { return true; }
@@ -148,11 +210,31 @@ private:
         const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         const bool uninit = SUCCEEDED(init);
         IFileOperation* op = nullptr;
+        RecycleCheck* sink = nullptr;
+        DWORD cookie = 0;
+        const auto release = [&] {
+            if (op != nullptr) {
+                if (cookie != 0) {
+                    op->Unadvise(cookie);
+                }
+                op->Release();
+            }
+            if (sink != nullptr) {
+                sink->Release();
+            }
+            if (uninit) {
+                CoUninitialize();
+            }
+        };
         try {
             check(CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&op)), "Recycle Bin");
             check(op->SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI |
                                         FOFX_RECYCLEONDELETE),
                   "Recycle Bin");
+            // FOF_NOCONFIRMATION answers "delete permanently?" with yes for items the Recycle Bin can't
+            // take (USB sticks, network shares, too big): the sink stops those instead
+            sink = new RecycleCheck();
+            check(op->Advise(sink, &cookie), "Recycle Bin");
             for (const auto& p : paths) {
                 IShellItem* item = nullptr;
                 check(SHCreateItemFromParsingName(p.c_str(), nullptr, IID_PPV_ARGS(&item)), "Finding the item");
@@ -160,25 +242,20 @@ private:
                 item->Release();
                 check(hr, "Moving to the Recycle Bin");
             }
-            check(op->PerformOperations(), "Moving to the Recycle Bin");
+            const HRESULT performed = op->PerformOperations();
+            if (sink->refused()) {
+                throw IoError("The Recycle Bin is not available on this drive. Use Shift+Delete to delete permanently.");
+            }
+            check(performed, "Moving to the Recycle Bin");
             BOOL aborted = FALSE;
-            op->GetAnyOperationsAborted(&aborted);
-            if (aborted) {
+            if (FAILED(op->GetAnyOperationsAborted(&aborted)) || aborted) {
                 throw IoError("Could not move to the Recycle Bin.");
             }
         } catch (...) {
-            if (op != nullptr) {
-                op->Release();
-            }
-            if (uninit) {
-                CoUninitialize();
-            }
+            release();
             throw;
         }
-        op->Release();
-        if (uninit) {
-            CoUninitialize();
-        }
+        release();
     }
 };
 
