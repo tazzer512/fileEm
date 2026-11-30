@@ -6,6 +6,7 @@
 #include <QPainter>
 #include <QPalette>
 #include <QPixmapCache>
+#include <algorithm>
 #include <array>
 #include <map>
 #include <string>

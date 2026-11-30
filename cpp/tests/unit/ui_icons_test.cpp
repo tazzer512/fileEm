@@ -16,6 +16,8 @@
 #include <QPainter>
 #include <QPixmap>
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <map>
