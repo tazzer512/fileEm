@@ -187,7 +187,11 @@ TEST_CASE("the Manage window marks bookmarks whose folder is gone", "[bookmarks]
 // UIB-2: the tooltip showed a folder named "<b>x" as markup ("<img src=...>" loads a local picture).
 TEST_CASE("the Manage window's tooltips show a bookmarked path as it is", "[bookmarks][ui]") {
     Fixture f;
+#ifdef _WIN32
+    const fs::path odd = f.tmp.path() / "&lt;img src=x&gt; &amp;x";  // Windows names can't hold "<" or ">"
+#else
     const fs::path odd = f.tmp.path() / "<img src=x> <b>x";
+#endif
     fs::create_directories(odd);
     f.window->bookmarks().add(odd);
     ui::BookmarksWindow* w = f.window->manage_bookmarks();
