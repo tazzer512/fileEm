@@ -184,7 +184,10 @@ public:
     OperationUi& operations() { return *operations_; }
 
     /// Opens a Properties window (non-modal) for the paths; the active selection's one is Alt+Enter.
-    void show_properties(const std::vector<std::filesystem::path>& paths, QWidget* owner = nullptr);
+    /// `entries`: the listed entries of `paths` when the caller has them (the window then reads nothing more
+    /// than the link target and owner; without them its job reads the entries first).
+    void show_properties(const std::vector<std::filesystem::path>& paths, QWidget* owner = nullptr,
+                         std::vector<FileEntry> entries = {});
     void properties_selection();
     /// The Properties windows still open, oldest first.
     std::vector<PropertiesWindow*> properties_windows() const;

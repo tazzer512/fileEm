@@ -698,7 +698,7 @@ void SearchWindow::run_command(const std::string& id) {
     } else if (id == "copy-path") {
         main_.copy_paths(paths);
     } else if (id == "properties") {
-        main_.show_properties(paths, this);
+        main_.show_properties(paths, this, selected_entries());  // the results are listed entries
     }
 }
 
@@ -760,7 +760,7 @@ bool SearchWindow::handle_result_key(QKeyEvent* e) {
     const bool enter = key == Qt::Key_Return || key == Qt::Key_Enter;
     std::function<void()> action;
     if (alt && enter) {
-        action = [this, paths] { main_.show_properties(paths, this); };
+        action = [this, paths] { main_.show_properties(paths, this, selected_entries()); };
     } else if (enter && !shortcut) {
         action = [this] {
             for (const FileEntry& e : selected_entries()) {

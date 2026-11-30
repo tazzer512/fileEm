@@ -34,6 +34,7 @@ struct FileEntry::Lazy {
 namespace {
 
 std::atomic<std::uint64_t> g_owner_lookups{0};
+std::atomic<FileEntry::ReadObserver> g_read_observer{nullptr};
 
 /// What one attribute call tells.
 struct Stat {
@@ -205,6 +206,9 @@ std::optional<FileTime> from_windows_ticks(std::uint64_t ticks) {
 }  // namespace file_time
 
 FileEntry FileEntry::read(const fs::path& p) {
+    if (const ReadObserver observer = g_read_observer.load(std::memory_order_relaxed)) {
+        observer(p);
+    }
     FileEntry e;
     e.path_ = p;
     e.name_ = fs_util::display_name(p);
@@ -313,6 +317,10 @@ std::string FileEntry::owner() const {
 
 std::uint64_t FileEntry::owner_lookups() {
     return g_owner_lookups.load();
+}
+
+void FileEntry::set_read_observer_for_tests(ReadObserver observer) {
+    g_read_observer.store(observer);
 }
 
 }  // namespace fileem

@@ -10,7 +10,9 @@
 #include <QPushButton>
 #include <QTest>
 #include <catch2/catch_test_macros.hpp>
+#include <atomic>
 #include <fstream>
+#include <thread>
 
 #include "core/session.h"
 #include "qt_app.h"
@@ -167,9 +169,13 @@ TEST_CASE("the Properties window totals several items, a link shows its target",
     CHECK(several.value(QStringLiteral("selected")) == QStringLiteral("1 files, 1 folders"));
 #ifndef _WIN32
     ui::PropertiesWindow link(f.services, &f.owner, {f.tmp.path() / "l"});
-    CHECK(link.value(QStringLiteral("link-target")) == QString::fromStdString((f.tmp.path() / "t.txt").string()));
+    // read by the window's job, never on the UI thread (UIB-3)
+    const QString target = QString::fromStdString((f.tmp.path() / "t.txt").string());
+    REQUIRE(wait_for([&] { return link.value(QStringLiteral("link-target")) == target; }));
+    CHECK(link.value(QStringLiteral("link-target")) == target);
 #endif
     ui::PropertiesWindow file(f.services, &f.owner, {f.tmp.path() / "t.txt"});
+    REQUIRE(wait_for([&] { return file.counted(); }));
     CHECK(file.value(QStringLiteral("size")) == QStringLiteral("3 bytes"));
     CHECK(file.value(QStringLiteral("type")) != QString());
     CHECK(file.measure_job().cancelled() == false);
@@ -340,8 +346,10 @@ TEST_CASE("closing the Properties window stops a folder walk that is still runni
     ui::Services services{nullptr};
     QWidget owner;
     std::atomic<bool> saw_stop{false};
+    std::atomic<bool> walking{false};
     ui::PropertiesWindow::set_measure_for_tests(
         [&](const std::vector<fs::path>&, std::stop_token stop, const std::function<void(const Totals&)>&) {
+            walking = true;
             while (!stop.stop_requested()) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
             }
@@ -351,6 +359,7 @@ TEST_CASE("closing the Properties window stops a folder walk that is still runni
     auto* w = new ui::PropertiesWindow(services, &owner, {tmp.path() / "big"});
     QPointer<ui::PropertiesWindow> guard(w);
     const JobHandle job = w->measure_job();
+    REQUIRE(wait_for([&] { return walking.load(); }));  // the job reads the folder's entry first (UIB-3)
     QCoreApplication::processEvents();
     CHECK(!job.finished());  // the walk is running now
     CHECK(!saw_stop);
@@ -360,6 +369,88 @@ TEST_CASE("closing the Properties window stops a folder walk that is still runni
     CHECK(saw_stop);
     QCoreApplication::processEvents();  // a late result must not reach the deleted window
     ui::PropertiesWindow::set_measure_for_tests(nullptr);
+}
+
+// ---- UIB-3: the Properties window reads nothing on the UI thread ----
+
+namespace {
+std::thread::id g_ui_thread;
+std::atomic<int> g_ui_reads{0};
+void count_ui_read(const fs::path&) {
+    if (std::this_thread::get_id() == g_ui_thread) {
+        ++g_ui_reads;
+    }
+}
+}  // namespace
+
+// It used to stat every path, read link targets and look up owners in its constructor: a dead mount froze the app.
+TEST_CASE("the Properties window reads entries, link targets and owners off the UI thread", "[ui][qt]") {
+    testing::qt_app();
+    TempDir tmp;
+    write_file(tmp.path() / "f.txt", "hello");
+    fs::create_directories(tmp.path() / "d" / "sub");
+    write_file(tmp.path() / "d" / "sub" / "x.bin", "12");
+    std::error_code ec;
+    fs::create_symlink(tmp.path() / "f.txt", tmp.path() / "l", ec);
+    const bool links = !ec;
+    ui::Services services{nullptr};
+    QWidget owner;
+    g_ui_thread = std::this_thread::get_id();
+    g_ui_reads = 0;
+    FileEntry::set_read_observer_for_tests(&count_ui_read);
+    const auto value = [](ui::PropertiesWindow* w, const char* field) { return w->value(QString::fromLatin1(field)); };
+
+    SECTION("a file") {
+        auto* w = new ui::PropertiesWindow(services, &owner, {tmp.path() / "f.txt"});
+        CHECK(g_ui_reads == 0);
+        CHECK(value(w, "type").isEmpty());  // read by the job
+        REQUIRE(wait_for([&] { return !value(w, "type").isEmpty() && value(w, "attributes") != "…"; }));
+        CHECK(value(w, "location") == QString::fromStdString(tmp.path().string()));
+        CHECK(value(w, "size").startsWith(QStringLiteral("5 bytes")));
+        CHECK(!value(w, "attributes").isEmpty());
+        CHECK(w->counted());
+        delete w;
+    }
+    SECTION("a folder is read, then counted") {
+        auto* w = new ui::PropertiesWindow(services, &owner, {tmp.path() / "d"});
+        CHECK(g_ui_reads == 0);
+        REQUIRE(wait_for([&] { return w->counted(); }));
+        CHECK(value(w, "type") == QStringLiteral("Folder"));
+        CHECK(value(w, "contains") == QStringLiteral("1 files, 1 folders"));
+        delete w;
+    }
+    SECTION("a link's target") {
+        if (!links) {
+            SKIP("no symlinks here");
+        }
+        auto* w = new ui::PropertiesWindow(services, &owner, {tmp.path() / "l"});
+        CHECK(g_ui_reads == 0);
+        REQUIRE(wait_for([&] { return !value(w, "link-target").isEmpty() && value(w, "link-target") != "…"; }));
+        CHECK(value(w, "link-target") == QString::fromStdString((tmp.path() / "f.txt").string()));
+        delete w;
+    }
+    SECTION("several items") {
+        auto* w = new ui::PropertiesWindow(services, &owner, {tmp.path() / "f.txt", tmp.path() / "d"});
+        CHECK(g_ui_reads == 0);
+        REQUIRE(wait_for([&] { return w->counted(); }));
+        CHECK(value(w, "selected") == QStringLiteral("1 files, 1 folders"));
+        delete w;
+    }
+    SECTION("listed entries show at once") {
+        FileEntry::set_read_observer_for_tests(nullptr);
+        std::vector<FileEntry> listed{FileEntry::read(tmp.path() / "f.txt")};
+        FileEntry::set_read_observer_for_tests(&count_ui_read);
+        auto* w = new ui::PropertiesWindow(services, &owner, {tmp.path() / "f.txt"}, listed);
+        CHECK(value(w, "type") == QString::fromStdString(listed[0].type()));
+        CHECK(value(w, "size").startsWith(QStringLiteral("5 bytes")));
+        REQUIRE(wait_for([&] { return value(w, "attributes") != "…"; }));  // the owner comes from the job
+        CHECK(value(w, "attributes") == QString::fromStdString(listed[0].attributes()));
+        CHECK(g_ui_reads == 0);
+        delete w;
+    }
+    QCoreApplication::processEvents();
+    FileEntry::set_read_observer_for_tests(nullptr);
+    CHECK(g_ui_reads == 0);
 }
 
 // ---- Properties windows are not blocked by a modal dialog, and go with the main window ----

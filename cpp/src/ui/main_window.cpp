@@ -901,11 +901,11 @@ void MainWindow::ask_quit_with_operations() {
 
 // ---- properties ----
 
-void MainWindow::show_properties(const std::vector<fs::path>& paths, QWidget* owner) {
+void MainWindow::show_properties(const std::vector<fs::path>& paths, QWidget* owner, std::vector<FileEntry> entries) {
     if (paths.empty()) {
         return;
     }
-    auto* w = new PropertiesWindow(*services_, owner != nullptr ? owner : this, paths);
+    auto* w = new PropertiesWindow(*services_, owner != nullptr ? owner : this, paths, std::move(entries));
     properties_.erase(std::remove_if(properties_.begin(), properties_.end(), [](const auto& p) { return !p; }),
                       properties_.end());
     properties_.emplace_back(w);
@@ -914,11 +914,15 @@ void MainWindow::show_properties(const std::vector<fs::path>& paths, QWidget* ow
 
 void MainWindow::properties_selection() {
     // nothing selected: the folder itself (Java's properties())
-    std::vector<fs::path> paths = tab()->selected_paths();
-    if (paths.empty() && !tab()->current_dir().empty()) {
-        paths.push_back(tab()->current_dir());
+    std::vector<FileEntry> entries = tab()->selected_entries();  // the listed facts: nothing to read here
+    std::vector<fs::path> paths;
+    for (const FileEntry& e : entries) {
+        paths.push_back(e.path());
     }
-    show_properties(paths);
+    if (paths.empty() && !tab()->current_dir().empty()) {
+        paths.push_back(tab()->current_dir());  // read by the window's job
+    }
+    show_properties(paths, nullptr, std::move(entries));
 }
 
 std::vector<PropertiesWindow*> MainWindow::properties_windows() const {

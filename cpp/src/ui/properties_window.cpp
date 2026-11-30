@@ -6,6 +6,7 @@
 #include <QLineEdit>
 #include <QPointer>
 #include <QVBoxLayout>
+#include <optional>
 #include <system_error>
 
 #include "core/file_entry.h"
@@ -45,7 +46,8 @@ void PropertiesWindow::set_measure_for_tests(Measure measure) {
     g_measure = std::move(measure);
 }
 
-PropertiesWindow::PropertiesWindow(Services& services, QWidget* owner, std::vector<fs::path> paths)
+PropertiesWindow::PropertiesWindow(Services& services, QWidget* owner, std::vector<fs::path> paths,
+                                   std::vector<FileEntry> entries)
     : QDialog(nullptr), services_(services), paths_(std::move(paths)) {
     setObjectName(QStringLiteral("properties-window"));
     setModal(false);
@@ -67,51 +69,111 @@ PropertiesWindow::PropertiesWindow(Services& services, QWidget* owner, std::vect
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
     outer->addWidget(buttons);
 
-    bool needs_walk = false;
     size_ = new QLabel(QStringLiteral("Calculating…"), this);
     size_->setObjectName(QStringLiteral("props-size"));
     contains_ = new QLabel(this);
     contains_->setObjectName(QStringLiteral("props-contains"));
+    if (paths_.size() == 1) {
+        setWindowTitle(qstr(fs_util::display_name(paths_[0]) + " Properties"));
+    } else {
+        setWindowTitle(QStringLiteral("%1 items Properties").arg(paths_.size()));
+    }
 
+    // Nothing here touches the file system (a dead mount would freeze the window): the facts come from the
+    // listed entries the caller passes, everything else (reading the entries when there are none, the link
+    // target, the owner, counting folders) from the job.
+    const bool have_entries = entries.size() == paths_.size();
+    if (have_entries) {
+        build(entries);
+    } else {
+        reading_ = new QLabel(QStringLiteral("Reading…"), this);
+        reading_->setObjectName(QStringLiteral("props-reading"));
+        form_->addRow(reading_);
+    }
+
+    const QPointer<PropertiesWindow> self(this);
+    std::shared_ptr<Dispatcher> dispatcher = services_.jobs.dispatcher();  // closed when the jobs end
+    Measure walk = g_measure ? g_measure : Measure(measure::totals);
+    job_ = services_.jobs.io(
+        [self, dispatcher, walk = std::move(walk), paths = paths_,
+         entries = have_entries ? std::move(entries) : std::vector<FileEntry>{}](std::stop_token stop) mutable {
+            if (entries.empty()) {
+                for (const fs::path& p : paths) {
+                    check_cancelled(stop);
+                    entries.push_back(FileEntry::read(p));
+                }
+            }
+            Details details;
+            if (entries.size() == 1) {
+                const FileEntry& e = entries[0];
+                if (e.is_symlink()) {
+                    std::error_code ec;
+                    const fs::path target = fs::read_symlink(e.path(), ec);
+                    details.link_target = ec ? std::string("(unreadable)") : fs_util::to_utf8(target);
+                }
+                details.attributes = e.attributes();  // the owner lookup
+            }
+            const bool needs_walk = entries.size() > 1 || entries[0].is_directory();
+            details.entries = std::move(entries);
+            check_cancelled(stop);
+            dispatcher->post([self, details = std::move(details)] {
+                if (self) {
+                    self->show_details(details);
+                }
+            });
+            if (!needs_walk) {
+                return std::optional<Totals>();
+            }
+            return std::optional<Totals>(walk(paths, stop, [self, dispatcher](const Totals& t) {
+                dispatcher->post([self, t] {
+                    if (self) {
+                        self->show_totals(t);
+                    }
+                });
+            }));
+        },
+        [self](std::optional<Totals> t) {
+            if (self && t) {
+                self->show_totals(*t);
+                self->counted_ = true;
+            }
+        });
+}
+
+void PropertiesWindow::build(const std::vector<FileEntry>& entries) {
+    built_ = true;
     if (paths_.size() == 1) {
         const fs::path& p = paths_[0];
-        const FileEntry e = FileEntry::read(p);
-        setWindowTitle(qstr(fs_util::display_name(p) + " Properties"));
+        const FileEntry& e = entries[0];
         add_row(QStringLiteral("name"), QStringLiteral("Name:"), qstr(fs_util::display_name(p)));
         form_->addRow(separator(this));
         add_row(QStringLiteral("type"), QStringLiteral("Type:"), qstr(e.type()));
         add_row(QStringLiteral("location"), QStringLiteral("Location:"),
                 p.has_parent_path() ? qstr(fs_util::to_utf8(p.parent_path())) : QString());
         if (e.is_symlink()) {
-            std::error_code ec;
-            const fs::path target = fs::read_symlink(p, ec);
-            add_row(QStringLiteral("link-target"), QStringLiteral("Link target:"),
-                    ec ? QStringLiteral("(unreadable)") : qstr(fs_util::to_utf8(target)));
+            add_row(QStringLiteral("link-target"), QStringLiteral("Link target:"), QStringLiteral("…"));
         }
         form_->addRow(QStringLiteral("Size:"), size_);
         if (e.is_directory()) {
             form_->addRow(QStringLiteral("Contains:"), contains_);
-            needs_walk = true;
         } else {
             size_->setText(qstr(formats::size_with_exact(std::max<std::int64_t>(0, e.size()))));
+            contains_->hide();  // a plain file has nothing inside
             counted_ = true;
         }
         form_->addRow(separator(this));
         add_row(QStringLiteral("created"), QStringLiteral("Created:"), qstr(formats::date_long(e.created())));
         add_row(QStringLiteral("modified"), QStringLiteral("Modified:"), qstr(formats::date_long(e.modified())));
         add_row(QStringLiteral("accessed"), QStringLiteral("Accessed:"), qstr(formats::date_long(e.accessed())));
-        if (!e.attributes().empty()) {
-            form_->addRow(separator(this));
-            add_row(QStringLiteral("attributes"), QStringLiteral("Attributes:"), qstr(e.attributes()));
-        }
+        attributes_separator_ = separator(this);
+        form_->addRow(attributes_separator_);
+        add_row(QStringLiteral("attributes"), QStringLiteral("Attributes:"), QStringLiteral("…"));
         add_row(QStringLiteral("hidden"), QStringLiteral("Hidden:"),
                 e.is_hidden() ? QStringLiteral("Yes") : QStringLiteral("No"));
     } else {
-        setWindowTitle(QStringLiteral("%1 items Properties").arg(paths_.size()));
         std::size_t files = 0;
-        for (const fs::path& p : paths_) {
-            std::error_code ec;
-            if (fs::is_regular_file(p, ec)) {
+        for (const FileEntry& e : entries) {
+            if (!e.is_directory()) {
                 ++files;
             }
         }
@@ -130,33 +192,29 @@ PropertiesWindow::PropertiesWindow(Services& services, QWidget* owner, std::vect
                 QStringLiteral("%1 files, %2 folders").arg(files).arg(paths_.size() - files));
         form_->addRow(QStringLiteral("Size:"), size_);
         form_->addRow(QStringLiteral("Contains:"), contains_);
-        needs_walk = true;
     }
+}
 
-    if (!needs_walk && paths_.size() == 1) {
-        contains_->hide();  // a plain file has nothing inside
+void PropertiesWindow::show_details(const Details& details) {
+    if (!built_) {
+        if (reading_ != nullptr) {
+            form_->removeRow(reading_);  // deletes the label
+            reading_ = nullptr;
+        }
+        build(details.entries);
     }
-    if (needs_walk) {
-        const QPointer<PropertiesWindow> self(this);
-        std::shared_ptr<Dispatcher> dispatcher = services_.jobs.dispatcher();  // closed when the jobs end
-        std::vector<fs::path> roots = paths_;
-        Measure walk = g_measure ? g_measure : Measure(measure::totals);
-        job_ = services_.jobs.io(
-            [self, dispatcher, walk = std::move(walk), roots = std::move(roots)](std::stop_token stop) {
-                return walk(roots, stop, [self, dispatcher](const Totals& t) {
-                    dispatcher->post([self, t] {
-                        if (self) {
-                            self->show_totals(t);
-                        }
-                    });
-                });
-            },
-            [self](Totals t) {
-                if (self) {
-                    self->show_totals(t);
-                    self->counted_ = true;
-                }
-            });
+    if (auto* target = findChild<QLineEdit*>(QStringLiteral("props-link-target"))) {
+        target->setText(qstr(details.link_target));
+        target->setCursorPosition(0);
+    }
+    if (auto* attributes = findChild<QLabel*>(QStringLiteral("props-attributes"))) {
+        if (details.attributes.empty()) {
+            form_->removeRow(attributes);  // unreadable: no attributes, and no separator before them
+            form_->removeRow(attributes_separator_);
+            attributes_separator_ = nullptr;
+        } else {
+            attributes->setText(qstr(details.attributes));
+        }
     }
 }
 

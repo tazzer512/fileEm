@@ -55,6 +55,10 @@ public:
 
     /// How many owner lookups were made in this process (a test hook for "stays lazy").
     static std::uint64_t owner_lookups();
+    /// Tests: called with the path at the start of every read(), on the reading thread (to see that
+    /// a window never reads on the UI thread). nullptr: nothing.
+    using ReadObserver = void (*)(const std::filesystem::path&);
+    static void set_read_observer_for_tests(ReadObserver observer);
 
 private:
     struct Lazy;

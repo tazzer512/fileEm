@@ -66,6 +66,8 @@ const fileem::bdd::Step open_together("I open the Properties of {string} togethe
 const fileem::bdd::Step type_location("it shows type {string}, the location, and the dates", [](World& w,
                                                                                                 const StepArgs& a) {
     PropertiesWindow& p = newest(w);
+    // the window reads the item in its job (nothing on the UI thread) unless it came with the listed entry
+    w.app().wait_until([&] { return !value(p, "type").empty(); });
     expect(value(p, "type") == a.str(0), "the type is \"" + value(p, "type") + "\"");
     expect(value(p, "location") == fileem::fs_util::to_utf8(w.tmp()),
            "the location is \"" + value(p, "location") + "\"");
@@ -93,6 +95,7 @@ const fileem::bdd::Step closing_stops("closing the window stops the counting", [
 
 const fileem::bdd::Step link_target("it shows the link's target", [](World& w, const StepArgs&) {
     PropertiesWindow& p = newest(w);
+    w.app().wait_until([&] { return value(p, "link-target") == fileem::fs_util::to_utf8(w.path("t.txt")); });
     expect(value(p, "link-target") == fileem::fs_util::to_utf8(w.path("t.txt")),
            "the link target is \"" + value(p, "link-target") + "\"");
 });
