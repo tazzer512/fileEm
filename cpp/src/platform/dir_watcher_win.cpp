@@ -4,6 +4,8 @@
 // changes only from then on, and a change made right after watch() returned was lost. The reads are issued by that
 // thread, never by add()'s caller: Windows cancels a thread's pending I/O when the thread ends (the caller is often a
 // short job), which ended the watch while its folder stayed open and blocked renaming the folders around it.
+// A watch is the folder's, not the path's: it is found by volume serial and file index (it follows a renamed folder,
+// and a new folder at the old path gets a watch of its own). Not compiled on Linux: the windows CI job checks it.
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -13,7 +15,9 @@
 #include <future>
 #include <map>
 #include <mutex>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include "platform/dir_watcher_backend.h"
 
@@ -21,23 +25,23 @@ namespace fileem::platform {
 
 namespace {
 
+/// What tells a folder from another one at the same path, and finds it under another path (a rename): its volume's
+/// serial number and its file index. Empty when the handle has no such information.
+std::string folder_key(const BY_HANDLE_FILE_INFORMATION& info) {
+    return std::to_string(static_cast<unsigned long long>(info.dwVolumeSerialNumber)) + ":" +
+           std::to_string(static_cast<unsigned long long>(info.nFileIndexHigh)) + ":" +
+           std::to_string(static_cast<unsigned long long>(info.nFileIndexLow));
+}
+
 class WindowsBackend final : public WatchBackend {
 public:
     explicit WindowsBackend(WatchSink& sink) : sink_(sink) {}
     ~WindowsBackend() override { stop(); }
 
+    // The lock is never held while the file system is called or a thread is joined: a folder on a hung share must
+    // not keep remove() (the UI thread closing a watch) waiting.
     std::optional<int> add(const std::filesystem::path& dir) override {
-        const std::lock_guard lock(mutex_);
-        for (auto it = watches_.begin(); it != watches_.end();) {
-            if (it->second->dir != dir) {
-                ++it;
-            } else if (it->second->ended) {
-                finish(*it->second);  // its folder went away (reported as gone): never hand it out again
-                it = watches_.erase(it);
-            } else {
-                return it->first;
-            }
-        }
+        reap();
         HANDLE handle =
             ::CreateFileW(dir.c_str(), FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                           nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr);
@@ -50,12 +54,26 @@ public:
             ::CloseHandle(handle);
             return std::nullopt;
         }
+        const std::string key = folder_key(info);
+        {
+            // one watch per folder, found by identity: also under another path, and a watch that followed its folder
+            // through a rename is never handed out for a new folder at the old path
+            const std::lock_guard lock(mutex_);
+            if (const auto id = find(key)) {
+                ::CloseHandle(handle);
+                return id;
+            }
+        }
         auto w = std::make_unique<Watch>();
-        w->dir = dir;
+        w->key = key;
         w->handle = handle;
         w->stop_event = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
         w->ov.hEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        const int id = next_id_++;
+        int id = 0;
+        {
+            const std::lock_guard lock(mutex_);
+            id = next_id_++;
+        }
         Watch* raw = w.get();
         std::promise<bool> asked;
         std::future<bool> first_read = asked.get_future();
@@ -64,8 +82,17 @@ public:
             finish(*w);
             return std::nullopt;
         }
-        watches_[id] = std::move(w);
-        return id;
+        std::optional<int> other;
+        {
+            const std::lock_guard lock(mutex_);
+            other = find(key);  // another add of the same folder got there first
+            if (!other) {
+                watches_[id] = std::move(w);
+                return id;
+            }
+        }
+        finish(*w);
+        return other;
     }
 
     void remove(int id) override {
@@ -73,16 +100,30 @@ public:
         {
             const std::lock_guard lock(mutex_);
             const auto it = watches_.find(id);
-            if (it == watches_.end()) {
-                return;
+            if (it != watches_.end()) {
+                w = std::move(it->second);
+                watches_.erase(it);
             }
-            w = std::move(it->second);
-            watches_.erase(it);
         }
-        finish(*w);
+        if (w) {
+            finish(*w);
+        }
+        reap();
     }
 
-    std::string identity(const std::filesystem::path&) override { return {}; }
+    std::string identity(const std::filesystem::path& dir) override {
+        // no access asked for: only the attributes are read, and the folder stays free to be renamed
+        HANDLE handle =
+            ::CreateFileW(dir.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        if (handle == INVALID_HANDLE_VALUE) {
+            return {};
+        }
+        BY_HANDLE_FILE_INFORMATION info{};
+        const BOOL ok = ::GetFileInformationByHandle(handle, &info);
+        ::CloseHandle(handle);
+        return ok ? folder_key(info) : std::string();
+    }
 
     void stop() override {
         std::map<int, std::unique_ptr<Watch>> all;
@@ -97,7 +138,7 @@ public:
 
 private:
     struct Watch {
-        std::filesystem::path dir;
+        std::string key;  // folder_key of its folder
         HANDLE handle = INVALID_HANDLE_VALUE;
         HANDLE stop_event = nullptr;
         std::atomic<bool> ended{false};  // the thread stopped on its own: the folder went away
@@ -105,6 +146,36 @@ private:
         alignas(DWORD) char buffer[64 * 1024];
         std::thread thread;
     };
+
+    /// The live watch of the folder with `key` (lock held).
+    std::optional<int> find(const std::string& key) const {
+        for (const auto& [id, w] : watches_) {
+            if (w->key == key && !w->ended) {
+                return id;
+            }
+        }
+        return std::nullopt;
+    }
+
+    /// Lets go of the watches that ended on their own (their folders went away): their threads are over or about to
+    /// be, and their handles would stay open until the next watch of the same folder. Never called by a watch thread.
+    void reap() {
+        std::vector<std::unique_ptr<Watch>> done;
+        {
+            const std::lock_guard lock(mutex_);
+            for (auto it = watches_.begin(); it != watches_.end();) {
+                if (it->second->ended) {
+                    done.push_back(std::move(it->second));
+                    it = watches_.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        }
+        for (auto& w : done) {
+            finish(*w);
+        }
+    }
 
     /// Asks for the next batch of changes (asynchronously, into w.buffer).
     static bool read(Watch& w) {
@@ -129,7 +200,7 @@ private:
     }
 
     /// The watch is over without being asked to stop: the folder is let go at once (an open handle keeps the folders
-    /// around it from being renamed), and the watcher is told.
+    /// around it from being renamed), and the watcher is told. The next add or remove reaps it.
     void end(Watch& w, int id) {
         ::CloseHandle(w.handle);
         w.handle = INVALID_HANDLE_VALUE;
@@ -157,11 +228,14 @@ private:
             }
             DWORD bytes = 0;
             if (!::GetOverlappedResult(w.handle, &w.ov, &bytes, FALSE)) {
-                end(w, id);  // the folder was deleted or its volume went away
-                break;
-            }
-            if (bytes == 0) {
-                sink_.dropped();  // the buffer overflowed: events were lost
+                const DWORD error = ::GetLastError();
+                if (error != ERROR_NOTIFY_ENUM_DIR) {
+                    end(w, id);  // the folder was deleted or its volume went away
+                    break;
+                }
+                sink_.dropped();  // the change buffer overflowed: events were lost, the folder is still there
+            } else if (bytes == 0) {
+                sink_.dropped();  // the same overflow, reported as an empty batch
             } else {
                 sink_.changed(id);
             }
