@@ -226,3 +226,114 @@ TEST_CASE("a set stop token interrupts a JPEG 2000 and a Netpbm read", "[img][jp
     CHECK(pbm::read(f, 100).has_value());
     CHECK(!img::decode(f, 100, stop.get_token()).has_value());  // decode: stopped means nothing
 }
+
+namespace {
+
+void put_be(Bytes& out, std::uint64_t v, int bytes) {
+    for (int i = bytes - 1; i >= 0; --i) {
+        out.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
+    }
+}
+
+Bytes box(const char* type, const Bytes& contents) {
+    Bytes out;
+    put_be(out, 8 + contents.size(), 4);
+    out.insert(out.end(), type, type + 4);
+    out.insert(out.end(), contents.begin(), contents.end());
+    return out;
+}
+
+/// An 8-bit grey w x h codestream of one tile, no smaller resolutions and one empty packet: 82 bytes
+/// that decode to mid-grey (128) at any size.
+Bytes blank_j2k(std::uint32_t w, std::uint32_t h) {
+    Bytes out{0xff, 0x4f, 0xff, 0x51};  // SOC, SIZ
+    put_be(out, 41, 2);
+    put_be(out, 0, 2);
+    for (std::uint32_t v : {w, h, 0u, 0u, w, h, 0u, 0u}) {
+        put_be(out, v, 4);
+    }
+    put_be(out, 1, 2);                                                         // one component
+    out.insert(out.end(), {7, 1, 1});                                          // 8 bits, not subsampled
+    out.insert(out.end(), {0xff, 0x52, 0, 12, 0, 0, 0, 1, 0, 0, 4, 4, 0, 1});  // COD: no DWT levels
+    out.insert(out.end(), {0xff, 0x5c, 0, 4, 0x40, 0x40});                     // QCD
+    out.insert(out.end(), {0xff, 0x90, 0, 10, 0, 0});                          // SOT: tile 0
+    put_be(out, 15, 4);                                                        // Psot
+    out.insert(out.end(), {0, 1, 0xff, 0x93, 0x00, 0xff, 0xd9});               // SOD, an empty packet, EOC
+    return out;
+}
+
+/// A .jp2 around `codestream` (one 8-bit grey component) with `extra` boxes in its header box.
+Bytes jp2_file(const Bytes& codestream, std::uint32_t w, std::uint32_t h, const Bytes& extra) {
+    Bytes ihdr;
+    put_be(ihdr, h, 4);
+    put_be(ihdr, w, 4);
+    put_be(ihdr, 1, 2);
+    ihdr.insert(ihdr.end(), {7, 7, 0, 0});
+    const Bytes colr{1, 0, 0, 0, 0, 0, 17};  // enumerated, greyscale
+    Bytes header = concat(box("ihdr", ihdr), box("colr", colr));
+    header = concat(header, extra);
+    Bytes out{0, 0, 0, 12, 'j', 'P', ' ', ' ', 0x0d, 0x0a, 0x87, 0x0a};
+    out = concat(out, box("ftyp", {'j', 'p', '2', ' ', 0, 0, 0, 0, 'j', 'p', '2', ' '}));
+    out = concat(out, box("jp2h", header));
+    return concat(out, box("jp2c", codestream));
+}
+
+/// A palette of `columns` 8-bit columns with one entry (10, 20, 30, ...), and the component mapping
+/// that applies it to the one component.
+Bytes palette(unsigned columns) {
+    Bytes pclr;
+    put_be(pclr, 1, 2);
+    put_be(pclr, columns, 1);
+    pclr.insert(pclr.end(), columns, 7);
+    for (unsigned c = 0; c < columns; ++c) {
+        pclr.push_back(static_cast<std::uint8_t>(10 * (c + 1)));
+    }
+    Bytes cmap;
+    for (unsigned c = 0; c < columns; ++c) {
+        put_be(cmap, 0, 2);
+        cmap.push_back(1);
+        cmap.push_back(static_cast<std::uint8_t>(c));
+    }
+    return concat(box("pclr", pclr), box("cmap", cmap));
+}
+
+}  // namespace
+
+TEST_CASE("a JPEG 2000 whose only component is marked alpha decodes as grey instead of crashing", "[img][jpeg2000]") {
+    // cdef: one channel, number 0, type 1 (opacity), associated with the whole image
+    const Bytes cdef = box("cdef", {0, 1, 0, 0, 0, 1, 0, 0});
+    CountingSource src(jp2_file(blank_j2k(64, 48), 64, 48, cdef));
+    const auto p = jp2::read(src, 100);
+    REQUIRE(p.has_value());
+    CHECK(p->width == 64);
+    CHECK(p->height == 48);
+    CHECK(p->pixel(10, 10) == Rgba{128, 128, 128, 255});  // alpha only next to another component (Java)
+}
+
+TEST_CASE("a JPEG 2000 palette is budgeted before decoding: a tiny file can't make it allocate gigabytes",
+          "[img][jpeg2000]") {
+    // control: a small palette image decodes through the palette
+    {
+        CountingSource src(jp2_file(blank_j2k(64, 48), 64, 48, palette(3)));
+        const auto p = jp2::read(src, 100);
+        REQUIRE(p.has_value());
+        CHECK(p->pixel(5, 5) == rgb(10, 20, 30));
+    }
+    // 4096 x 4096 is under the pixel cap, and the grey component alone fits the budget...
+    {
+        CountingSource src(jp2_file(blank_j2k(4096, 4096), 4096, 4096, {}));
+        CHECK(jp2::read(src, 4096).has_value());
+    }
+    // ...but expanded into 8 palette columns next to it, it needs 16M x 9 x 4 bytes (576 MB)
+    {
+        const Bytes file = jp2_file(blank_j2k(4096, 4096), 4096, 4096, palette(8));
+        CHECK(file.size() < 300);
+        CountingSource src(file);
+        CHECK(!jp2::read(src, 4096).has_value());
+    }
+    // and 255 columns (16 GB) is refused the same way
+    {
+        CountingSource src(jp2_file(blank_j2k(4096, 4096), 4096, 4096, palette(255)));
+        CHECK(!jp2::read(src, 4096).has_value());
+    }
+}

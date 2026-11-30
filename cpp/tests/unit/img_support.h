@@ -1,5 +1,6 @@
 #pragma once
 // Helpers of the image reader tests.
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -7,6 +8,7 @@
 
 #include "fixtures.h"
 #include "img/image.h"
+#include "img/source.h"
 #include "temp_dir.h"
 
 namespace fileem::testing {
@@ -37,5 +39,33 @@ inline std::filesystem::path jpeg2000_fixture(const std::filesystem::path& dir, 
                                std::filesystem::copy_options::overwrite_existing);
     return to;
 }
+
+/// A Source over `data` followed by zeros up to `size` bytes (a huge file without the disk space),
+/// that remembers how much was read: the largest single read and the total.
+class CountingSource final : public img::Source {
+public:
+    explicit CountingSource(fixtures::Bytes data, std::uint64_t size = 0)
+        : data_(std::move(data)), size_(std::max<std::uint64_t>(size, data_.size())) {}
+    std::uint64_t size() const override { return size_; }
+    void read(std::uint64_t pos, std::size_t len, std::uint8_t* out) override {
+        if (!contains(pos, len)) {
+            throw img::Error("past the end");
+        }
+        largest = std::max<std::uint64_t>(largest, len);
+        total += len;
+        const std::size_t real =
+            pos < data_.size() ? static_cast<std::size_t>(std::min<std::uint64_t>(len, data_.size() - pos)) : 0;
+        if (real > 0) {
+            std::copy_n(data_.begin() + static_cast<std::ptrdiff_t>(pos), real, out);
+        }
+        std::fill_n(out + real, len - real, std::uint8_t{0});
+    }
+    std::uint64_t largest = 0;
+    std::uint64_t total = 0;
+
+private:
+    fixtures::Bytes data_;
+    std::uint64_t size_;
+};
 
 }  // namespace fileem::testing

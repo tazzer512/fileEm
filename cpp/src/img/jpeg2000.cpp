@@ -188,8 +188,9 @@ std::optional<Image> to_image(const opj_image_t& img, int full_w, int full_h, co
             return std::nullopt;
         }
     }
+    // a component marked alpha counts only next to another one (Java: hasAlpha && bands > 1)
     int alpha = -1;
-    for (unsigned c = 0; c < n; ++c) {
+    for (unsigned c = 0; n > 1 && c < n; ++c) {
         if (img.comps[c].alpha != 0) {
             alpha = static_cast<int>(c);
             break;
@@ -200,6 +201,9 @@ std::optional<Image> to_image(const opj_image_t& img, int full_w, int full_h, co
         if (static_cast<int>(c) != alpha) {
             colors.push_back(c);
         }
+    }
+    if (colors.empty()) {
+        return std::nullopt;
     }
     const bool cmyk = img.color_space == OPJ_CLRSPC_CMYK && colors.size() == 4;
     const bool sycc = img.color_space == OPJ_CLRSPC_SYCC && colors.size() >= 3;
@@ -252,6 +256,68 @@ std::optional<Image> to_image(const opj_image_t& img, int full_w, int full_h, co
         }
     }
     return out;
+}
+
+/// The number of columns of the JP2 palette box (`pclr` in `jp2h`), 0 without one: OpenJPEG turns the
+/// decoded component into that many full-size components, so the budget must know it before decoding.
+unsigned palette_columns(Source& src) {
+    struct Box {
+        std::uint64_t start;  // of the contents
+        std::uint64_t end;
+        std::array<std::uint8_t, 4> type;
+    };
+    // the box at `pos` inside [pos, limit); nullopt when there is none or it doesn't fit
+    const auto box_at = [&src](std::uint64_t pos, std::uint64_t limit) -> std::optional<Box> {
+        if (limit < pos || limit - pos < 8) {
+            return std::nullopt;
+        }
+        std::array<std::uint8_t, 8> head{};
+        src.read(pos, head.size(), head.data());
+        std::uint64_t len = be32(head.data());
+        std::uint64_t header = 8;
+        if (len == 1) {
+            if (limit - pos < 16) {
+                return std::nullopt;
+            }
+            std::array<std::uint8_t, 8> wide{};
+            src.read(pos + 8, wide.size(), wide.data());
+            len = be64(wide.data());
+            header = 16;
+        } else if (len == 0) {
+            len = limit - pos;  // to the end
+        }
+        if (len < header || len > limit - pos) {
+            return std::nullopt;
+        }
+        return Box{pos + header, pos + len, {head[4], head[5], head[6], head[7]}};
+    };
+    const auto is = [](const Box& b, const char* t) { return std::memcmp(b.type.data(), t, 4) == 0; };
+    unsigned columns = 0;
+    constexpr int MAX_BOXES = 4096;
+    std::uint64_t pos = 0;
+    for (int i = 0; i < MAX_BOXES; ++i) {
+        const auto box = box_at(pos, src.size());
+        if (!box || is(*box, "jp2c")) {
+            break;
+        }
+        if (is(*box, "jp2h")) {
+            std::uint64_t at = box->start;
+            for (int k = 0; k < MAX_BOXES; ++k) {
+                const auto sub = box_at(at, box->end);
+                if (!sub) {
+                    break;
+                }
+                if (is(*sub, "pclr") && sub->end - sub->start >= 3) {
+                    std::array<std::uint8_t, 1> npc{};
+                    src.read(sub->start + 2, npc.size(), npc.data());
+                    columns = std::max<unsigned>(columns, npc[0]);
+                }
+                at = sub->end;
+            }
+        }
+        pos = box->end;
+    }
+    return columns;
 }
 
 }  // namespace
@@ -321,6 +387,13 @@ std::optional<Image> read(Source& source, int max_side, const std::stop_token& s
     const std::uint64_t rh = ((static_cast<std::uint64_t>(im.y1) + (1ull << skip) - 1) >> skip) -
                              ((static_cast<std::uint64_t>(im.y0) + (1ull << skip) - 1) >> skip);
     if (rw == 0 || rh == 0 || rw * rh > MAX_DECODE_PIXELS) {
+        return std::nullopt;
+    }
+    // OpenJPEG keeps every component as 32-bit samples, and a palette expands the decoded ones into its
+    // columns while they are still held: refuse what that would cost beyond the budget
+    const unsigned columns = palette_columns(source);
+    if (columns > MAX_COMPONENTS ||
+        rw * rh * (static_cast<std::uint64_t>(im.numcomps) + columns) * 4 > MAX_DECODE_BYTES) {
         return std::nullopt;
     }
     check(stop);
