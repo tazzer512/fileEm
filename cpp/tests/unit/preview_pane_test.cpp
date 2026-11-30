@@ -8,6 +8,7 @@
 #include <QWindow>
 #include <QElapsedTimer>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
@@ -49,6 +50,18 @@ TEST_CASE("the zoom never leaves its limits and a fitted picture is never enlarg
     CHECK(pv::fit_zoom(2000, 1500, 400, 3000) == 0.2);
     CHECK(pv::fit_zoom(100, 100, 0, 0) == 0.01);       // a pane without a size still gives a usable number
     CHECK(pv::fit_zoom(0, 0, 100, 100) == 1);
+}
+
+// UIB-2: the title's tooltip showed a file named "<b>x" as markup ("<img src=...>" loads a local picture).
+TEST_CASE("the preview title's tooltip shows the file name as it is", "[preview][ui]") {
+    testing::qt_app();
+    PreviewPane pane;
+    const QString name = QStringLiteral("<img src=x> & <b>x.txt");
+    pane.set_title(name);
+    auto* title = pane.findChild<QLabel*>(QStringLiteral("preview-title"));
+    REQUIRE(title != nullptr);
+    CHECK(title->text() == name);
+    CHECK(testing::tooltip_shows(title->toolTip()) == name);
 }
 
 TEST_CASE("a pan button moves a quarter of the viewport", "[preview]") {

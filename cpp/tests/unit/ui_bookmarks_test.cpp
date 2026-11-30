@@ -7,6 +7,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QPushButton>
 #include <QTest>
 #include <catch2/catch_test_macros.hpp>
@@ -177,6 +178,17 @@ TEST_CASE("the Manage window marks bookmarks whose folder is gone", "[bookmarks]
     ui::BookmarksWindow* w = f.window->manage_bookmarks();
     CHECK(wait_for([&] { return w->row_text(1).endsWith(QStringLiteral("(not found)")); }));
     CHECK_FALSE(w->row_text(0).endsWith(QStringLiteral("(not found)")));
+}
+
+// UIB-2: the tooltip showed a folder named "<b>x" as markup ("<img src=...>" loads a local picture).
+TEST_CASE("the Manage window's tooltips show a bookmarked path as it is", "[bookmarks][ui]") {
+    Fixture f;
+    const fs::path odd = f.tmp.path() / "<img src=x> <b>x";
+    fs::create_directories(odd);
+    f.window->bookmarks().add(odd);
+    ui::BookmarksWindow* w = f.window->manage_bookmarks();
+    REQUIRE(w->list()->count() == 1);
+    CHECK(testing::tooltip_shows(w->list()->item(0)->toolTip()) == QString::fromStdString(odd.string()));
 }
 
 TEST_CASE("a press on the eject button neither selects nor folds the drive", "[eject][ui]") {

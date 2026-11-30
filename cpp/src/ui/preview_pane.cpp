@@ -12,6 +12,7 @@
 #include <cmath>
 
 #include "core/preview_zoom.h"
+#include "ui/qt_text.h"
 
 namespace fileem::ui {
 
@@ -208,7 +209,7 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
 
 void PreviewPane::set_title(const QString& title) {
     title_->setText(title);
-    title_->setToolTip(title);
+    title_->setToolTip(plain_tooltip(title));  // a file name, never markup
 }
 
 void PreviewPane::set_docked(bool docked) {

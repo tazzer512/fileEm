@@ -2,6 +2,7 @@
 // The one QApplication (widgets and clipboard) of the unit-test process (offscreen: never the system clipboard or
 // display). Tests that need Qt (the clipboard glue, image plugins) call it; they carry the [qt] tag.
 #include <QApplication>
+#include <QTextDocument>
 
 namespace fileem::testing {
 
@@ -12,6 +13,16 @@ inline QGuiApplication& qt_app() {
     static char* argv[] = {name, nullptr};
     static QApplication app(argc, argv);
     return app;
+}
+
+/// What a tooltip shows: Qt renders it as rich text when it looks like HTML (QToolTip's QLabel, Qt::AutoText).
+inline QString tooltip_shows(const QString& tip) {
+    if (!Qt::mightBeRichText(tip)) {
+        return tip;
+    }
+    QTextDocument doc;
+    doc.setHtml(tip);
+    return doc.toPlainText();
 }
 
 }  // namespace fileem::testing

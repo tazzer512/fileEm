@@ -84,22 +84,27 @@ QVariant SearchResultsModel::data(const QModelIndex& index, int role) const {
     const sr::Row& r = row(index.row());
     const FileEntry& e = r.entry;
     const sr::Column column = column_at(index.column());
+    const auto text = [&]() -> QString {
+        // a view shows its text as it is: no mnemonic escaping ("Tom & Jerry.txt", not "Tom && Jerry.txt")
+        switch (column) {
+            case sr::Column::Name:
+                return qstr(e.name());
+            case sr::Column::Folder:
+                return qstr(r.folder);
+            case sr::Column::Size:
+                return e.is_directory() ? QString() : qstr(formats::size(e.size()));
+            case sr::Column::Type:
+                return qstr(e.type());
+            case sr::Column::Modified:
+                return qstr(formats::date(e.modified()));
+        }
+        return {};
+    };
     switch (role) {
         case Qt::DisplayRole:
+            return text();
         case Qt::ToolTipRole:
-            switch (column) {
-                case sr::Column::Name:
-                    return plain_text(e.name());
-                case sr::Column::Folder:
-                    return qstr(r.folder);
-                case sr::Column::Size:
-                    return e.is_directory() ? QString() : qstr(formats::size(e.size()));
-                case sr::Column::Type:
-                    return qstr(e.type());
-                case sr::Column::Modified:
-                    return qstr(formats::date(e.modified()));
-            }
-            return {};
+            return plain_tooltip(text());  // a name like "<img src=x>" is not HTML
         case Qt::DecorationRole:
             if (column == sr::Column::Name) {
                 return QApplication::style()->standardIcon(e.is_directory() ? QStyle::SP_DirIcon
@@ -203,7 +208,7 @@ void PatternBox::reload() {
     const QSignalBlocker block(this);
     clear();
     for (const std::string& p : history_.items()) {
-        addItem(plain_text(p));
+        addItem(qstr(p));  // list items and the edit text have no mnemonics
     }
     setCurrentIndex(-1);
     lineEdit()->setText(typed);
@@ -276,8 +281,9 @@ SearchWindow::SearchWindow(MainWindow& main, Services& services, SearchHistory& 
         }
     });
 
-    auto* where = new QLabel(plain_text(fs_util::to_utf8(root_)), this);
+    auto* where = new QLabel(qstr(fs_util::to_utf8(root_)), this);
     where->setObjectName(QStringLiteral("search-root"));
+    where->setTextFormat(Qt::PlainText);  // a folder named "<b>x</b>" is a name, not markup
     where->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
     model_ = new SearchResultsModel(root_, this);

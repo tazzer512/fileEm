@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QLabel>
 #include <QLineEdit>
 #include <QTest>
 #include <atomic>
@@ -141,4 +142,43 @@ TEST_CASE("no search window opens without a folder", "[search][ui]") {
     Fixture f;
     CHECK(f.window->search({}) == nullptr);
     CHECK(f.window->searches().empty());
+}
+
+// UIB-1, UIB-2: the Name column doubled "&" (mnemonic escaping in a view), the root label did too, and tooltips and
+// the label rendered a name like "<b>x" as markup ("<img src=...>" loads a local picture).
+TEST_CASE("search results, tooltips, the root label and the history show names as they are", "[search][ui]") {
+    Fixture f;
+    const std::string folder = "Tom & <b>Jerry";  // no closing tags: "/" can't be in a name
+    const std::string name = "<img src=x> & <i>y.txt";
+    fs::create_directories(f.tmp.path() / folder);
+    std::ofstream(f.tmp.path() / folder / name) << "x";
+    f.window->search_history().add("a & b");
+
+    ui::SearchWindow* w = f.window->search(f.tmp.path() / folder);
+    REQUIRE(w != nullptr);
+    auto* root = w->findChild<QLabel*>(QStringLiteral("search-root"));
+    REQUIRE(root != nullptr);
+    CHECK(root->text() == QString::fromStdString((f.tmp.path() / folder).string()));
+    CHECK(root->textFormat() == Qt::PlainText);
+    w->pattern_box()->showPopup();  // reads the history
+    w->pattern_box()->hidePopup();
+    REQUIRE(w->pattern_box()->count() >= 1);
+    CHECK(w->pattern_box()->itemText(0) == QStringLiteral("a & b"));
+
+    // from the parent, so the Folder column shows the folder's name too
+    ui::SearchWindow* all = f.window->search(f.tmp.path());
+    REQUIRE(all != nullptr);
+    all->pattern_box()->lineEdit()->setText(QStringLiteral("*.txt"));
+    QTest::keyClick(all->pattern_box()->lineEdit(), Qt::Key_Return);
+    REQUIRE(wait_for([&] { return !all->running() && all->row_of(name) >= 0; }));
+    const int row = all->row_of(name);
+    const QString shown_name = QString::fromStdString(name);
+    CHECK(all->cell_text(row, search_results::Column::Name) == shown_name);
+    CHECK(all->cell_text(row, search_results::Column::Folder) == QString::fromStdString(folder));
+    const QAbstractItemModel* model = all->table()->model();
+    const auto tip = [&](search_results::Column c) {
+        return testing::tooltip_shows(model->index(row, static_cast<int>(c)).data(Qt::ToolTipRole).toString());
+    };
+    CHECK(tip(search_results::Column::Name) == shown_name);
+    CHECK(tip(search_results::Column::Folder) == QString::fromStdString(folder));
 }

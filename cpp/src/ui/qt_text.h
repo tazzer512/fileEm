@@ -24,4 +24,14 @@ inline QString plain_text(const std::string& utf8_name) {
     return s;
 }
 
+/// A tooltip that shows `text` as it is. Qt shows a tooltip as rich text when it looks like HTML (a file named
+/// "<img src=x>" would render, and load a local picture), so the text is escaped inside a paragraph that keeps it on
+/// one line.
+inline QString plain_tooltip(const QString& text) {
+    if (text.isEmpty()) {
+        return text;  // no tooltip
+    }
+    return QStringLiteral("<p style='white-space:pre'>") + text.toHtmlEscaped() + QStringLiteral("</p>");
+}
+
 }  // namespace fileem::ui

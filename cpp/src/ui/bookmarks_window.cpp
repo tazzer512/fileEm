@@ -147,7 +147,7 @@ void BookmarksWindow::reload() {
         auto* item = new QListWidgetItem(st->standardIcon(exists ? QStyle::SP_DirLinkIcon : QStyle::SP_MessageBoxWarning),
                                          qstr(b.name + "\n" + where), list_);
         item->setData(kPathRole, QString::fromStdU16String(b.path.u16string()));
-        item->setToolTip(qstr(fs_util::to_utf8(b.path)));
+        item->setToolTip(plain_tooltip(qstr(fs_util::to_utf8(b.path))));
     }
     placeholder_->setVisible(list_->count() == 0);
     placeholder_->setGeometry(list_->rect());
