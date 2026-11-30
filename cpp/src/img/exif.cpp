@@ -287,11 +287,11 @@ std::vector<Field> fields(std::span<const std::uint8_t> file) {
         out.push_back({"Exposure compensation", (*ev > 0 && n != "0" ? "+" : "") + n + " EV"});
     }
     if (const auto mm = ratio(0x920a); mm && *mm > 0) {
-        std::string text = std::abs(*mm - std::round(*mm)) < 0.05 ? fixed(*mm, 0) + " mm" : fixed(*mm, 1) + " mm";
+        std::string focal = std::abs(*mm - std::round(*mm)) < 0.05 ? fixed(*mm, 0) + " mm" : fixed(*mm, 1) + " mm";
         if (const auto film = number(0xa405); film && *film > 0 && std::abs(*film - *mm) >= 0.5) {
-            text += " (" + std::to_string(*film) + " mm in 35 mm film)";
+            focal += " (" + std::to_string(*film) + " mm in 35 mm film)";
         }
-        out.push_back({"Focal length", text});
+        out.push_back({"Focal length", focal});
     }
     if (const auto p = number(0x8822)) {
         if (const char* name = program_name(*p)) {
