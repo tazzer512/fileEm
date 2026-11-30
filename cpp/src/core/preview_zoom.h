@@ -27,8 +27,6 @@ double clamp_zoom(double zoom);
 double step_zoom(double zoom, bool in);
 /// The zoom that shows the whole picture in the viewport: never above 1 (a small picture is not enlarged).
 double fit_zoom(double image_w, double image_h, double viewport_w, double viewport_h);
-/// How far a pan button moves the view: a quarter of the viewport, in the direction -1, 0 or 1.
-int pan_step(int direction, int viewport);
 
 /// What the pane says when a file has nothing to show: "name\ntype[\nsize]\n\nreason".
 std::string info_message(const std::string& name, const std::string& type, long long size_bytes, bool directory,

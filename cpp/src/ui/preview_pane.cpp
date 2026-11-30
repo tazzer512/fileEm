@@ -159,54 +159,43 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
     column->addWidget(stack_, 1);
     column->addWidget(line());
 
-    // the picture's tools, left-aligned on two rows so a narrow docked pane never pushes a button out of sight:
-    // zoom and turning on the first, panning and the image information (button + summary) on the second
+    // the picture's tools on one row, left-aligned: zoom, turning and saving, then the image information (button +
+    // summary, which shrinks first so a narrow docked pane never pushes a button out of sight). Dragging the picture
+    // pans it (no pan buttons).
     auto* tools = new QWidget(this);
     tools->setObjectName(QStringLiteral("preview-tools"));
-    auto* rows = new QVBoxLayout(tools);
-    rows->setContentsMargins(6, 4, 6, 4);
-    rows->setSpacing(2);
-    auto* zoom_row = new QHBoxLayout;
-    auto* pan_row = new QHBoxLayout;
-    zoom_row->setSpacing(2);
-    pan_row->setSpacing(2);
-    enum class Group { Zoom, Pan, Turn };
+    auto* row = new QHBoxLayout(tools);
+    row->setContentsMargins(6, 4, 6, 4);
+    row->setSpacing(2);
     const struct {
         mdi::Name icon;
         const char* tip;
         const char* id;
-        Group group;
+        bool turn;
     } tool_defs[] = {
-        {"mdi2m-magnify-minus-outline", "Zoom out", "preview-zoom-out", Group::Zoom},
-        {"mdi2m-magnify-plus-outline", "Zoom in", "preview-zoom-in", Group::Zoom},
-        {"mdi2f-fit-to-page-outline", "Fit to window", "preview-fit", Group::Zoom},
-        {"mdi2n-numeric-1-box-outline", "Actual size (100%)", "preview-actual", Group::Zoom},
-        {"mdi2r-rotate-left", "Rotate left", "preview-rotate-left", Group::Turn},
-        {"mdi2r-rotate-right", "Rotate right", "preview-rotate-right", Group::Turn},
-        {"mdi2a-arrow-left", "Pan left", "preview-pan-left", Group::Pan},
-        {"mdi2a-arrow-right", "Pan right", "preview-pan-right", Group::Pan},
-        {"mdi2a-arrow-up", "Pan up", "preview-pan-up", Group::Pan},
-        {"mdi2a-arrow-down", "Pan down", "preview-pan-down", Group::Pan},
+        {"mdi2m-magnify-minus-outline", "Zoom out", "preview-zoom-out", false},
+        {"mdi2m-magnify-plus-outline", "Zoom in", "preview-zoom-in", false},
+        {"mdi2f-fit-to-page-outline", "Fit to window", "preview-fit", false},
+        {"mdi2n-numeric-1-box-outline", "Actual size (100%)", "preview-actual", false},
+        {"mdi2r-rotate-left", "Rotate left", "preview-rotate-left", true},
+        {"mdi2r-rotate-right", "Rotate right", "preview-rotate-right", true},
     };
     for (const auto& d : tool_defs) {
         QToolButton* b = make_button(d.icon, QString::fromLatin1(d.tip), QString::fromLatin1(d.id));
-        (d.group == Group::Pan ? pan_row : zoom_row)->addWidget(b);
-        (d.group == Group::Turn ? image_tools_ : tools_).push_back(b);
+        row->addWidget(b);
+        (d.turn ? image_tools_ : tools_).push_back(b);
     }
     save_ = make_button("mdi2c-content-save", QStringLiteral("Save the turned picture"), QStringLiteral("preview-save"));
-    zoom_row->addWidget(save_);
-    zoom_row->addStretch();
+    row->addWidget(save_);
     info_ = make_button("mdi2i-information-outline", QStringLiteral("Image information"), QStringLiteral("preview-info"));
     summary_ = new QLabel(tools);
     summary_->setObjectName(QStringLiteral("preview-summary"));
     summary_->setTextFormat(Qt::PlainText);
     summary_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);  // a long summary never widens the pane
     summary_->setForegroundRole(QPalette::PlaceholderText);
-    pan_row->addSpacing(8);
-    pan_row->addWidget(info_);
-    pan_row->addWidget(summary_, 1);
-    rows->addLayout(zoom_row);
-    rows->addLayout(pan_row);
+    row->addSpacing(8);
+    row->addWidget(info_);
+    row->addWidget(summary_, 1);
     column->addWidget(tools);
 
     connect(button(QStringLiteral("preview-zoom-in")), &QToolButton::clicked, this, [this] { zoom_by(pv::ZOOM_STEP); });
@@ -222,10 +211,6 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
         }
     });
     connect(info_, &QToolButton::clicked, this, &PreviewPane::show_info_popup);
-    connect(button(QStringLiteral("preview-pan-left")), &QToolButton::clicked, this, [this] { pan(-1, 0); });
-    connect(button(QStringLiteral("preview-pan-right")), &QToolButton::clicked, this, [this] { pan(1, 0); });
-    connect(button(QStringLiteral("preview-pan-up")), &QToolButton::clicked, this, [this] { pan(0, -1); });
-    connect(button(QStringLiteral("preview-pan-down")), &QToolButton::clicked, this, [this] { pan(0, 1); });
     connect(dock_, &QToolButton::clicked, this, &PreviewPane::dock_clicked);
     connect(close_, &QToolButton::clicked, this, &PreviewPane::close_clicked);
 
@@ -462,20 +447,6 @@ void PreviewPane::apply_zoom() {
         QFont f = text_->font();
         f.setPointSizeF(pv::TEXT_POINTS * zoom_);
         text_->setFont(f);
-    }
-}
-
-void PreviewPane::pan(int dx, int dy) {
-    if (content_ == Content::Message) {
-        return;
-    }
-    QScrollBar* h = h_bar();
-    QScrollBar* v = v_bar();
-    if (dx != 0 && h->maximum() > 0) {
-        h->setValue(h->value() + pv::pan_step(dx, h->pageStep()));
-    }
-    if (dy != 0 && v->maximum() > 0) {
-        v->setValue(v->value() + pv::pan_step(dy, v->pageStep()));
     }
 }
 

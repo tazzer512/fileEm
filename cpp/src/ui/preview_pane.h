@@ -1,7 +1,7 @@
 #pragma once
 // The preview's content (port of the node tree PreviewWindow builds): a header with the file name, the dock
-// and close buttons, the shown thing (a message, a picture in a scroll area, or text) and the zoom and pan
-// buttons. It knows nothing about loading: PreviewWindow shows what it loaded here. The same widget lives in
+// and close buttons, the shown thing (a message, a picture in a scroll area, or text) and the tools row
+// (zoom, turning, saving, the image information; dragging the picture pans it). It knows nothing about loading: PreviewWindow shows what it loaded here. The same widget lives in
 // the preview window and, docked, in the main window's splitter.
 
 #include <QImage>
@@ -42,7 +42,7 @@ public:
     /// Shows text at the normal size.
     void show_text(const QString& text);
 
-    // ---- zoom and pan ----
+    // ---- zoom ----
     /// Image: the scale of its pixels (1 = 100%). Text: the scale of the font.
     double zoom() const { return zoom_; }
     bool fitting() const { return fitting_; }
@@ -50,8 +50,6 @@ public:
     void set_zoom(double zoom);
     /// Images: the whole picture in the pane, never enlarged. Text: back to the normal size.
     void fit_to_window();
-    /// Moves the view a quarter of the pane in the direction (-1, 0 or 1 on each axis).
-    void pan(int dx, int dy);
 
     // ---- turning and the image information ----
     /// Turns the shown picture a quarter clockwise (1) or counter-clockwise (-1); only the view until it is saved.

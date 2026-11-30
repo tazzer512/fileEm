@@ -2,6 +2,7 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QToolButton>
+#include <QMouseEvent>
 #include <QWheelEvent>
 #include <QtTest/QTest>
 #include <charconv>
@@ -209,6 +210,33 @@ const fileem::bdd::Step click_two("I click {string} and {string}", [](World& w, 
     expect(click_preview_button(w, a.str(1)), "no button \"" + a.str(1) + "\"");
     state(w).h_before = h;  // both clicks count: the view must have moved since before the first
     state(w).v_before = v;
+});
+
+/// Drags the picture by (dx, dy) with the left button, as a hand moving it; remembers the scroll bars before.
+void drag_picture(World& w, int dx, int dy) {
+    Driver& d = w.app();
+    wait_loaded(w);
+    QWidget* canvas = pane(w).findChild<QWidget*>(QStringLiteral("preview-canvas"));
+    expect(canvas != nullptr && canvas->isVisible(), "no picture is shown");
+    state(w).h_before = pane(w).h_bar()->value();
+    state(w).v_before = pane(w).v_bar()->value();
+    // start in the middle of what shows, so the press lands on the picture
+    const QPoint from = canvas->visibleRegion().boundingRect().center();
+    const QPoint to = from + QPoint(dx, dy);
+    QTest::mousePress(canvas, Qt::LeftButton, Qt::NoModifier, from);
+    QMouseEvent move(QEvent::MouseMove, QPointF(to), canvas->mapToGlobal(QPointF(to)), Qt::NoButton, Qt::LeftButton,
+                     Qt::NoModifier);
+    QCoreApplication::sendEvent(canvas, &move);
+    QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, to);
+    d.wait_idle();
+}
+
+const fileem::bdd::Step drag_left_up("I drag the picture to the left and up", [](World& w, const StepArgs&) {
+    drag_picture(w, -60, -40);
+});
+
+const fileem::bdd::Step drag_right("I drag the picture to the right", [](World& w, const StepArgs&) {
+    drag_picture(w, 40, 0);
 });
 
 const fileem::bdd::Step moved_right_down("the view moved right and down", [](World& w, const StepArgs&) {

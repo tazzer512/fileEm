@@ -31,10 +31,6 @@ double fit_zoom(double image_w, double image_h, double viewport_w, double viewpo
     return std::min(1.0, std::min(vw / image_w, vh / image_h));
 }
 
-int pan_step(int direction, int viewport) {
-    return static_cast<int>(std::lround(direction * 0.25 * std::max(0, viewport)));
-}
-
 std::string info_message(const std::string& name, const std::string& type, long long size_bytes, bool directory,
                          const std::string& reason) {
     const std::string size = directory ? std::string() : "\n" + formats::size(size_bytes);

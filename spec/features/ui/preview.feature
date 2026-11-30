@@ -31,9 +31,10 @@ Feature: The preview pane
     Then the zoom is 1.25
     When I click "Zoom out" twice
     Then the zoom is 0.8
-    When I click "Pan right" and "Pan down"
+    # Java pans with four arrow buttons; the C++ app dropped them at the user's request (2026-11-30): a drag pans
+    When I drag the picture to the left and up
     Then the view moved right and down
-    When I click "Pan left"
+    When I drag the picture to the right
     Then the view moved back left
     When I click "Fit"
     Then the image is fitted with a zoom below 1

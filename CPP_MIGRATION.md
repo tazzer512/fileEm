@@ -606,7 +606,7 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   - A preview switched off while its load was in flight forgets that file, so switching on again loads it (Java stays on
     "Loading..." there: `same(e, shown)`).
   - Text zoom is the font's point size (10 pt x zoom), the picture's zoom is its scale; both clamp to 0.05-32. Pan buttons
-    move the scroll bars by a quarter of the viewport (for text, of the page step).
+    moved the scroll bars by a quarter of the viewport; they were removed later at the user's request (a drag pans).
   - Buttons showed text ("-", "+", "Fit", "100%", arrows, a dock glyph) until the icons landed after M16: now Java's
     icons, found by their tooltips in the scenarios.
   - Not done on purpose: nothing of M12's list is open. Visual checks were made on the snapshots of the pane floating and

@@ -22,7 +22,7 @@ struct Info {
 inline constexpr std::size_t HEAD_BYTES = 256 * 1024;
 
 /// The information about `entry`, a picture `width` x `height` pixels as shown (upright). `head` is the start of the
-/// file (up to HEAD_BYTES; may be empty), read for EXIF when the file is a JPEG.
+/// file (up to HEAD_BYTES; may be empty), read for EXIF (a JPEG, a TIFF or a TIFF-based camera raw).
 Info describe(const FileEntry& entry, int width, int height, std::span<const std::uint8_t> head);
 
 }  // namespace fileem::img::info

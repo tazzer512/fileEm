@@ -167,7 +167,9 @@ Bytes camera_tiff(bool big) {
     const std::size_t sub =
         t.ifd({{0x829a, 5, 1, t.rational(1, 250)}, {0x829d, 5, 1, t.rational(28, 10)}, {0x8827, 3, 1, t.u16(400)},
                TiffBuilder::ascii(0x9003, "2024:05:01 12:30:00"), {0x920a, 5, 1, t.rational(50, 1)},
-               TiffBuilder::ascii(0xa434, "RF24-105mm F4 L IS USM")});
+               TiffBuilder::ascii(0xa434, "RF24-105mm F4 L IS USM"), {0x8822, 3, 1, t.u16(3)},
+               {0x9204, 10, 1, t.rational(static_cast<std::uint32_t>(-1), 3)}, {0x9207, 3, 1, t.u16(5)},
+               {0x9209, 3, 1, t.u16(0x10)}, {0xa403, 3, 1, t.u16(0)}, {0xa405, 3, 1, t.u16(80)}});
     t.set_long(ifd0, 3, static_cast<std::uint32_t>(sub));
     const std::size_t ifd1 = t.ifd({{0x0201, 4, 1, t.u32(1234)}});
     t.link(ifd0, ifd1);
@@ -175,9 +177,19 @@ Bytes camera_tiff(bool big) {
 }
 
 const std::vector<img::exif::Field> CAMERA_FIELDS = {
-    {"Camera", "Canon EOS R6"}, {"Lens", "RF24-105mm F4 L IS USM"}, {"Date taken", "2024-05-01 12:30:00"},
-    {"Exposure", "1/250 s"},    {"Aperture", "f/2.8"},               {"ISO", "400"},
-    {"Focal length", "50 mm"},  {"Software", "Firmware 1.8"},
+    {"Camera", "Canon EOS R6"},
+    {"Lens", "RF24-105mm F4 L IS USM"},
+    {"Date taken", "2024-05-01 12:30:00"},
+    {"Shutter speed", "1/250 s"},
+    {"Aperture", "f/2.8"},
+    {"ISO", "400"},
+    {"Exposure compensation", "-0.3 EV"},
+    {"Focal length", "50 mm (80 mm in 35 mm film)"},
+    {"Exposure program", "Aperture priority"},
+    {"Metering", "Multi-segment"},
+    {"Flash", "Did not fire"},
+    {"White balance", "Auto"},
+    {"Software", "Firmware 1.8"},
 };
 
 }  // namespace
@@ -274,6 +286,38 @@ TEST_CASE("hostile Exif offsets give fewer facts, never a crash", "[img][exif]")
     CHECK(img::exif::fields(with_exif(fixtures::jpeg(8, 8), tiff)).empty());
     CHECK(img::exif::fields(fixtures::png(4, 4, 1, 2, 3)).empty());
     CHECK(img::exif::fields({}).empty());
+}
+
+TEST_CASE("the camera settings: APEX values stand in, flash and compensation in words", "[img][exif]") {
+    for (const bool big : {false, true}) {
+        INFO((big ? "MM" : "II"));
+        TiffBuilder t(big);
+        const std::size_t ifd0 = t.ifd({TiffBuilder::ascii(0x0110, "Model X"), {0x8769, 4, 1, t.u32(0)}});
+        // no ExposureTime / FNumber: ShutterSpeedValue 8 (1/256 s) and ApertureValue 4 (f/4)
+        const std::size_t sub = t.ifd({{0x9201, 10, 1, t.rational(8, 1)}, {0x9202, 5, 1, t.rational(4, 1)},
+                                       {0x9204, 10, 1, t.rational(2, 3)}, {0x9209, 3, 1, t.u16(0x19)},
+                                       {0x920a, 5, 1, t.rational(35, 1)}, {0xa405, 3, 1, t.u16(35)}});
+        t.set_long(ifd0, 1, static_cast<std::uint32_t>(sub));
+        const std::vector<img::exif::Field> want = {
+            {"Camera", "Model X"},       {"Shutter speed", "1/256 s"}, {"Aperture", "f/4.0"},
+            {"Exposure compensation", "+0.7 EV"}, {"Focal length", "35 mm"},  {"Flash", "Fired, auto"},
+        };
+        CHECK(img::exif::fields(with_exif(fixtures::jpeg(8, 8), t.bytes())) == want);
+        // a TIFF-based file (TIFF, most camera raws) is its own EXIF block
+        CHECK(img::exif::fields(t.bytes()) == want);
+    }
+}
+
+TEST_CASE("a long exposure, no compensation and no flash read as a camera shows them", "[img][exif]") {
+    TiffBuilder t(false);
+    const std::size_t ifd0 = t.ifd({{0x8769, 4, 1, t.u32(0)}});
+    const std::size_t sub = t.ifd({{0x829a, 5, 1, t.rational(5, 2)}, {0x9204, 10, 1, t.rational(0, 1)},
+                                   {0x9209, 3, 1, t.u16(0x20)}, {0x9207, 3, 1, t.u16(99)}, {0xa403, 3, 1, t.u16(1)}});
+    t.set_long(ifd0, 0, static_cast<std::uint32_t>(sub));
+    const std::vector<img::exif::Field> want = {
+        {"Shutter speed", "2.5 s"}, {"Exposure compensation", "0 EV"}, {"Flash", "No flash"}, {"White balance", "Manual"},
+    };
+    CHECK(img::exif::fields(t.bytes()) == want);  // an unknown metering mode is left out
 }
 
 TEST_CASE("the image information: a summary line and the popup's rows", "[img][info]") {

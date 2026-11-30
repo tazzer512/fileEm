@@ -459,7 +459,9 @@ The Java app's Material Design Icons, by the same names (`"mdi2f-folder"`): the 
 "<colour class>")` gives a `QIcon` whose engine draws the glyph when it is painted, in the colour the current theme gives
 the class (Java's `icon-folder`, `icon-quick`, `icon-volume`, `icon-header`, `icon-bookmark`, `icon-missing`, ...; none =
 the text colour, `toolbar` = the toolbar's; disabled, selected and checked (accent) states too), so a theme change
-recolours every icon without setting it again. Class colours default to Java's `app.css`; a theme retints one with a token
+recolours every icon without setting it again. The font is a `QRawFont` of the embedded bytes, never added to Qt's font
+database (`addApplicationFont`): there a fallback can pick it for text (Windows' offscreen platform drew every letter
+0 px wide; `ui_icons_test` checks it stays out). Class colours default to Java's `app.css`; a theme retints one with a token
 of the same name in its `.colors` files (Aurora's file types, `toolbar-icon` and `icon-header`, Adwaita's `icon-folder`,
 macOS's `icon-header`, `icon-quick`, `icon-volume`). `mdi::for_category` / `mdi::pixmap` are the file types' icons
 (`core/file_types`). Names written in the code are checked while compiling (`mdi::Name` is consteval over the generated
@@ -484,17 +486,17 @@ divider as a fraction in `split.preview`; the docked pane is the fixed-width sid
 `preview.enabled` brings it back at the next start. F3 and Escape in its window, closing it, the docked pane's close
 button and F3 again switch it off. A selection change waits 120 ms (arrow keys through a folder load only the last
 item); a new load cancels the one before. Pictures come from `img::decode` at 4096 px (Photoshop, JPEG 2000 and Netpbm
-at 2048), never enlarged and fitted to the pane until the user zooms; Ctrl+wheel, the buttons (Zoom out/in, Fit, 100%,
-the four pan arrows) and a drag on the picture zoom and pan; text (UTF-8 then Latin-1, 256 KB, binary refused) zooms
+at 2048), never enlarged and fitted to the pane until the user zooms; Ctrl+wheel and the buttons (Zoom out/in, Fit, 100%)
+zoom, a drag on the picture pans (the C++ app has no pan arrows: removed on request, Java still has them); text (UTF-8 then Latin-1, 256 KB, binary refused) zooms
 by font size. Folders, binary files and pictures a decoder cannot show give a message with the name, type and size.
 Showing the window hands the activation back to the main window and keys pressed in it go on to the file list.
-- **Layers**: toolkit-free `core/preview_zoom` (limits, steps, fit, pan, decode sides, messages) over `core/preview_text`;
+- **Layers**: toolkit-free `core/preview_zoom` (limits, steps, fit, decode sides, messages) over `core/preview_text`;
   Qt `ui/preview_pane` (the content: a message, a picture or text, and the buttons), `ui/preview_window` (the window,
   settle timer, generation counter, load job and the docking callbacks), `MainWindow` (the splitter, the actions, the
   session), `FileTab::preview_entry` and `ExplorerSide::tab_selection_changed`.
 - **Turning and image information (C++ only; the Java and Rust apps don't have it yet)**: the tools sit on the left on
-  two rows: zoom, Rotate left / Rotate right and Save on the first; the pan arrows, the information button and a summary
-  ("1200 × 800 · PNG · 130 KB") on the second. Turning only changes the view until Save, which is enabled while the
+  one row: zoom, Rotate left / Rotate right, Save, then the information button and a summary
+  ("1200 × 800 · PNG · 130 KB") that shrinks first in a narrow pane. Turning only changes the view until Save, which is enabled while the
   picture is turned and the type can be kept turned: JPEG keeps its compressed data and gets a new EXIF orientation
   (`img/rotate`: lossless; the tag is changed in place, added to IFD0 by rewriting IFD0 at the end of the Exif block so
   no other offset moves, or a small Exif block is added after JFIF), PNG and BMP are re-encoded turned (`img/qt_rotate`,
@@ -502,8 +504,10 @@ Showing the window hands the activation back to the main window and keys pressed
   file in one step (`ops/rewrite`: hidden `.fileem-<random>.part` sibling, size check, flush, the file's permissions,
   rename; a link's target changes; a read-only file is refused); an error opens a dialog and the turn stays. Another
   file shows as it is (an unsaved turn is dropped). The information button opens a popup (`img/info`: dimensions, type,
-  size, modified, orientation, folder, and from JPEG EXIF `img/exif`: camera, lens, date taken, exposure, aperture,
-  ISO, focal length, software; every offset bounds-checked, numbers never in the locale's format).
+  size, modified, orientation, folder, and from the EXIF of a JPEG, TIFF or TIFF-based camera raw `img/exif`: camera,
+  lens, date taken, shutter speed, aperture, ISO, exposure compensation, focal length (and its 35 mm equivalent),
+  exposure program, metering, flash, white balance, software; APEX shutter and aperture values stand in when a camera
+  wrote only those; every offset bounds-checked, numbers never in the locale's format).
 - **Tests**: `preview_pane_test` (`[preview]`), the 14 scenarios of `ui/preview` (`steps/ui_preview_steps.cpp`);
   `rotate_test` (`[rotate]`, `[exif]`, `[info]`, `[rewrite]`: all eight orientations against `img::oriented`, crafted
   Exif blocks in both byte orders, hostile offsets, failed and read-only rewrites).

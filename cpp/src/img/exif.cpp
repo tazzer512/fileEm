@@ -3,6 +3,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <map>
 #include <optional>
 
@@ -33,7 +34,8 @@ public:
         } else if (b_[0] != 'I' || b_[1] != 'I') {
             return false;
         }
-        return u16(2) == 42;
+        const std::uint16_t magic = u16(2);
+        return magic == 42 || magic == 0x55 || magic == 0x4f52 || magic == 0x5352;  // TIFF, Panasonic RW2, Olympus ORF
     }
     bool fits(std::size_t at, std::size_t n) const { return at <= b_.size() && n <= b_.size() - at; }
     std::uint16_t u16(std::size_t at) const {
@@ -58,7 +60,10 @@ public:
         for (std::size_t i = 0; i < n; ++i) {
             const std::size_t e = at + 2 + i * ENTRY;
             Entry entry{u16(e + 2), u32(e + 4), e + 8};
-            const std::size_t unit = entry.type == 3 ? 2 : entry.type == 4 ? 4 : entry.type == 5 ? 8 : 1;
+            const std::size_t unit = entry.type == 3 || entry.type == 8 ? 2
+                                     : entry.type == 4 || entry.type == 9 ? 4
+                                     : entry.type == 5 || entry.type == 10 ? 8
+                                                                          : 1;
             if (static_cast<std::uint64_t>(unit) * entry.count > 4) {
                 entry.value_at = u32(e + 8);
             }
@@ -87,14 +92,18 @@ public:
         }
         return s;
     }
+    /// A RATIONAL or SRATIONAL (signed) value.
     std::optional<double> rational(const Entry& e) const {
-        if (e.type != 5 || e.count < 1 || !fits(e.value_at, 8)) {
+        if ((e.type != 5 && e.type != 10) || e.count < 1 || !fits(e.value_at, 8)) {
             return std::nullopt;
         }
         const std::uint32_t num = u32(e.value_at);
         const std::uint32_t den = u32(e.value_at + 4);
         if (den == 0) {
             return std::nullopt;
+        }
+        if (e.type == 10) {
+            return static_cast<double>(static_cast<std::int32_t>(num)) / static_cast<std::int32_t>(den);
         }
         return static_cast<double>(num) / den;
     }
@@ -116,8 +125,12 @@ private:
     bool big_ = false;
 };
 
-/// The TIFF block of the Exif segment, or empty.
+/// The TIFF block: the Exif segment of a JPEG, or the whole file when it is TIFF-based itself (TIFF, most camera
+/// raws); else empty.
 std::span<const std::uint8_t> exif_block(std::span<const std::uint8_t> jpeg) {
+    if (jpeg.size() >= 4 && ((jpeg[0] == 'I' && jpeg[1] == 'I') || (jpeg[0] == 'M' && jpeg[1] == 'M'))) {
+        return jpeg;  // Tiff::open checks the rest of the header
+    }
     if (jpeg.size() < 4 || jpeg[0] != 0xff || jpeg[1] != 0xd8) {
         return {};
     }
@@ -147,6 +160,52 @@ std::string fixed(double v, int decimals) {
     return std::string(buf, r.ptr);
 }
 
+/// `v` with at most one decimal, without a trailing ".0".
+std::string short_number(double v) {
+    std::string s = fixed(v, 1);
+    if (s.size() > 2 && s.compare(s.size() - 2, 2, ".0") == 0) {
+        s.resize(s.size() - 2);
+    }
+    return s == "-0" ? "0" : s;
+}
+
+/// An exposure time in seconds the way cameras show it: "1/250 s", "0.5 s", "2 s".
+std::string shutter(double s) {
+    if (s >= 0.3) {
+        return short_number(s) + " s";
+    }
+    return "1/" + fixed(1 / s, 0) + " s";
+}
+
+const char* program_name(std::uint32_t v) {
+    static const char* const names[] = {nullptr, "Manual", "Program", "Aperture priority", "Shutter priority",
+                                        "Creative", "Action", "Portrait", "Landscape"};
+    return v < std::size(names) ? names[v] : nullptr;
+}
+
+const char* metering_name(std::uint32_t v) {
+    static const char* const names[] = {nullptr,     "Average",          "Center-weighted average", "Spot",
+                                        "Multi-spot", "Multi-segment", "Partial"};
+    return v < std::size(names) ? names[v] : nullptr;
+}
+
+std::string flash_text(std::uint32_t v) {
+    if (v & 0x20) {
+        return "No flash";
+    }
+    std::string s = (v & 1) ? "Fired" : "Did not fire";
+    const std::uint32_t mode = (v >> 3) & 3;
+    if (mode == 3) {
+        s += ", auto";
+    } else if (mode == 1 && (v & 1)) {
+        s += ", forced";
+    }
+    if (v & 0x40) {
+        s += ", red-eye reduction";
+    }
+    return s;
+}
+
 /// "2024:05:01 12:30:00" as "2024-05-01 12:30:00".
 std::string date(std::string s) {
     if (s.size() >= 10 && s[4] == ':' && s[7] == ':') {
@@ -158,9 +217,9 @@ std::string date(std::string s) {
 
 }  // namespace
 
-std::vector<Field> fields(std::span<const std::uint8_t> jpeg) {
+std::vector<Field> fields(std::span<const std::uint8_t> file) {
     std::vector<Field> out;
-    Tiff t(exif_block(jpeg));
+    Tiff t(exif_block(file));
     if (!t.open()) {
         return out;
     }
@@ -197,20 +256,58 @@ std::vector<Field> fields(std::span<const std::uint8_t> jpeg) {
     } else if (const auto changed = text(ifd0, 0x0132)) {
         out.push_back({"Date", date(*changed)});
     }
-    if (const auto s = ratio(0x829a); s && *s > 0) {
-        out.push_back({"Exposure", *s >= 0.5 ? fixed(*s, 1) + " s" : "1/" + fixed(1 / *s, 0) + " s"});
-    }
-    if (const auto f = ratio(0x829d); f && *f > 0) {
-        out.push_back({"Aperture", "f/" + fixed(*f, 1)});
-    }
-    if (const auto e = sub.find(0x8827); e != sub.end()) {
-        if (const auto iso = t.number(e->second)) {
-            out.push_back({"ISO", std::to_string(*iso)});
+    const auto number = [&](std::uint16_t tag) -> std::optional<std::uint32_t> {
+        const auto e = sub.find(tag);
+        return e == sub.end() ? std::nullopt : t.number(e->second);
+    };
+    // the camera settings; the APEX values stand in when a camera wrote only those
+    std::optional<double> speed = ratio(0x829a);
+    if (!speed || *speed <= 0) {
+        if (const auto apex = ratio(0x9201); apex && std::abs(*apex) < 64) {
+            speed = std::pow(2.0, -*apex);
         }
     }
+    if (speed && *speed > 0) {
+        out.push_back({"Shutter speed", shutter(*speed)});
+    }
+    std::optional<double> f = ratio(0x829d);
+    if (!f || *f <= 0) {
+        if (const auto apex = ratio(0x9202); apex && *apex >= 0 && *apex < 64) {
+            f = std::pow(2.0, *apex / 2);
+        }
+    }
+    if (f && *f > 0) {
+        out.push_back({"Aperture", "f/" + fixed(*f, 1)});
+    }
+    if (const auto iso = number(0x8827); iso && *iso > 0) {
+        out.push_back({"ISO", std::to_string(*iso)});
+    }
+    if (const auto ev = ratio(0x9204); ev && std::abs(*ev) < 100) {
+        const std::string n = short_number(*ev);
+        out.push_back({"Exposure compensation", (*ev > 0 && n != "0" ? "+" : "") + n + " EV"});
+    }
     if (const auto mm = ratio(0x920a); mm && *mm > 0) {
-        out.push_back({"Focal length", std::abs(*mm - std::round(*mm)) < 0.05 ? fixed(*mm, 0) + " mm"
-                                                                              : fixed(*mm, 1) + " mm"});
+        std::string text = std::abs(*mm - std::round(*mm)) < 0.05 ? fixed(*mm, 0) + " mm" : fixed(*mm, 1) + " mm";
+        if (const auto film = number(0xa405); film && *film > 0 && std::abs(*film - *mm) >= 0.5) {
+            text += " (" + std::to_string(*film) + " mm in 35 mm film)";
+        }
+        out.push_back({"Focal length", text});
+    }
+    if (const auto p = number(0x8822)) {
+        if (const char* name = program_name(*p)) {
+            out.push_back({"Exposure program", name});
+        }
+    }
+    if (const auto m = number(0x9207)) {
+        if (const char* name = metering_name(*m)) {
+            out.push_back({"Metering", name});
+        }
+    }
+    if (const auto fl = number(0x9209)) {
+        out.push_back({"Flash", flash_text(*fl)});
+    }
+    if (const auto wb = number(0xa403); wb && *wb <= 1) {
+        out.push_back({"White balance", *wb == 0 ? "Auto" : "Manual"});
     }
     if (const auto sw = text(ifd0, 0x0131)) {
         out.push_back({"Software", *sw});

@@ -70,13 +70,6 @@ TEST_CASE("the preview title's tooltip shows the file name as it is", "[preview]
     CHECK(testing::tooltip_shows(title->toolTip()) == name);
 }
 
-TEST_CASE("a pan button moves a quarter of the viewport", "[preview]") {
-    CHECK(pv::pan_step(1, 400) == 100);
-    CHECK(pv::pan_step(-1, 400) == -100);
-    CHECK(pv::pan_step(0, 400) == 0);
-    CHECK(pv::pan_step(1, -5) == 0);
-}
-
 TEST_CASE("pictures are decoded at the Java sizes", "[preview]") {
     CHECK(pv::decode_side(preview::Kind::Image) == 4096);
     CHECK(pv::decode_side(preview::Kind::Raw) == 4096);
@@ -831,10 +824,16 @@ TEST_CASE("the image information: a summary next to its button, the details in a
     REQUIRE(summary != nullptr);
     CHECK(summary->isVisible());
     CHECK(summary->textFormat() == Qt::PlainText);
-    // the tools sit on the left, the information right after the pan buttons
-    CHECK(f.pane().button(QStringLiteral("preview-zoom-out"))->x() < 20);
-    CHECK(info->x() > f.pane().button(QStringLiteral("preview-pan-down"))->x());
+    // one row on the left: the tools, then the information button and its summary; no pan buttons
+    QToolButton* zoom_out = f.pane().button(QStringLiteral("preview-zoom-out"));
+    QToolButton* save = f.pane().button(QStringLiteral("preview-save"));
+    CHECK(zoom_out->x() < 20);
+    CHECK(info->x() > save->x());
     CHECK(summary->x() > info->x());
+    for (QWidget* w : {static_cast<QWidget*>(save), static_cast<QWidget*>(info), static_cast<QWidget*>(summary)}) {
+        CHECK(std::abs(w->mapTo(&f.pane(), w->rect().center()).y() - zoom_out->mapTo(&f.pane(), zoom_out->rect().center()).y()) <= 2);
+    }
+    CHECK(f.pane().button(QStringLiteral("preview-pan-left")) == nullptr);
 
     QTest::mouseClick(info, Qt::LeftButton);
     REQUIRE(wait_for([&] { return f.pane().info_popup() != nullptr && f.pane().info_popup()->isVisible(); }));

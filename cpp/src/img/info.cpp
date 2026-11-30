@@ -83,9 +83,9 @@ Info describe(const FileEntry& entry, int width, int height, std::span<const std
         if (const char* turned = orientation_text(raw::exif_orientation(head))) {
             out.rows.push_back({"Orientation", turned});
         }
-        const auto facts = exif::fields(head);
-        out.rows.insert(out.rows.end(), facts.begin(), facts.end());
     }
+    const auto facts = exif::fields(head);  // JPEG, TIFF and the TIFF-based camera raws
+    out.rows.insert(out.rows.end(), facts.begin(), facts.end());
     out.rows.push_back({"Folder", fs_util::to_utf8(entry.path().parent_path())});
     return out;
 }

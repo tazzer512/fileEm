@@ -48,7 +48,7 @@ void release_ejector(World& w);
 /// (steps/ui_views_steps.cpp).
 bool click_in_view(World& w, const std::string& text);
 
-/// "I click ..." on the preview pane's buttons ("Zoom in", "100%", "Pan left" ...) while the preview shows; false
+/// "I click ..." on the preview pane's buttons ("Zoom in", "100%", "Rotate left" ...) while the preview shows; false
 /// when the text is none of them (steps/ui_preview_steps.cpp).
 bool click_preview_button(World& w, const std::string& text);
 
