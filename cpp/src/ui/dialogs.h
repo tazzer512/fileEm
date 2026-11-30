@@ -25,6 +25,16 @@ using NameValidator = std::function<std::optional<std::string>(const std::string
 QDialog* ask_name(QWidget* owner, const std::string& title, const std::string& prompt, const std::string& initial,
                   NameValidator validator, std::function<void(const std::string&)> on_accept);
 
+/// Reports the outcome of a background check: a message keeps the name dialog open showing it, nullopt closes it.
+/// Safe to call after the dialog is gone.
+using NameDone = std::function<void(std::optional<std::string>)>;
+
+/// ask_name whose check (and the change it leads to) runs in the background, off the UI thread: on OK, after
+/// `fs_util::validate_name`, the field and OK are disabled and `on_accept(name, done)` is called; `done` reports the
+/// outcome (see NameDone). Cancel still closes the dialog meanwhile.
+QDialog* ask_name_async(QWidget* owner, const std::string& title, const std::string& prompt,
+                        const std::string& initial, std::function<void(const std::string&, NameDone)> on_accept);
+
 /// The Commander-style "copy to" prompt: a message and an editable target folder (all of it selected).
 /// `on_accept` gets the trimmed text; a blank one closes the dialog and does nothing.
 QDialog* ask_target(QWidget* owner, const std::string& title, const std::string& message, const std::string& initial,

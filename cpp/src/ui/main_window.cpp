@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
+#include <mutex>
 #include <system_error>
 
 #include "core/app_info.h"
@@ -536,7 +537,37 @@ bool exists_nofollow(const fs::path& p) {
     return fs::symlink_status(p, ec).type() != fs::file_type::not_found && !ec;
 }
 
+std::mutex g_name_hook_mutex;
+MainWindow::NameJobHook g_name_hook;
+
+/// Runs the test hook, first thing in a name job (before any file-system call).
+void name_job_started(const fs::path& p) {
+    MainWindow::NameJobHook hook;
+    {
+        const std::lock_guard lock(g_name_hook_mutex);
+        hook = g_name_hook;
+    }
+    if (hook) {
+        hook(p);
+    }
+}
+
+/// What a New folder / New file / Rename job found: the name taken (the dialog stays open) or an error.
+struct NameOutcome {
+    bool taken = false;
+    std::string error;  // empty: done
+};
+
+std::string taken_message(const std::string& name) {
+    return "An item named \"" + name + "\" already exists.";
+}
+
 }  // namespace
+
+void MainWindow::set_name_job_hook_for_tests(NameJobHook hook) {
+    const std::lock_guard lock(g_name_hook_mutex);
+    g_name_hook = std::move(hook);
+}
 
 ops::Handle MainWindow::run_operation(ops::Kind kind, const std::vector<fs::path>& sources, const fs::path& target,
                                       std::function<void(const ops::Handle&)> finished) {
@@ -631,35 +662,76 @@ void MainWindow::create_in(const fs::path& dir, bool folder) {
     if (dir.empty()) {
         return;
     }
-    const std::string title = folder ? "New folder" : "New text file";
-    const std::string initial = fs_util::display_name(
-        fs_util::unique_name(dir / fs_util::from_utf8(folder ? "New folder" : "New text file.txt"), false));
-    dialogs::ask_name(
-        this, title, folder ? "Folder name:" : "File name:", initial,
-        [dir](const std::string& name) -> std::optional<std::string> {
-            if (exists_nofollow(dir / fs_util::from_utf8(name))) {
-                return "An item named \"" + name + "\" already exists.";
-            }
-            return std::nullopt;
+    // the free name, the check and the change touch the file system: in jobs (a hung mount must not freeze the window)
+    const fs::path proposal = dir / fs_util::from_utf8(folder ? "New folder" : "New text file.txt");
+    QPointer<MainWindow> self(this);
+    const auto ask = [self, dir, folder](const std::string& initial) {
+        if (!self) {
+            return;
+        }
+        --self->name_jobs_;
+        self->ask_new_name(dir, folder, initial);
+    };
+    ++name_jobs_;
+    services_->jobs.io(
+        [proposal](std::stop_token) {
+            name_job_started(proposal);
+            return fs_util::display_name(fs_util::unique_name(proposal, false));
         },
-        [this, dir, folder, title](const std::string& name) {
+        ask, [ask, proposal](const std::string&) { ask(fs_util::display_name(proposal)); });
+}
+
+void MainWindow::ask_new_name(const fs::path& dir, bool folder, const std::string& initial) {
+    const std::string title = folder ? "New folder" : "New text file";
+    QPointer<MainWindow> self(this);
+    dialogs::ask_name_async(
+        this, title, folder ? "Folder name:" : "File name:", initial,
+        [self, dir, folder, title](const std::string& name, const dialogs::NameDone& done) {
+            if (!self) {
+                done(std::nullopt);
+                return;
+            }
             const fs::path created = dir / fs_util::from_utf8(name);
-            std::error_code ec;
-            bool ok = false;
-            if (folder) {
-                ok = fs::create_directory(created, ec);
-            } else {
-                std::ofstream out(created, std::ios::binary | std::ios::app);
-                ok = static_cast<bool>(out);
-                if (!ok) {
-                    ec = std::make_error_code(std::errc::permission_denied);
+            const auto finish = [self, done, dir, created, name, title](const NameOutcome& r) {
+                if (self) {
+                    --self->name_jobs_;
                 }
-            }
-            if (ok) {
-                show_created(dir, created);
-            } else {
-                dialogs::error(this, title, "Cannot create \"" + name + "\":\n" + (ec ? ec.message() : "it exists"));
-            }
+                done(r.taken ? std::optional<std::string>(taken_message(name)) : std::nullopt);
+                if (!self || r.taken) {
+                    return;
+                }
+                if (r.error.empty()) {
+                    self->show_created(dir, created);
+                } else {
+                    dialogs::error(self, title, "Cannot create \"" + name + "\":\n" + r.error);
+                }
+            };
+            ++self->name_jobs_;
+            self->services_->jobs.io(
+                [created, folder](std::stop_token) {
+                    name_job_started(created);
+                    NameOutcome r;
+                    if (exists_nofollow(created)) {
+                        r.taken = true;
+                        return r;
+                    }
+                    std::error_code ec;
+                    bool ok = false;
+                    if (folder) {
+                        ok = fs::create_directory(created, ec);
+                    } else {
+                        std::ofstream out(created, std::ios::binary | std::ios::app);
+                        ok = static_cast<bool>(out);
+                        if (!ok) {
+                            ec = std::make_error_code(std::errc::permission_denied);
+                        }
+                    }
+                    if (!ok) {
+                        r.error = ec ? ec.message() : "it exists";
+                    }
+                    return r;
+                },
+                finish, [finish](const std::string& message) { finish(NameOutcome{false, message}); });
         });
 }
 
@@ -674,79 +746,96 @@ void MainWindow::rename(const fs::path& src, std::function<void(const fs::path&,
                         QWidget* owner) {
     const std::string old_name = fs_util::display_name(src);
     QPointer<QWidget> over(owner != nullptr ? owner : this);
-    dialogs::ask_name(
+    QPointer<MainWindow> self(this);
+    dialogs::ask_name_async(
         over, "Rename", "New name:", old_name,
-        [src, old_name](const std::string& name) -> std::optional<std::string> {
-            const fs::path target = src.parent_path() / fs_util::from_utf8(name);
-            std::error_code ec;
-            if (name != old_name && exists_nofollow(target) && !fs::equivalent(src, target, ec)) {
-                return "An item named \"" + name + "\" already exists.";
-            }
-            return std::nullopt;
-        },
-        [this, src, old_name, over, on_renamed = std::move(on_renamed)](const std::string& name) {
-            QWidget* parent = over ? over.data() : this;
-            if (name == old_name) {
+        [self, src, old_name, over, on_renamed = std::move(on_renamed)](const std::string& name,
+                                                                         const dialogs::NameDone& done) {
+            if (!self || name == old_name) {
+                done(std::nullopt);
                 return;
             }
             const fs::path target = src.parent_path() / fs_util::from_utf8(name);
-            std::error_code ec;
-            // Windows: a watched folder inside (a tab's, an open tree branch's) blocks the rename. Watching the
-            // folders again touches the file system: on a job, never here.
-            std::shared_ptr<void> released = services_->watcher.release_under(src);
-            const auto give_back = [&] {
-                if (released) {
-                    services_->jobs.io([r = std::move(released)](std::stop_token) mutable { r.reset(); }, [] {});
+            const auto finish = [self, done, src, target, old_name, name, over, on_renamed](const NameOutcome& r) {
+                if (self) {
+                    --self->name_jobs_;
                 }
+                done(r.taken ? std::optional<std::string>(taken_message(name)) : std::nullopt);
+                if (!self || r.taken) {
+                    return;
+                }
+                self->renamed(src, target, old_name, r.error, over ? over.data() : self.data(), on_renamed);
             };
-            if (exists_nofollow(target) && fs::equivalent(src, target, ec)) {
-                // a case-only rename on a case-insensitive file system: through a free name
-                const fs::path tmp =
-                    fs_util::unique_name(src.parent_path() / fs_util::from_utf8(name + ".renaming"), false);
-                ec = platform::retry_while_busy([&] {
-                    std::error_code e;
-                    fs::rename(src, tmp, e);
-                    return e;
-                });
-                if (!ec) {
-                    ec = platform::retry_while_busy([&] {
-                        std::error_code e;
-                        fs::rename(tmp, target, e);
-                        return e;
-                    });
-                }
-            } else if (exists_nofollow(target)) {
-                give_back();
-                dialogs::error(parent, "Rename", "An item named \"" + name + "\" already exists.");
-                return;
-            } else {
-                ec = platform::retry_while_busy([&] {
-                    std::error_code e;
-                    fs::rename(src, target, e);
-                    return e;
-                });
-            }
-            services_->watcher.note("rename " + fs_util::to_utf8(src) + ": " + (ec ? ec.message() : "ok"));
-            give_back();
-            if (ec) {
-                dialogs::error(parent, "Rename", "Cannot rename \"" + old_name + "\":\n" + ec.message());
-                return;
-            }
-            // tabs (of both sides) inside a renamed folder follow it, and so do the bookmarks
-            for (ExplorerSide* side : {left_, right_}) {
-                for (FileTab* t : side->tabs()) {
-                    const fs::path cur = t->current_dir();
-                    if (!cur.empty() && fs_util::is_same_or_inside(cur, src)) {
-                        t->navigate_to(cur == src ? target : target / cur.lexically_relative(src));
+            ++self->name_jobs_;
+            // Windows: a watched folder inside (a tab's, an open tree branch's) blocks the rename; released in the job
+            // and given back there (watching the folders again touches the file system too)
+            self->services_->jobs.io(
+                [src, target, name, release = self->services_->watcher.releaser()](std::stop_token) {
+                    name_job_started(src);
+                    NameOutcome r;
+                    std::error_code ec;
+                    const bool exists = exists_nofollow(target);
+                    const bool same = exists && fs::equivalent(src, target, ec);
+                    if (exists && !same) {
+                        r.taken = true;
+                        return r;
                     }
-                }
-            }
-            bookmarks_->relocate(src, target);
-            show_created(src.parent_path(), target);
-            if (on_renamed) {
-                on_renamed(src, target);
-            }
+                    std::shared_ptr<void> released = release(src);
+                    if (same) {
+                        // a case-only rename on a case-insensitive file system: through a free name
+                        const fs::path tmp =
+                            fs_util::unique_name(src.parent_path() / fs_util::from_utf8(name + ".renaming"), false);
+                        ec = platform::retry_while_busy([&] {
+                            std::error_code e;
+                            fs::rename(src, tmp, e);
+                            return e;
+                        });
+                        if (!ec) {
+                            ec = platform::retry_while_busy([&] {
+                                std::error_code e;
+                                fs::rename(tmp, target, e);
+                                return e;
+                            });
+                        }
+                    } else {
+                        ec = platform::retry_while_busy([&] {
+                            std::error_code e;
+                            fs::rename(src, target, e);
+                            return e;
+                        });
+                    }
+                    released.reset();
+                    if (ec) {
+                        r.error = ec.message();
+                    }
+                    return r;
+                },
+                finish, [finish](const std::string& message) { finish(NameOutcome{false, message}); });
         });
+}
+
+void MainWindow::renamed(const fs::path& src, const fs::path& target, const std::string& old_name,
+                         const std::string& error, QWidget* parent,
+                         const std::function<void(const fs::path&, const fs::path&)>& on_renamed) {
+    services_->watcher.note("rename " + fs_util::to_utf8(src) + ": " + (error.empty() ? "ok" : error));
+    if (!error.empty()) {
+        dialogs::error(parent, "Rename", "Cannot rename \"" + old_name + "\":\n" + error);
+        return;
+    }
+    // tabs (of both sides) inside a renamed folder follow it, and so do the bookmarks
+    for (ExplorerSide* side : {left_, right_}) {
+        for (FileTab* t : side->tabs()) {
+            const fs::path cur = t->current_dir();
+            if (!cur.empty() && fs_util::is_same_or_inside(cur, src)) {
+                t->navigate_to(cur == src ? target : target / cur.lexically_relative(src));
+            }
+        }
+    }
+    bookmarks_->relocate(src, target);
+    show_created(src.parent_path(), target);
+    if (on_renamed) {
+        on_renamed(src, target);
+    }
 }
 
 void MainWindow::delete_selection(bool permanent) {
@@ -806,7 +895,7 @@ void MainWindow::duplicate(const std::vector<fs::path>& paths) {
 }
 
 bool MainWindow::busy() const {
-    return left_->busy() || right_->busy() || operations_running();
+    return left_->busy() || right_->busy() || operations_running() || name_jobs_ > 0;
 }
 
 // ---- session ----

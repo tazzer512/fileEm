@@ -10,7 +10,9 @@
 #include <QPushButton>
 #include <QTest>
 #include <catch2/catch_test_macros.hpp>
+#include <condition_variable>
 #include <fstream>
+#include <mutex>
 
 #include "core/session.h"
 #include "qt_app.h"
@@ -482,4 +484,104 @@ TEST_CASE("the search results' menu has the list's commands and Open containing 
     CHECK_FALSE(offers(menu::search_result_menu(1, e), "Move to Trash"));  // only where a Trash is supported
     CHECK(offers(menu::search_result_menu(1, e), "Delete permanently"));
     CHECK(menu::search_result_menu(0, e).empty());  // nothing selected: no menu
+}
+
+// ---- New folder / Rename off the UI thread (UIA-2) ----
+
+namespace {
+
+/// Holds each job that passes it until the test allows one more (at most 10 s, so a mistake can't hang the run).
+class Gate {
+public:
+    void pass() {
+        std::unique_lock lock(mutex_);
+        const int me = ++entered_;
+        changed_.notify_all();
+        changed_.wait_for(lock, std::chrono::seconds(10), [&] { return allowed_ >= me; });
+    }
+    bool entered(int n) {
+        std::unique_lock lock(mutex_);
+        return changed_.wait_for(lock, std::chrono::seconds(10), [&] { return entered_ >= n; });
+    }
+    void allow(int n = 1) {
+        const std::lock_guard lock(mutex_);
+        allowed_ += n;
+        changed_.notify_all();
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    int entered_ = 0;
+    int allowed_ = 0;
+};
+
+QString editor_text() {
+    QDialog* d = Fixture::dialog();
+    return d == nullptr ? QString() : d->findChild<QLineEdit*>(QStringLiteral("dialog-editor"))->text();
+}
+
+QString error_text() {
+    QDialog* d = Fixture::dialog();
+    const QLabel* l = d == nullptr ? nullptr : d->findChild<QLabel*>(QStringLiteral("dialog-error"));
+    return l != nullptr && !l->isHidden() ? l->text() : QString();
+}
+
+}  // namespace
+
+TEST_CASE("New folder and Rename look up, check and change names in jobs, not on the UI thread", "[menu][ui]") {
+    testing::qt_app();
+    Fixture f;
+    f.file("d/old.txt");
+    f.start();
+    const fs::path d = f.tmp.path() / "d";
+    f.show(f.window->tab(), d);
+    Gate gate;
+    Gate held;
+    struct Unhook {
+        ~Unhook() { ui::MainWindow::set_name_job_hook_for_tests(nullptr); }
+    } unhook;  // also when a REQUIRE ends the test early: the hook must not outlive the gates
+    ui::MainWindow::set_name_job_hook_for_tests([&](const fs::path&) { gate.pass(); });
+
+    // the free name is looked up in a job: the dialog comes once it is back
+    f.window->new_folder();
+    CHECK(Fixture::dialog() == nullptr);
+    REQUIRE(gate.entered(1));
+    CHECK(f.window->busy());
+    gate.allow();
+    REQUIRE(wait_for([] { return Fixture::dialog() != nullptr; }));
+    CHECK(editor_text() == QStringLiteral("New folder"));
+
+    // OK returns while the job that checks and creates is held; the dialog waits for its answer
+    Fixture::answer(QStringLiteral("made"));
+    CHECK_FALSE(fs::exists(d / "made"));
+    REQUIRE(gate.entered(2));
+    CHECK(Fixture::dialog() != nullptr);
+    gate.allow();
+    REQUIRE(wait_for([&] { return fs::is_directory(d / "made") && Fixture::dialog() == nullptr; }));
+    f.idle();
+    CHECK(f.window->tab()->table()->list_model().row_of(d / "made") >= 0);
+
+    // a name that is taken keeps the dialog open with the message
+    gate.allow(100);
+    f.window->new_folder();
+    REQUIRE(wait_for([] { return Fixture::dialog() != nullptr; }));
+    Fixture::answer(QStringLiteral("made"));
+    REQUIRE(wait_for([] { return !error_text().isEmpty(); }));
+    CHECK(error_text() == QStringLiteral("An item named \"made\" already exists."));
+    REQUIRE(Fixture::dialog() != nullptr);
+    Fixture::dialog()->reject();
+    f.idle();
+
+    // a rename: held in its job, then the file has its new name
+    ui::MainWindow::set_name_job_hook_for_tests([&](const fs::path&) { held.pass(); });
+    f.window->rename(d / "old.txt");
+    Fixture::answer(QStringLiteral("new.txt"));
+    CHECK(fs::exists(d / "old.txt"));
+    REQUIRE(held.entered(1));
+    CHECK(f.window->busy());
+    held.allow();
+    REQUIRE(wait_for([&] { return fs::exists(d / "new.txt") && !fs::exists(d / "old.txt"); }));
+    f.idle();
+    CHECK(Fixture::dialog() == nullptr);
 }

@@ -111,6 +111,10 @@ public:
     void new_folder_in(const std::filesystem::path& dir);
     void new_file_in(const std::filesystem::path& dir);
     void rename_selection();
+    /// Tests: called first in every New folder / New file / Rename job (on its thread, before any file-system call)
+    /// with the folder or item it is about; nullptr removes it.
+    using NameJobHook = std::function<void(const std::filesystem::path&)>;
+    static void set_name_job_hook_for_tests(NameJobHook hook);
     /// Asks for a new name over `owner` (null: this window) and renames; `on_renamed` gets the old and the new path.
     void rename(const std::filesystem::path& src,
                 std::function<void(const std::filesystem::path&, const std::filesystem::path&)> on_renamed = nullptr,
@@ -278,6 +282,12 @@ private:
     void tab_selection_changed(ExplorerSide* side, FileTab* tab);
     void update_toolbar();
     void create_in(const std::filesystem::path& dir, bool folder);
+    /// The New folder / New file dialog, once the free name was found.
+    void ask_new_name(const std::filesystem::path& dir, bool folder, const std::string& initial);
+    /// A rename's job ended: an error, or the tabs, bookmarks and views follow it.
+    void renamed(const std::filesystem::path& src, const std::filesystem::path& target, const std::string& old_name,
+                 const std::string& error, QWidget* parent,
+                 const std::function<void(const std::filesystem::path&, const std::filesystem::path&)>& on_renamed);
     menu::Environment menu_environment(bool bookmarked) const;
     void run_file_command(const std::string& id, FileTab* tab, const std::vector<std::filesystem::path>& sel,
                           bool single_dir, const std::filesystem::path& dir);
@@ -335,6 +345,8 @@ private:
     std::unique_ptr<Autosave> autosave_;
     std::unique_ptr<platform::volumes::VolumeMonitor> volumes_;
     QPointer<BookmarksWindow> bookmarks_window_;
+    /// New folder / New file / Rename jobs under way (busy() while there are).
+    int name_jobs_ = 0;
     std::shared_ptr<DriveEjector> ejector_;
     /// Roots of the drives being ejected.
     std::set<std::filesystem::path> ejecting_;

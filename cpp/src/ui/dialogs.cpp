@@ -54,8 +54,13 @@ QPushButton* add_button(QDialogButtonBox* box, const QString& text, const char* 
 
 }  // namespace
 
-QDialog* ask_name(QWidget* owner, const std::string& title, const std::string& prompt, const std::string& initial,
-                  NameValidator validator, std::function<void(const std::string&)> on_accept) {
+namespace {
+
+/// The name dialog of ask_name and ask_name_async: `accept(name, d, editor, error, ok)` runs on OK for a valid name.
+using NameAccept = std::function<void(const std::string&, QDialog*, QLineEdit*, QLabel*, QPushButton*)>;
+
+QDialog* name_dialog(QWidget* owner, const std::string& title, const std::string& prompt, const std::string& initial,
+                     NameAccept accept) {
     QDialog* d = make(owner, title);
     auto* layout = new QVBoxLayout(d);
     layout->addWidget(text_label(prompt, d));
@@ -76,21 +81,18 @@ QDialog* ask_name(QWidget* owner, const std::string& title, const std::string& p
     QPushButton* cancel = add_button(box, QStringLiteral("Cancel"), "dialog-cancel", QDialogButtonBox::RejectRole);
     layout->addWidget(box);
     QObject::connect(cancel, &QPushButton::clicked, d, &QDialog::reject);
-    QObject::connect(ok, &QPushButton::clicked, d,
-                     [d, editor, error, validator = std::move(validator), on_accept = std::move(on_accept)] {
-                         const std::string name = utf8(editor->text().trimmed());
-                         std::optional<std::string> message = fs_util::validate_name(name);
-                         if (!message && validator) {
-                             message = validator(name);
-                         }
-                         if (message) {
-                             error->setText(qstr(*message));
-                             error->show();
-                             return;  // stays open
-                         }
-                         d->accept();
-                         on_accept(name);
-                     });
+    QObject::connect(ok, &QPushButton::clicked, d, [d, editor, error, ok, accept = std::move(accept)] {
+        if (!ok->isEnabled()) {
+            return;  // a check is under way
+        }
+        const std::string name = utf8(editor->text().trimmed());
+        if (const std::optional<std::string> message = fs_util::validate_name(name)) {
+            error->setText(qstr(*message));
+            error->show();
+            return;  // stays open
+        }
+        accept(name, d, editor, error, ok);
+    });
     d->open();
     // only the base name is selected, so typing keeps the extension
     const QString initial_text = qstr(initial);
@@ -98,6 +100,48 @@ QDialog* ask_name(QWidget* owner, const std::string& title, const std::string& p
     editor->setFocus();
     editor->setSelection(0, dot > 0 ? dot : static_cast<int>(initial_text.size()));
     return d;
+}
+
+}  // namespace
+
+QDialog* ask_name(QWidget* owner, const std::string& title, const std::string& prompt, const std::string& initial,
+                  NameValidator validator, std::function<void(const std::string&)> on_accept) {
+    return name_dialog(owner, title, prompt, initial,
+                       [validator = std::move(validator), on_accept = std::move(on_accept)](
+                           const std::string& name, QDialog* d, QLineEdit*, QLabel* error, QPushButton*) {
+                           if (const std::optional<std::string> message =
+                                   validator ? validator(name) : std::nullopt) {
+                               error->setText(qstr(*message));
+                               error->show();
+                               return;  // stays open
+                           }
+                           d->accept();
+                           on_accept(name);
+                       });
+}
+
+QDialog* ask_name_async(QWidget* owner, const std::string& title, const std::string& prompt,
+                        const std::string& initial, std::function<void(const std::string&, NameDone)> on_accept) {
+    return name_dialog(owner, title, prompt, initial,
+                       [on_accept = std::move(on_accept)](const std::string& name, QDialog* d, QLineEdit* editor,
+                                                          QLabel* error, QPushButton* ok) {
+                           editor->setReadOnly(true);
+                           ok->setEnabled(false);
+                           QPointer<QDialog> dialog(d);
+                           on_accept(name, [dialog, editor, error, ok](std::optional<std::string> message) {
+                               if (!dialog || !dialog->isVisible()) {
+                                   return;  // cancelled or closed meanwhile (deleted later)
+                               }
+                               editor->setReadOnly(false);
+                               ok->setEnabled(true);
+                               if (message) {
+                                   error->setText(qstr(*message));
+                                   error->show();
+                                   return;  // stays open
+                               }
+                               dialog->accept();
+                           });
+                       });
 }
 
 QDialog* ask_text(QWidget* owner, const std::string& title, const std::string& prompt, const std::string& initial,
