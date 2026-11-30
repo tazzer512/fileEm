@@ -916,8 +916,12 @@ void Impl::delete_tree(const fs::path& root, bool report_progress) {
             check_cancel();
         }
         if (fs_util::is_junction(root)) {
-            // remove the junction itself, never what it points to
-            one(root);
+            // remove the junction itself, never what it points to; any failure is its own
+            try {
+                sys::remove_one(root);
+            } catch (const IoError& e) {
+                error(root, e);
+            }
             if (report_progress) {
                 advance(0, 1);
             }
@@ -1179,10 +1183,67 @@ std::string FileOperation::archive_name(const std::vector<fs::path>& items) {
 
 bool FileOperation::is_root(const fs::path& p) {
     fs::path abs = fs::absolute(p).lexically_normal();
+#ifdef _WIN32
+    // "\\server\share", "\\?\UNC\server\share", "\\?\Volume{...}\": std::filesystem sees a relative part there
+    if (is_windows_root_text(fs_util::to_utf8(abs))) {
+        return true;
+    }
+#endif
     if (!abs.has_filename() && abs.has_relative_path()) {
         abs = abs.parent_path();
     }
     return !abs.has_relative_path();
+}
+
+bool FileOperation::is_windows_root_text(std::string_view text) {
+    std::string s(text);
+    std::replace(s.begin(), s.end(), '/', '\\');
+    const auto starts = [&](std::string_view prefix) {
+        if (s.size() < prefix.size()) {
+            return false;
+        }
+        for (std::size_t i = 0; i < prefix.size(); ++i) {
+            const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+            if (lower(s[i]) != lower(prefix[i])) {
+                return false;
+            }
+        }
+        return true;
+    };
+    // how many components the root itself has, and where they start
+    std::size_t root_parts = 0;
+    std::string_view rest;
+    if (starts("\\\\?\\UNC\\") || starts("\\\\.\\UNC\\")) {
+        rest = std::string_view(s).substr(8);
+        root_parts = 2;  // server, share
+    } else if (starts("\\\\?\\") || starts("\\\\.\\")) {
+        rest = std::string_view(s).substr(4);
+        root_parts = 1;  // "C:" or "Volume{...}"
+    } else if (starts("\\\\")) {
+        rest = std::string_view(s).substr(2);
+        root_parts = 2;  // server, share
+    } else if (s.size() >= 2 && s[1] == ':' && ((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z'))) {
+        rest = std::string_view(s).substr(2);
+    } else if (!s.empty() && s[0] == '\\') {
+        rest = std::string_view(s).substr(1);
+    } else {
+        return false;  // relative
+    }
+    std::size_t depth = 0;
+    std::size_t pos = 0;
+    while (pos <= rest.size()) {
+        const std::size_t end = std::min(rest.find('\\', pos), rest.size());
+        const std::string_view part = rest.substr(pos, end - pos);
+        if (part == "..") {
+            if (depth > root_parts) {
+                --depth;  // never above the root itself
+            }
+        } else if (!part.empty() && part != ".") {
+            ++depth;
+        }
+        pos = end + 1;
+    }
+    return depth <= root_parts;
 }
 
 void FileOperation::force_copy_moves() {

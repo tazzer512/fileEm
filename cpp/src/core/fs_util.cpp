@@ -75,8 +75,14 @@ bool is_junction(const fs::path& p) {
     if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0) {
         return false;
     }
-    std::error_code ec;
-    return !fs::is_symlink(fs::symlink_status(p, ec)) || ec;
+    // only a mount point (junction) counts: OneDrive placeholders and other reparse points are folders
+    WIN32_FIND_DATAW data;
+    const HANDLE find = FindFirstFileW(p.c_str(), &data);
+    if (find == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    FindClose(find);
+    return (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 && data.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT;
 #else
     (void)p;
     return false;

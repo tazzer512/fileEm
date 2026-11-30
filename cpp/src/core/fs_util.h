@@ -24,8 +24,8 @@ std::string display_name(const std::filesystem::path& p);
 /// Linux: a leading dot. Windows: the hidden attribute.
 bool is_hidden(const std::filesystem::path& p);
 
-/// Windows directory junctions / mount points (reparse points that are not symlinks): recursive
-/// operations must not descend into them. Always false elsewhere.
+/// Windows directory junctions / mount points (reparse tag IO_REPARSE_TAG_MOUNT_POINT; not symlinks, OneDrive
+/// placeholders or other reparse points): recursive operations must not descend into them. Always false elsewhere.
 bool is_junction(const std::filesystem::path& p);
 
 /// True when `target` equals `folder` or lies somewhere below it. Compares whole path parts after

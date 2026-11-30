@@ -74,3 +74,11 @@ whole suite (GCC debug, Clang, ASan for the memory fixes) and Windows CI:
 ## Status
 
 Filled in as the batches land.
+
+- OPS-1: fixed (C++ trash: refuse instead of deleting what the Recycle Bin can't take), no test: Windows-only COM code
+- OPS-2 / PLAT-4: fixed (C++ ops: flush on the copy's handle, descriptor delete walk, saturating sizes), no test: the read-only reopen failure only exists on Windows; covered by the existing move tests on Linux
+- OPS-3: fixed (same commit), tests deleteNeverFollowsAFolderSwappedForALinkDuringTheWalk, aCopySourceSwappedForAFifoFailsInsteadOfBlocking
+- OPS-4: fixed (same commit), tests declaredSizesThatAddUpPastTwoToThe64DoNotSlipPastTheFreeSpaceCheck, saturatingAddStopsAtTheLargestValue
+- OPS-5: fixed (C++ ops on Windows: share and volume roots, junctions by reparse tag), test windowsShareAndVolumeRootsAreRoots
+- OPS-6: fixed (same commit), no test: Windows-only reparse tags
+- OPS-7: not fixed: CopyFile2 opens and closes the destination itself, so the durable flush on the copy's own write handle (OPS-2) would need a reopen, which fails for read-only copies; with no Windows build here, a rewrite of the copy path can't be tested and the 1 MB loop keeps every guarantee

@@ -1011,6 +1011,36 @@ TEST_CASE("isRootRecognisesFileSystemRoots", "[ops][integrity]") {
     }
 }
 
+TEST_CASE("windowsShareAndVolumeRootsAreRoots", "[ops][integrity]") {
+    const auto root = [](const char* text) { return FileOperation::is_windows_root_text(text); };
+    CHECK(root("C:\\"));
+    CHECK(root("c:"));
+    CHECK(root("C:/"));
+    CHECK(root("C:\\Users\\.."));
+    CHECK(!root("C:\\Users"));
+    CHECK(root("\\\\server\\share"));
+    CHECK(root("\\\\server\\share\\"));
+    CHECK(root("//server/share"));
+    CHECK(root("\\\\server\\share\\folder\\.."));
+    CHECK(!root("\\\\server\\share\\folder"));
+    CHECK(root("\\\\?\\UNC\\server\\share"));
+    CHECK(root("\\\\?\\unc\\server\\share\\"));
+    CHECK(!root("\\\\?\\UNC\\server\\share\\folder"));
+    CHECK(root("\\\\?\\C:\\"));
+    CHECK(!root("\\\\?\\C:\\Windows"));
+    CHECK(root("\\\\?\\Volume{0b1e2c3d-0000-0000-0000-100000000000}\\"));
+    CHECK(!root("\\\\?\\Volume{0b1e2c3d-0000-0000-0000-100000000000}\\folder"));
+    CHECK(root("\\\\.\\C:"));
+    CHECK(root("\\"));
+    CHECK(!root("relative"));
+    CHECK(!root("folder\\.."));
+    if (os::is_windows()) {
+        CHECK(FileOperation::is_root(fs::path(L"\\\\server\\share")));
+        CHECK(FileOperation::is_root(fs::path(L"\\\\?\\UNC\\server\\share\\")));
+        CHECK(!FileOperation::is_root(fs::path(L"\\\\server\\share\\folder")));
+    }
+}
+
 TEST_CASE("rootsAreRefusedForCopyMoveDeleteAndTrash", "[ops][integrity]") {
     OpFixture f;
     // never the real root: a harmless folder stands in for it through the root check
