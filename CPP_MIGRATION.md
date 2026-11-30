@@ -503,8 +503,7 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   wait at most 2 s on shutdown and then detach, so a dead mount cannot hold the app). Qt: `ui/thumbnails` (one per window,
   `Services::thumbnails`: results become `QImage`s in the LRU, failures are remembered per key, the views get one `ready`
   per batch), `ui/file_grid` (a `QWidget` that paints the items itself and owns a `QScrollBar`; it takes the table's items,
-  selection and focus models), `ui/view_icons` (the bar's icons drawn in code, redrawn on `PaletteChange`; M15 may replace
-  them), `FileTab` (a stack of the table and the lazily made grid, the view and sort `QToolButton`s with menus
+  selection and focus models), `ui/view_icons` (the bar's icons drawn in code; replaced by the font's icons, `ui/mdi`, after M16), `FileTab` (a stack of the table and the lazily made grid, the view and sort `QToolButton`s with menus
   rebuilt at every opening, the size buttons and slider, Ctrl+wheel), `FileTable` (Space marking), `MainWindow` (the
   toolbar's View menu, Ctrl+Shift+1..8, Ctrl++ / Ctrl+-), `menu::view_items` (also the View submenu of the empty-space
   menu). Unit tests: `view_mode_test` (modes, sizes, session format, grid geometry), `thumbs_test` (load sizes, LRU, workers),
@@ -536,7 +535,7 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   - Ctrl+Shift+digit also accepts the symbols a US keyboard reports under Shift (Shift+1 is "!"); the wheel scrolls 40 px
     per 120 units, Ctrl+wheel steps through the views (up: bigger).
   - The filter box is a fixed 70% of a default `QLineEdit`'s width (the scenario says 66-74%).
-  - The items' icons are still the Qt style's stock folder and file icons (themes and file type icons are M15).
+  - The items' icons were the Qt style's stock folder and file icons until the icons landed after M16 (`ui/mdi`).
   - `fileem --snapshot` also writes `<out>-view-<id>-light.png` / `-dark.png` for the eight views.
   - Not done on purpose: nothing of M11's list is open. Visual checks were made on the snapshots of all eight views in
     both palettes.
@@ -608,7 +607,8 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
     "Loading..." there: `same(e, shown)`).
   - Text zoom is the font's point size (10 pt x zoom), the picture's zoom is its scale; both clamp to 0.05-32. Pan buttons
     move the scroll bars by a quarter of the viewport (for text, of the page step).
-  - Buttons show text for now ("-", "+", "Fit", "100%", arrows, a dock glyph); M15 brings the icons.
+  - Buttons showed text ("-", "+", "Fit", "100%", arrows, a dock glyph) until the icons landed after M16: now Java's
+    icons, found by their tooltips in the scenarios.
   - Not done on purpose: nothing of M12's list is open. Visual checks were made on the snapshots of the pane floating and
     docked with a picture and with text, in both palettes.
 
@@ -643,8 +643,8 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   - Scenarios fixed to match Java (`check_coverage.py` OK): the Folder column of a result in the searched folder
     itself says "." (Java's `folderOf`; the scenario said empty), and the first scenario searches "*.jpg" again before
     double-clicking `top.jpg` (as the Java test does; the last search "2019_09" had no such result).
-  - Not done on purpose: the window has no icons yet (M15: the folder-search and magnifier icons), and no theme
-    styling (M15).
+  - Not done on purpose: the window had no icons (done after M16: the folder-search and magnifier/stop icons) and no
+    theme styling (M15).
 
 ### M14 — Bookmarks UI, drives, eject
 
@@ -683,7 +683,8 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   keys, missing folders, the eject button neither selects nor folds) and the Eject item in `ui_menus_test`.
   - The runner's `{string}` now takes `\"` inside a string, unescaped like Cucumber's (the eject scenario's
     `"\"photos\" and \"storage\""`).
-  - Not done on purpose: the bookmarks window and the tree use Qt's stock icons until M15.
+  - Not done on purpose: the bookmarks window and the tree used Qt's stock icons (Java's since the icons landed after
+    M16).
 
 ### M15 — Themes, icons, About
 
@@ -718,9 +719,9 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   (Qt parses every sheet without a warning, with a broken sheet as positive control; the buttons restyle open windows
   and fill the session; the menu marks; the session's theme comes back; re-applying is a no-op; the icon; the About
   box).
-  - Not done on purpose: Windows 11 Mica (optional, Windows only); the toolbar and the file types still use the Qt
-    style's stock icons or text (the Java app's Material Design icons are a font Qt doesn't have); the fonts each family
-    names fall back to the system font when they are missing.
+  - Not done on purpose: Windows 11 Mica (optional, Windows only); the fonts each family names fall back to the system
+    font when they are missing. The toolbar's text and the file types' stock icons became Java's Material Design icons
+    after M16 (see "Icons (after M16)" below).
 
 ### M16 — Packaging, release checklist, cutover
 
@@ -761,6 +762,27 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
        X11); unzip and the MSI on Windows 11 (icon, sharp text at 150 %, a path longer than 260 characters).
 - **Cutover**: like the Rust plan, the Java app stays the reference until the C++ app has been
   in daily use; removing either other implementation is the user's decision, not part of this plan.
+
+### Icons (after M16)
+
+- **Status**: done. The Java app's Material Design Icons replace the toolbar's text, the drawn view/sort/size icons,
+  the preview's text buttons and the Qt style's stock icons: a subset of the MDI 5.8.55 webfont (the 91 names the Java
+  code uses, `src/ui/icons`, made by `cpp/tools/make-icon-font.py` from the ikonli jar: code points from ikonli's enum
+  classes, cross-checked with the glyph names) embedded as a resource, and `ui/mdi` (a `QIconEngine` drawing the glyph
+  at paint time in the theme's colour for the Java colour class; compile-time checked names). Places: the toolbar
+  (icon-only, Java's order, plus the Java buttons the C++ toolbar lacked: New folder, Cut, Copy, Paste, Rename, Delete,
+  Properties, the bookmark toggle), every context menu item and submenu, the tab bar (folder per tab, plus), the tab's
+  view/sort/size buttons and filter, the root crumb, the preview's buttons, the search window, the progress rows'
+  Pause/Resume, the Manage bookmarks window, the tree (headers, places, drives by kind, folders, bookmarks, the eject
+  button), the file types in the list, the grid views, search results, the drag image and Properties. The F-key bar
+  keeps its text, as in Java. Tests: `ui_icons_test`. Docs: `CPP.md` "Icons".
+  - Lessons: (1) the webfont's `hmtx` gives every glyph a left side bearing of 0; FreeType trusts it and drew the icons
+    shifted left by the real bearing: the script sets each bearing to the outline's left edge. (2) The font's line box
+    (ascent + descent) is the em box here, so the glyph is centred by its em square, not by `QFontMetrics::boundingRect`.
+    (3) An application font makes a `QApplication` destroyed at static-destruction time crash (`removeAllApplicationFonts`
+    after Qt's thread storage is gone): the unit tests' `QApplication` lives on the heap and is never freed. (4) Menus
+    draw no check mark next to an icon in every style: a checked item's icon (`QIcon::On`) is drawn in the accent colour.
+    (5) The slower first paint exposed a race in a bookmark test (a click before the first drive list arrived).
 
 ---
 

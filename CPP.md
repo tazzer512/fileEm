@@ -9,8 +9,8 @@ What exists: all milestones of the plan, M0 to M16: core, file operations, platf
 tabs, the second side, menus, drag & drop, eight views and thumbnails, the preview, search, bookmarks and drives,
 themes and the About box, and the Linux and Windows packaging. Not done: the release checklist (the `@manual`
 scenarios) has not been run on a real Windows 11 machine or a real Linux desktop yet, the Windows build has only been
-built and tested in CI (green since 2026-11-29: unit tests, scenarios, zip and MSI), the Java app's Material Design icons (the toolbar shows text, file types the Qt style's stock icons), Windows
-11 Mica and an AppImage (see `CPP_MIGRATION.md`, M16).
+built and tested in CI (green since 2026-11-29: unit tests, scenarios, zip and MSI), Windows 11 Mica and an AppImage
+(see `CPP_MIGRATION.md`, M16).
 
 ## Prerequisites
 
@@ -288,7 +288,7 @@ Icons of 48 px and up show thumbnails of images (PNG, JPEG, GIF, BMP, Photoshop,
 in view is not decoded (the running decode is stopped), a file that has no picture is not tried again until it changes.
 
 - **Layers**: toolkit-free `core/view_mode` (modes, steps, `SizeSteps`), `core/grid_layout` (geometry, keys, box),
-  `img/thumbs` (keys, `PixelLru`, `Workers`); Qt `ui/file_grid`, `ui/thumbnails` (`Services::thumbnails`), `ui/view_icons`,
+  `img/thumbs` (keys, `PixelLru`, `Workers`); Qt `ui/file_grid`, `ui/thumbnails` (`Services::thumbnails`), `ui/mdi` (the icons),
   `FileTab` (view/sort buttons, size controls), `FileTable` (marking).
 - **Tests**: `view_mode_test`, `thumbs_test`, `ui_views_test`; the scenarios of `ui/view_modes_and_thumbnails` and the
   Space-marking scenario (`steps/ui_views_steps.cpp`). `Driver::view_widget`, `grid()`, `click_item`, `wheel` are the
@@ -297,15 +297,15 @@ in view is not decoded (the running decode is stopped), a file that has no pictu
   lists what was decoded.
 - **Visual check**: `FILEEM_CONFIG_DIR` is a temp folder and `HOME` can point at a folder of sample files: `fileem --snapshot
   <out>` writes `<out>-light.png`, `-dark.png`, the menus and `<out>-view-<id>-light|dark.png` for the eight views and `<out>-preview-floating|floating-text|docked-light|dark.png` for the preview.
-- Built and tested on Windows in CI only. The file type icons are still the Qt style's stock ones.
+- Built and tested on Windows in CI only.
 
 ## Main window (M6)
 
 `fileem` shows one side: the folder tree, and next to it the tab (address bar, filter box, the Details list, status
-line); the toolbar has Back, Forward, Up, Refresh, the hidden-files toggle, the palette and light/dark buttons and
-About (M8 added tabs, the second side and the F-key bar, M12 the preview, M15 the themes, see below).
-**What the C++ app still lacks** (open milestones): packaging (M16). Also not there: the Java app's Material Design
-icons (the toolbar shows text, the file types the Qt style's stock icons) and Windows 11 Mica.
+line); the toolbar has Java's icon buttons (Back, Forward, Up, Refresh, New folder, Cut, Copy, Paste, Rename, Delete,
+Properties, New tab, the bookmark toggle, then View, Preview, hidden files, two sides, the palette and light/dark buttons
+and About; see "Icons" below) (M8 added tabs, the second side and the F-key bar, M12 the preview, M15 the themes).
+**What the C++ app still lacks**: the release checklist (M16) and Windows 11 Mica.
 
 - **Run it**: `build/linux-gcc-debug/src/app/fileem` starts the window on the session's folder (the home folder the
   first time); the session (`session.properties`, the Java app's keys) lives in the real config folder
@@ -450,6 +450,30 @@ shapes use); a new text colour on a surface: add the pair to `theme::text_pairs(
 icon's PNGs are the Java app's (`src/main/resources/com/fileem/icons`, drawn by `tools/make-icon.py`). Tests:
 `theme_test`, `ui_theme_test`, `steps/ui_theme_steps.cpp`. Visual check: `fileem --snapshot <out>` also writes
 `<out>-theme-<id>-<mode>.png` (+ `-menu.png`, `-about.png`) for the ten looks.
+
+## Icons
+
+The Java app's Material Design Icons, by the same names (`"mdi2f-folder"`): the glyphs the app uses are a subset font
+(`src/ui/icons/materialdesignicons-subset.ttf`, 11 KB, embedded as the resource `:/mdi/...`; licence Apache 2.0 in
+`LICENSE-materialdesignicons.txt`, installed to `share/doc/fileem`). `ui/mdi` draws them: `mdi::icon("mdi2c-content-copy",
+"<colour class>")` gives a `QIcon` whose engine draws the glyph when it is painted, in the colour the current theme gives
+the class (Java's `icon-folder`, `icon-quick`, `icon-volume`, `icon-header`, `icon-bookmark`, `icon-missing`, ...; none =
+the text colour, `toolbar` = the toolbar's; disabled, selected and checked (accent) states too), so a theme change
+recolours every icon without setting it again. Class colours default to Java's `app.css`; a theme retints one with a token
+of the same name in its `.colors` files (Aurora's file types, `toolbar-icon` and `icon-header`, Adwaita's `icon-folder`,
+macOS's `icon-header`, `icon-quick`, `icon-volume`). `mdi::for_category` / `mdi::pixmap` are the file types' icons
+(`core/file_types`). Names written in the code are checked while compiling (`mdi::Name` is consteval over the generated
+table); names from tables (`file_types`, `view_mode`, `places`, `menu::icon_for`) go through `mdi::icon_named` and
+`ui_icons_test` checks every one.
+
+- **Adding an icon**: put its ikonli name (as in the Java code) in `src/ui/icons/mdi-names.txt`, then regenerate the
+  font and the table (`mdi_table.inc`) from the ikonli jar the Maven build downloads:
+  `python3 -m venv /tmp/venv && /tmp/venv/bin/pip install fonttools && /tmp/venv/bin/python cpp/tools/make-icon-font.py`
+  (`--jar <ikonli-materialdesign2-pack-12.3.1.jar>` when it is not in `~/.m2`). The script takes the code points from
+  ikonli's own enum classes, cross-checks them against the font's glyph names, renames the family ("fileEm MDI") and fixes
+  the webfont's left side bearings (all 0, which FreeType trusts); the same input gives the same file.
+- The F-key bar keeps its text, as in Java. Widgets that show an icon carry its name as the `icon-id` property (tests).
+  The unit tests' `QApplication` is never destroyed: removing the application font at a static destructor's time crashes.
 
 ## The preview (M12)
 
