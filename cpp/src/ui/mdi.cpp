@@ -1,0 +1,228 @@
+#include "ui/mdi.h"
+
+#include <QApplication>
+#include <QFontDatabase>
+#include <QIconEngine>
+#include <QPainter>
+#include <QPalette>
+#include <QPixmapCache>
+#include <array>
+#include <map>
+#include <string>
+
+#include "core/theme.h"
+#include "ui/themes.h"
+
+namespace fileem::ui::mdi {
+
+namespace {
+
+/// Java's app.css colours (`.root`), for themes whose sheets don't retint a class, and AtlantaFX Primer's for the
+/// muted, accent and danger colours of Classic.
+struct Default {
+    std::string_view cls;
+    std::string_view light;
+    std::string_view dark;
+};
+constexpr std::array kDefaults{
+    Default{"icon-folder", "#d9a02b", "#d9a02b"},   Default{"icon-image", "#3fa66a", "#3fa66a"},
+    Default{"icon-audio", "#b356c4", "#b356c4"},    Default{"icon-video", "#d4524a", "#d4524a"},
+    Default{"icon-archive", "#a07a46", "#a07a46"},  Default{"icon-pdf", "#d93a35", "#d93a35"},
+    Default{"icon-word", "#2f6fd1", "#2f6fd1"},     Default{"icon-excel", "#1f8f4e", "#1f8f4e"},
+    Default{"icon-ppt", "#d0632d", "#d0632d"},      Default{"icon-code", "#3a8fd9", "#3a8fd9"},
+    Default{"icon-exe", "#6a6fd8", "#6a6fd8"},      Default{"icon-bookmark", "#d6457a", "#d6457a"},
+    Default{"muted", "#656d76", "#8b949e"},         Default{"accent-text", "#0969da", "#58a6ff"},
+    Default{"danger", "#d1242f", "#f85149"},
+};
+
+/// The token a colour class takes its colour from when the theme has no token of the class's own name.
+std::string_view fallback_token(std::string_view cls) {
+    if (cls == "icon-text" || cls == "icon-file" || cls == "icon-volume" || cls == "icon-header") {
+        return "muted";
+    }
+    if (cls == "icon-quick") {
+        return "accent-text";
+    }
+    if (cls == "icon-missing") {
+        return "danger";
+    }
+    return {};
+}
+
+std::optional<QColor> token_color(std::string_view token) {
+    const auto& colors = themes::current_colors();
+    const auto it = colors.find(std::string(token));
+    if (it != colors.end()) {
+        if (const auto c = theme::parse_color(it->second)) {
+            return QColor(c->r, c->g, c->b, static_cast<int>(c->a * 255 + 0.5));
+        }
+    }
+    for (const Default& d : kDefaults) {
+        if (d.cls == token) {
+            const std::string_view hex = themes::dark() ? d.dark : d.light;
+            return QColor(QString::fromLatin1(hex.data(), static_cast<qsizetype>(hex.size())));
+        }
+    }
+    return std::nullopt;
+}
+
+QColor text_color(QPalette::ColorGroup group, QPalette::ColorRole role) {
+    return QApplication::palette().color(group, role);
+}
+
+QColor class_color(std::string_view cls) {
+    if (cls.empty()) {
+        return text_color(QPalette::Active, QPalette::ButtonText);
+    }
+    if (cls == "toolbar") {  // Aurora tints the toolbar's icons
+        return token_color("toolbar-icon").value_or(text_color(QPalette::Active, QPalette::ButtonText));
+    }
+    if (const auto own = token_color(cls)) {
+        return *own;
+    }
+    if (const auto fallback = fallback_token(cls); !fallback.empty()) {
+        if (const auto c = token_color(fallback)) {
+            return *c;
+        }
+    }
+    return text_color(QPalette::Active, QPalette::ButtonText);
+}
+
+int g_font_id = -2;  // not loaded yet
+
+QString load_family() {
+    if (g_font_id == -2) {
+        g_font_id = QFontDatabase::addApplicationFont(QStringLiteral(":/mdi/materialdesignicons-subset.ttf"));
+    }
+    if (g_font_id < 0) {
+        return {};
+    }
+    const QStringList families = QFontDatabase::applicationFontFamilies(g_font_id);
+    return families.isEmpty() ? QString() : families.front();
+}
+
+QPixmap render(char32_t code, std::string_view cls, QIcon::Mode mode, QSize size, qreal dpr) {
+    const QColor c = color(cls, mode);
+    const QSize device(qRound(size.width() * dpr), qRound(size.height() * dpr));
+    if (device.isEmpty()) {
+        return {};
+    }
+    const QString key = QStringLiteral("fileem-mdi:%1:%2:%3x%4").arg(static_cast<uint>(code), 0, 16).arg(c.rgba(), 0, 16)
+                            .arg(device.width()).arg(device.height());
+    QPixmap pm;
+    if (QPixmapCache::find(key, &pm)) {
+        pm.setDevicePixelRatio(dpr);
+        return pm;
+    }
+    pm = QPixmap(device);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::TextAntialiasing);
+    p.setRenderHint(QPainter::Antialiasing);
+    QFont font(family());
+    font.setStyleStrategy(QFont::StyleStrategy(QFont::NoFontMerging | QFont::PreferAntialias));
+    const int side = std::min(device.width(), device.height());
+    font.setPixelSize(side);
+    p.setFont(font);
+    p.setPen(c);
+    // the glyphs fill the em square: centre the square, not the font's line box
+    const QFontMetricsF fm(font);
+    const QRectF square((device.width() - side) / 2.0, (device.height() - side) / 2.0, side, side);
+    const double baseline = square.top() + (side + fm.ascent() - fm.descent()) / 2.0;
+    const char32_t text[] = {code};
+    p.drawText(QPointF(square.left(), baseline), QString::fromUcs4(text, 1));
+    p.end();
+    QPixmapCache::insert(key, pm);
+    pm.setDevicePixelRatio(dpr);
+    return pm;
+}
+
+/// Draws the glyph when it is painted, in the colour of the theme at that moment.
+class GlyphEngine final : public QIconEngine {
+public:
+    GlyphEngine(char32_t code, std::string cls) : code_(code), cls_(std::move(cls)) {}
+
+    void paint(QPainter* painter, const QRect& rect, QIcon::Mode mode, QIcon::State) override {
+        const qreal dpr = painter->device() != nullptr ? painter->device()->devicePixelRatioF() : 1.0;
+        const QPixmap pm = render(code_, cls_, mode, rect.size(), dpr);
+        painter->drawPixmap(rect, pm);
+    }
+    QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State) override {
+        return render(code_, cls_, mode, size, 1.0);
+    }
+    QPixmap scaledPixmap(const QSize& size, QIcon::Mode mode, QIcon::State, qreal scale) override {
+        return render(code_, cls_, mode, size, scale);
+    }
+    QSize actualSize(const QSize& size, QIcon::Mode, QIcon::State) override {
+        const int side = std::min(size.width(), size.height());
+        return {side, side};
+    }
+    QIconEngine* clone() const override { return new GlyphEngine(code_, cls_); }
+    QString key() const override { return QStringLiteral("fileem-mdi"); }
+    QString iconName() override {
+        for (const Entry& e : kIcons) {
+            if (e.code == code_) {
+                return QString::fromLatin1(e.name.data(), static_cast<qsizetype>(e.name.size()));
+            }
+        }
+        return {};
+    }
+    bool isNull() override { return false; }
+
+private:
+    char32_t code_;
+    std::string cls_;
+};
+
+QIcon make(char32_t code, std::string_view cls) {
+    return QIcon(new GlyphEngine(code, std::string(cls)));
+}
+
+}  // namespace
+
+QString family() {
+    static const QString* name = new QString(load_family());  // never freed: outlives QApplication otherwise
+    return *name;
+}
+
+QColor color(std::string_view style_class, QIcon::Mode mode) {
+    if (mode == QIcon::Disabled) {
+        if (style_class.empty() || style_class == "toolbar") {
+            return text_color(QPalette::Disabled, QPalette::ButtonText);
+        }
+        QColor c = class_color(style_class);
+        c.setAlphaF(c.alphaF() * 0.45f);
+        return c;
+    }
+    if (mode == QIcon::Selected && style_class.empty()) {
+        return text_color(QPalette::Active, QPalette::HighlightedText);
+    }
+    return class_color(style_class);
+}
+
+QIcon icon(Name name, std::string_view style_class) {
+    return make(name.code(), style_class);
+}
+
+QIcon icon_named(std::string_view name, std::string_view style_class) {
+    const auto code = find(name);
+    return code ? make(*code, style_class) : QIcon();
+}
+
+namespace {
+std::string_view category_icon(file_types::Category category, bool linked_folder) {
+    return linked_folder && category == file_types::Category::Folder ? std::string_view("mdi2f-folder-move")
+                                                                     : file_types::info(category).icon;
+}
+}  // namespace
+
+QIcon for_category(file_types::Category category, bool linked_folder) {
+    return icon_named(category_icon(category, linked_folder), file_types::info(category).style_class);
+}
+
+QPixmap pixmap(file_types::Category category, bool linked_folder, int px, qreal dpr) {
+    const auto code = find(category_icon(category, linked_folder));
+    return code ? render(*code, file_types::info(category).style_class, QIcon::Normal, QSize(px, px), dpr) : QPixmap();
+}
+
+}  // namespace fileem::ui::mdi

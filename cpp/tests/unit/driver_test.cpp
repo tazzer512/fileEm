@@ -14,7 +14,9 @@ TEST_CASE("the driver starts the main window offscreen", "[driver]") {
     static int argc = 1;
     static char name[] = "fileem_runner_tests";
     static char* argv[] = {name, nullptr};
-    static QApplication app(argc, argv);
+    // never destroyed (see qt_app.h: the icon font's removal at a static QApplication's end crashes the exit)
+    static QApplication* app = new QApplication(argc, argv);
+    static_cast<void>(app);
 
     // the app shows the home folder: a temp one, with a temp config folder (never the user's own)
     fileem::testing::TempDir folder;

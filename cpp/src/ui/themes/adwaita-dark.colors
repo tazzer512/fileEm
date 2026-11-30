@@ -22,3 +22,5 @@ selection-focused: rgba(120, 174, 237, 0.27);
 selection-text: #ffffff;
 tree-current: rgba(255, 255, 255, 0.11);
 danger: #ff7b63;
+/* icons (ui/mdi): folders in the accent blue (Java's icon-folder) */
+icon-folder: #62a0ea;

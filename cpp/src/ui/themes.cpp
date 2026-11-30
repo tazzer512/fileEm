@@ -15,6 +15,8 @@ struct State {
     bool applied = false;
     bool have_system = false;
     QPalette system;  // the palette before the first theme: Classic light gives it back
+    std::map<std::string, std::string> colors;  // the current theme's tokens
+    int generation = 0;
 };
 
 State& state() {
@@ -64,8 +66,19 @@ void apply(theme::Family f, bool use_dark) {
     s.applied = true;
     s.family = f;
     s.dark = use_dark;
+    s.colors = f == theme::Family::Classic ? (use_dark ? classic_dark() : std::map<std::string, std::string>{})
+                                           : colors(f, use_dark);
+    ++s.generation;
     QApplication::setPalette(palette(f, use_dark));
     qApp->setStyleSheet(style_sheet(f, use_dark));  // restyles every window, the open ones too
+}
+
+const std::map<std::string, std::string>& current_colors() {
+    return state().colors;
+}
+
+int generation() {
+    return state().generation;
 }
 
 void apply(theme::Family f) {

@@ -11,8 +11,10 @@ inline QGuiApplication& qt_app() {
     static int argc = 1;
     static char name[] = "fileem_unit_tests";
     static char* argv[] = {name, nullptr};
-    static QApplication app(argc, argv);
-    return app;
+    // never destroyed: a QApplication destroyed during static destruction removes the application fonts (the icon
+    // font) after Qt's thread storage is gone, which crashes the exit
+    static QApplication* app = new QApplication(argc, argv);
+    return *app;
 }
 
 /// What a tooltip shows: Qt renders it as rich text when it looks like HTML (QToolTip's QLabel, Qt::AutoText).

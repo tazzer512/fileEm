@@ -22,3 +22,7 @@ selection-focused: #0a64e1;
 selection-text: #ffffff;
 tree-current: rgba(0, 0, 0, 0.09);
 danger: #d70015;
+/* icons (ui/mdi): the tree's section headers grey, Quick access and drives in the accent (Java's -fe-section) */
+icon-header: #8e8e93;
+icon-quick: #0a64e1;
+icon-volume: #0a64e1;

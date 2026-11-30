@@ -13,7 +13,7 @@ namespace fileem::places {
 struct Place {
     std::filesystem::path path;
     std::string label;  // the folder's own name ("Dokumente"), "Home" for the home folder
-    std::string icon;   // the Java icon literal, kept for the icon milestone ("mdi2h-home")
+    std::string icon;   // the Java icon literal ("mdi2h-home"), drawn by ui/mdi
 };
 
 /// The XDG_<NAME>_DIR="..." lines of a user-dirs.dirs text: NAME ("DOCUMENTS") -> folder, with

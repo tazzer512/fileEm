@@ -41,6 +41,7 @@ add_executable(fileem_unit_tests
     temp_dir.cpp
     ui_dialogs_test.cpp
     ui_dnd_test.cpp
+    ui_icons_test.cpp
     ui_models_test.cpp
     ui_progress_test.cpp
     ui_menus_test.cpp

@@ -27,6 +27,12 @@ void apply(theme::Family family);
 void apply(bool dark);
 void toggle();
 
+/// The current theme's colour tokens (`token: colour` of its .colors sheet; Classic dark: Primer Dark's, Classic
+/// light: none), read once per theme change.
+const std::map<std::string, std::string>& current_colors();
+/// Goes up on every theme change (caches of colours made from the theme compare it).
+int generation();
+
 /// A theme resource's text (`:/themes/<name>`), empty when there is none.
 QString resource(const std::string& name);
 /// fileEm's own sheet, under every theme.

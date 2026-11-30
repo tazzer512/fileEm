@@ -22,3 +22,18 @@ selection-focused: rgba(34, 211, 238, 0.22);
 selection-text: #e2e8ff;
 tree-current: rgba(148, 163, 255, 0.16);
 danger: #f87171;
+/* icons (ui/mdi): the toolbar's, the tree's section headers' and the file types' (Java's -fe-toolbar-icon, -fe-section, icon-*) */
+toolbar-icon: #c7d2fe;
+icon-header: #7f8db3;
+icon-folder: #fbbf24;
+icon-image: #34d399;
+icon-audio: #e879f9;
+icon-video: #fb7185;
+icon-archive: #d6a56b;
+icon-pdf: #f87171;
+icon-word: #60a5fa;
+icon-excel: #4ade80;
+icon-ppt: #fb923c;
+icon-code: #818cf8;
+icon-exe: #a78bfa;
+icon-bookmark: #f472b6;

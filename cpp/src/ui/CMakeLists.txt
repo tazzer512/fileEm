@@ -19,6 +19,7 @@ add_library(fileem_ui STATIC
     file_table.cpp
     folder_tree.cpp
     main_window.cpp
+    mdi.cpp
     menu_model.cpp
     qt_dispatcher.cpp
     snapshot.cpp
@@ -45,3 +46,6 @@ foreach(size 16 24 32 48 64 128 256 512)
     list(APPEND FILEEM_ICON_FILES "${FILEEM_ICON_DIR}/fileem-${size}.png")
 endforeach()
 qt_add_resources(fileem_ui "fileem_icons" PREFIX "/icons" BASE "${FILEEM_ICON_DIR}" FILES ${FILEEM_ICON_FILES})
+# The icons: the Material Design Icons the app uses, a subset font made by cpp/tools/make-icon-font.py (ui/mdi).
+qt_add_resources(fileem_ui "fileem_mdi" PREFIX "/mdi" BASE "${CMAKE_CURRENT_SOURCE_DIR}/icons"
+    FILES "${CMAKE_CURRENT_SOURCE_DIR}/icons/materialdesignicons-subset.ttf")
