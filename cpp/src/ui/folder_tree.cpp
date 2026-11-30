@@ -132,7 +132,24 @@ FolderTree::FolderTree(Services& services, std::function<bool()> show_hidden, QW
     : QTreeView(parent), services_(services) {
     setObjectName(QStringLiteral("folder-tree"));
     model_ = std::make_unique<TreeModel>(services, std::move(show_hidden), this);
+    // Before setModel, so it runs before the view's own handler, which moves the selection off a removed row (Java's
+    // syncChildren is programmatic: the tab's folder was deleted, and the tab goes to the parent by itself).
+    connect(model_.get(), &QAbstractItemModel::rowsAboutToBeRemoved, this,
+            [this](const QModelIndex& p, int a, int b) {
+                if (removing_++ == 0) {
+                    const QModelIndexList sel = selectionModel() != nullptr ? selectionModel()->selectedIndexes()
+                                                                             : QModelIndexList();
+                    selected_removed_ = false;
+                    for (QModelIndex i = sel.isEmpty() ? QModelIndex() : sel.first(); i.isValid(); i = i.parent()) {
+                        if (i.parent() == p && i.row() >= a && i.row() <= b) {
+                            selected_removed_ = true;
+                        }
+                    }
+                }
+            });
     setModel(model_.get());
+    // after setModel: runs after the view and its selection model are done with the removal
+    connect(model_.get(), &QAbstractItemModel::rowsRemoved, this, [this] { removal_done(); });
     setItemDelegate(new TreeDelegate(this));
     setHeaderHidden(true);
     setMinimumWidth(0);
@@ -233,8 +250,25 @@ void FolderTree::on_expanded(const QModelIndex& index, bool expanded) {
 
 // ---- selection: clicking navigates, program changes don't ----
 
+void FolderTree::removal_done() {
+    if (--removing_ > 0 || !selected_removed_) {
+        return;
+    }
+    selected_removed_ = false;
+    // the selected row went: no neighbour stays selected in its place (a click on it would not navigate); the tab
+    // reveals where it goes next
+    programmatic_++;
+    selectionModel()->clearSelection();
+    programmatic_--;
+    last_selected_ = nullptr;
+}
+
 void FolderTree::on_selection_changed() {
     TreeNode* item = selected_node();
+    if (removing_ > 0) {
+        last_selected_ = item;
+        return;
+    }
     // Qt also reports a selection when rows around it come and go (a folder next to it was
     // deleted): only a different item than before is the user's pick.
     const bool same = item == last_selected_;

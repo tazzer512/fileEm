@@ -97,6 +97,7 @@ private:
     void on_expanded(const QModelIndex& index, bool expanded);
     void on_selection_changed();
     void forget_nodes(const QModelIndex& parent, int first, int last);
+    void removal_done();
     static bool is_on_path(const TreeNode* t, const TreeNode* item);
     bool on_eject_button(const QPoint& pos) const;
 
@@ -113,6 +114,10 @@ private:
     TreeNode* clicked_ = nullptr;
     /// The item that was selected after the last selection change.
     TreeNode* last_selected_ = nullptr;
+    /// Rows are being removed: Qt moves the selection off a removed row to a neighbour, which is no pick of the user's.
+    int removing_ = 0;
+    /// The selected row is among the ones being removed.
+    bool selected_removed_ = false;
     std::filesystem::path tab_folder_;
     QPointer<QMenu> context_menu_;
     MenuProvider menu_provider_;

@@ -24,6 +24,7 @@
 #include "temp_dir.h"
 #include "ui/dialogs.h"
 #include "ui/explorer_side.h"
+#include "ui/folder_tree.h"
 #include "ui/main_window.h"
 #include "ui/progress_window.h"
 #include "ui/termination.h"
@@ -1076,4 +1077,32 @@ TEST_CASE("an error opening a file shows in the tab it was opened from, not the 
     REQUIRE(shown);
     CHECK(from->status_text() == QStringLiteral("Cannot open doc.txt: no application for <i>it</i>"));
     CHECK_FALSE(other->status_text().startsWith(QStringLiteral("Cannot open")));
+}
+
+// ---- the tree when the tab's folder goes (UIA-1) ----
+
+TEST_CASE("when the tab's folder is removed, the tree's reload leaves the tab at the parent, not a sibling",
+          "[ui][qt][tree]") {
+    testing::qt_app();
+    Fixture f;
+    const fs::path parent = f.folder("p");
+    for (const char* name : {"a", "x", "y"}) {
+        fs::create_directories(parent / name);
+    }
+    f.start();
+    ui::FileTab* t = f.left().active_tab();
+    ui::FolderTree& tree = f.left().tree();
+    f.show_in(t, parent / "x");
+    f.wait_idle();
+    REQUIRE(wait_for([&] { return tree.selected_node() != nullptr && tree.selected_node()->path == parent / "x"; }));
+
+    std::vector<fs::path> visited;
+    QObject::connect(&tree, &ui::FolderTree::navigate_requested, &tree,
+                     [&](const fs::path& p) { visited.push_back(p); });
+    fs::remove(parent / "x");
+    tree.refresh_dir(parent);  // the tree's reload (its watch would do the same) drops the selected row
+    REQUIRE(wait_for([&] { return !t->navigating() && t->current_dir() == parent; }));
+    f.wait_idle();
+    CHECK(t->current_dir() == parent);
+    CHECK(visited.empty());  // the row's removal is no pick of the user's
 }
