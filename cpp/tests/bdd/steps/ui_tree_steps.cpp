@@ -1,5 +1,6 @@
 // Steps of spec/features/ui/folder_tree_and_watching.feature.
 #include <QApplication>
+#include <QFontInfo>
 #include <QMenu>
 #include <QScrollBar>
 #include <QtTest/QTest>
@@ -281,16 +282,25 @@ const fileem::bdd::Step name_inside("the deepest folder's name starts inside the
                                     [](World& w, const StepArgs&) {
                                         Driver& d = w.app();
                                         const fs::path p = w.state<TreeState>().deepest;
-                                        expect(d.wait_until([&] {
+                                        std::string seen = "never the current node";
+                                        const bool inside = d.wait_until([&] {
                                             TreeNode* n = d.tree_node(p);
                                             if (n == nullptr || d.tree().current_node() != n) {
                                                 return false;
                                             }
                                             const QRect r = d.tree().visualRect(d.tree().tree_model().index_of(n));
+                                            const QScrollBar* h = d.tree().horizontalScrollBar();
+                                            // diagnostics for Windows CI, where this failed after the icon font came in
+                                            seen = "rect " + std::to_string(r.left()) + "," + std::to_string(r.top()) + " " +
+                                                   std::to_string(r.width()) + "x" + std::to_string(r.height()) +
+                                                   ", viewport " + std::to_string(d.tree().viewport()->width()) +
+                                                   ", scroll " + std::to_string(h->value()) + "/" + std::to_string(h->maximum()) +
+                                                   ", font " + QFontInfo(d.tree().font()).family().toStdString() +
+                                                   ", indentation " + std::to_string(d.tree().indentation());
                                             return !r.isEmpty() && r.left() >= 0 &&
                                                    r.left() + 40 <= d.tree().viewport()->width();
-                                        }),
-                                               "the deepest folder starts outside the tree's width");
+                                        });
+                                        expect(inside, "the deepest folder starts outside the tree's width: " + seen);
                                     });
 
 // ---- the tree's menu ----
