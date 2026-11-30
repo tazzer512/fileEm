@@ -785,6 +785,7 @@ struct StuckCopy {
     std::mutex mutex;
     std::condition_variable cv;
     bool release = false;
+    std::atomic<bool> asked{false};  // the copy is in its conflict question: a cancel can't stop it any more
     ~StuckCopy() { open(); }
     void open() {
         {
@@ -962,13 +963,15 @@ struct StuckWindow {
         testing::write_file(to / "a.txt", "old");
         f.start();
         auto handler = std::make_shared<ops::FunctionConflictHandler>([this](const fs::path&, const fs::path&) {
+            stuck.asked = true;
             std::unique_lock lock(stuck.mutex);
             stuck.cv.wait(lock, [&] { return stuck.release; });
             return ops::Decision{ops::Resolution::Cancel, false};
         });
         op = std::make_unique<ops::FileOperation>(ops::Kind::Copy, std::vector<fs::path>{from / "a.txt"}, to, handler);
         f.window->operations().start(*op, nullptr);
-        REQUIRE(wait_for([&] { return f.window->operations_running(); }));
+        // running is not enough: a cancel that arrives before the question stops the copy cleanly (seen under load)
+        REQUIRE(wait_for([&] { return f.window->operations_running() && stuck.asked.load(); }));
     }
     ~StuckWindow() {
         f.window->prepare_abandon();
