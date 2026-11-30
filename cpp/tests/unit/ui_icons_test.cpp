@@ -5,7 +5,10 @@
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QFontDatabase>
+#include <QFontMetrics>
 #include <QImage>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMimeData>
@@ -130,6 +133,16 @@ TEST_CASE("every icon name that comes from a table at run time is in the font", 
         CHECK(ui::mdi::find(p.icon));
     }
     CHECK(ui::mdi::find("mdi2f-folder-move"));  // a linked folder (Icons.apply)
+}
+
+TEST_CASE("the icon font never becomes a text font", "[icons][qt]") {
+    testing::qt_app();
+    ui::themes::apply(theme::Family::Classic, false);
+    REQUIRE_FALSE(ui::mdi::icon_named("mdi2f-folder").pixmap(32).isNull());  // drawn at least once
+    // in Qt's font database, a fallback could pick it for text (Windows CI: every letter of the text preview 0 wide)
+    CHECK_FALSE(QFontDatabase::families().contains(QStringLiteral("fileEm MDI")));
+    QLabel label(QStringLiteral("select"));
+    CHECK(QFontMetrics(label.font()).horizontalAdvance(QStringLiteral("select")) > 0);
 }
 
 TEST_CASE("the subset font is embedded and every glyph draws inside its square", "[icons][qt]") {

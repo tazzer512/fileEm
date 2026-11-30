@@ -96,7 +96,8 @@ inline QString id(Name name) {
     return QString::fromLatin1(name.name().data(), static_cast<qsizetype>(name.name().size()));
 }
 
-/// The font's family once it is loaded ("fileEm MDI"); empty when the resource is missing.
+/// The icon font's family ("fileEm MDI"); empty when the resource is missing. The font is never added to Qt's font
+/// database, so text never falls back to it.
 QString family();
 
 }  // namespace fileem::ui::mdi

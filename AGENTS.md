@@ -183,7 +183,8 @@ C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → les
   4.5). Statics holding pixmaps or icons live on the heap and are never freed (a static `QIcon` outlives `QApplication`
   and crashes the exit).
 - C++ icons: Java's Material Design Icons by name through `ui/mdi` (`mdi::icon("mdi2f-folder", "<colour class>")`, drawn at
-  paint time in the theme's colour, never a stored pixmap); the glyphs are a subset font, so a new name goes into
+  paint time in the theme's colour, never a stored pixmap); the glyphs are a subset font, drawn through a `QRawFont`
+  and never added to Qt's font database (a fallback picked it for text on Windows), so a new name goes into
   `src/ui/icons/mdi-names.txt` and `cpp/tools/make-icon-font.py` regenerates the font and table (`CPP.md` → "Icons").
 - C++ packaging: the app is packaged from the install component `fileem` (`cmake --install … --component fileem`),
   never the whole install (fetched projects add their headers). A Qt plugin the Linux app needs is added to the list in

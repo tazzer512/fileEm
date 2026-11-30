@@ -1,7 +1,9 @@
 #include "ui/mdi.h"
 
 #include <QApplication>
-#include <QFontDatabase>
+#include <QFile>
+#include <QGlyphRun>
+#include <QRawFont>
 #include <QIconEngine>
 #include <QPainter>
 #include <QPalette>
@@ -92,17 +94,19 @@ QColor class_color(std::string_view cls) {
     return text_color(QPalette::Active, QPalette::ButtonText);
 }
 
-int g_font_id = -2;  // not loaded yet
+/// The subset font's bytes (on the heap and never freed, like the other statics of the icons).
+const QByteArray& font_data() {
+    static const QByteArray* data = [] {
+        QFile f(QStringLiteral(":/mdi/materialdesignicons-subset.ttf"));
+        return new QByteArray(f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray());
+    }();
+    return *data;
+}
 
-QString load_family() {
-    if (g_font_id == -2) {
-        g_font_id = QFontDatabase::addApplicationFont(QStringLiteral(":/mdi/materialdesignicons-subset.ttf"));
-    }
-    if (g_font_id < 0) {
-        return {};
-    }
-    const QStringList families = QFontDatabase::applicationFontFamilies(g_font_id);
-    return families.isEmpty() ? QString() : families.front();
+/// The icon font at `pixels`. A QRawFont, never `QFontDatabase::addApplicationFont`: a font in the database can be
+/// chosen for ordinary text (Windows' offscreen platform made every widget draw text in it: zero-width letters).
+QRawFont raw_font(qreal pixels) {
+    return QRawFont(font_data(), pixels, QFont::PreferDefaultHinting);
 }
 
 QPixmap render(char32_t code, std::string_view cls, QIcon::Mode mode, QSize size, qreal dpr) {
@@ -123,18 +127,20 @@ QPixmap render(char32_t code, std::string_view cls, QIcon::Mode mode, QSize size
     QPainter p(&pm);
     p.setRenderHint(QPainter::TextAntialiasing);
     p.setRenderHint(QPainter::Antialiasing);
-    QFont font(family());
-    font.setStyleStrategy(QFont::StyleStrategy(QFont::NoFontMerging | QFont::PreferAntialias));
     const int side = std::min(device.width(), device.height());
-    font.setPixelSize(side);
-    p.setFont(font);
-    p.setPen(c);
-    // the glyphs fill the em square: centre the square, not the font's line box
-    const QFontMetricsF fm(font);
-    const QRectF square((device.width() - side) / 2.0, (device.height() - side) / 2.0, side, side);
-    const double baseline = square.top() + (side + fm.ascent() - fm.descent()) / 2.0;
-    const char32_t text[] = {code};
-    p.drawText(QPointF(square.left(), baseline), QString::fromUcs4(text, 1));
+    const QRawFont font = raw_font(side);
+    if (font.isValid()) {
+        const char32_t text[] = {code};
+        QGlyphRun run;
+        run.setRawFont(font);
+        run.setGlyphIndexes(font.glyphIndexesForString(QString::fromUcs4(text, 1)));
+        run.setPositions({QPointF(0, 0)});
+        // the glyphs fill the em square: centre the square, not the font's line box
+        const QRectF square((device.width() - side) / 2.0, (device.height() - side) / 2.0, side, side);
+        const double baseline = square.top() + (side + font.ascent() - font.descent()) / 2.0;
+        p.setPen(c);
+        p.drawGlyphRun(QPointF(square.left(), baseline), run);
+    }
     p.end();
     QPixmapCache::insert(key, pm);
     pm.setDevicePixelRatio(dpr);
@@ -192,8 +198,8 @@ QIcon make(char32_t code, std::string_view cls) {
 }  // namespace
 
 QString family() {
-    static const QString* name = new QString(load_family());  // never freed: outlives QApplication otherwise
-    return *name;
+    const QRawFont font = raw_font(16);
+    return font.isValid() ? font.familyName() : QString();
 }
 
 QColor color(std::string_view style_class, QIcon::Mode mode) {
