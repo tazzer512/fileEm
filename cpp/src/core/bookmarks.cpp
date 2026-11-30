@@ -156,6 +156,12 @@ void Bookmarks::load() {
     }
 }
 
+void Bookmarks::wait_for_save() {
+    if (last_save_.valid()) {
+        last_save_.wait();
+    }
+}
+
 void Bookmarks::changed() {
     session_.remove_prefix(kPrefix);
     session_.put_int(std::string(kPrefix) + "count", static_cast<long long>(items_.size()));
@@ -164,7 +170,11 @@ void Bookmarks::changed() {
         session_.put(base + ".name", items_[i].name);
         session_.put(base + ".path", fs_util::to_utf8(items_[i].path));
     }
-    session_.save();
+    // on the session's writer thread, in order with the other background saves (a newer save always
+    // wins); the session writes what is queued before it goes, and the window saves on close
+    if (std::future<void> queued = session_.save_in_background(); queued.valid()) {
+        last_save_ = std::move(queued);
+    }
     for (const auto& listener : listeners_) {
         listener();
     }

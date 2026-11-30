@@ -2,7 +2,9 @@
 #include "core/bookmarks.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <condition_variable>
 #include <filesystem>
+#include <mutex>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -81,6 +83,7 @@ TEST_CASE("everyChangeIsSavedImmediatelyAndRestoredInOrder", "[bookmarks]") {
     f.b.add(f.dir / "one", "First");
     f.b.add(f.dir / "two");
     f.b.move(f.dir / "two", -1);
+    f.b.wait_for_save();                          // written in the background (CORE-4)
     CHECK(fs::is_regular_file(f.session_file));  // written without an explicit save
 
     auto s = Session::load(f.session_file);
@@ -89,7 +92,31 @@ TEST_CASE("everyChangeIsSavedImmediatelyAndRestoredInOrder", "[bookmarks]") {
     CHECK(restored.items()[0].path == f.dir / "two");
 
     restored.remove(f.dir / "two");
+    restored.wait_for_save();
     CHECK(f.reloaded_names() == Names{"First"});
+}
+
+// CORE-4: each change wrote the session file synchronously on the UI thread. It goes to the session's background
+// writer now, and the newest list is what ends up in the file.
+TEST_CASE("a bookmark change is saved in the background, the newest list last", "[bookmarks]") {
+    Fixture f;
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool open = false;
+    f.session->set_before_background_write([&] {
+        std::unique_lock lock(mutex);
+        cv.wait(lock, [&] { return open; });
+    });
+    f.b.add(f.dir / "one");  // returns while the write is held
+    f.b.add(f.dir / "two");
+    CHECK_FALSE(fs::exists(f.session_file));
+    {
+        const std::lock_guard lock(mutex);
+        open = true;
+    }
+    cv.notify_all();
+    f.b.wait_for_save();
+    CHECK(f.reloaded_names() == Names{"one", "two"});
 }
 
 TEST_CASE("brokenEntriesInTheSessionAreSkipped", "[bookmarks]") {

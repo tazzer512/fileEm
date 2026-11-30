@@ -1,9 +1,11 @@
 #pragma once
 // Ordered, named folder bookmarks shared by both sides (port of Bookmarks). Every change is
-// written to the session file at once, so bookmarks survive a crash. Used from the UI thread.
+// written to the session file at once, in the background (never a file write on the UI thread),
+// so bookmarks survive a crash. Used from the UI thread.
 
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -44,6 +46,9 @@ public:
     /// Moves a bookmark `delta` places up (negative) or down; clamped to the list.
     void move(const std::filesystem::path& dir, int delta);
 
+    /// Waits until the last change is written (tests).
+    void wait_for_save();
+
     /// Absolute and without "." / ".." parts or a trailing separator.
     static std::filesystem::path normalize(const std::filesystem::path& p);
 
@@ -55,6 +60,7 @@ private:
     Session& session_;
     std::vector<Bookmark> items_;
     std::vector<std::function<void()>> listeners_;
+    std::future<void> last_save_;
 };
 
 }  // namespace fileem
