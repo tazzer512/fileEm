@@ -8,7 +8,9 @@
 #include <QPushButton>
 #include <QWidget>
 #include <filesystem>
+#include <functional>
 #include <set>
+#include <stop_token>
 
 #include "core/bookmarks.h"
 #include "core/jobs.h"
@@ -41,6 +43,9 @@ public:
     bool select(const std::filesystem::path& dir);
     /// The text a row shows ("name\npath", "(not found)" for a folder that is gone).
     QString row_text(int row) const;
+    /// Called first in each check for missing folders, on its thread (tests hold a check there).
+    using CheckHook = std::function<void(const std::stop_token&)>;
+    static void set_check_hook_for_tests(CheckHook hook);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -66,6 +71,8 @@ private:
     QWidget* placeholder_ = nullptr;
     std::set<std::filesystem::path> missing_;
     JobHandle check_job_;
+    bool checking_ = false;       // a check runs (at most one)
+    bool check_pending_ = false;  // a reload asked for another check meanwhile
 };
 
 }  // namespace fileem::ui

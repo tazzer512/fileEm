@@ -9,6 +9,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "core/fs_util.h"
@@ -21,6 +22,10 @@
 namespace fileem::ui {
 
 namespace fs = std::filesystem;
+
+namespace {
+BookmarksWindow::CheckHook g_check_hook;  // set by tests only (UI thread)
+}  // namespace
 
 namespace {
 
@@ -96,8 +101,14 @@ BookmarksWindow::~BookmarksWindow() {
 }
 
 void BookmarksWindow::closeEvent(QCloseEvent* event) {
-    check_job_.cancel();
+    check_job_.cancel();  // a cancelled job never calls back: the next reload checks afresh
+    checking_ = false;
+    check_pending_ = false;
     QWidget::closeEvent(event);
+}
+
+void BookmarksWindow::set_check_hook_for_tests(CheckHook hook) {
+    g_check_hook = std::move(hook);
 }
 
 fs::path BookmarksWindow::selected_path() const {
@@ -159,13 +170,24 @@ void BookmarksWindow::reload() {
 }
 
 void BookmarksWindow::check_missing() {
+    // One check at a time: on a dead mount a check hangs, and starting one per reload would pile up threads.
+    // A reload while one runs asks for another check after it.
+    if (checking_) {
+        check_pending_ = true;
+        return;
+    }
+    checking_ = true;
+    check_pending_ = false;
     std::vector<fs::path> paths;
     for (const Bookmark& b : bookmarks_.items()) {
         paths.push_back(b.path);
     }
-    check_job_.cancel();
+    CheckHook hook = g_check_hook;
     check_job_ = services_.jobs.io(
-        [paths](std::stop_token) {
+        [paths, hook = std::move(hook)](std::stop_token stop) {
+            if (hook) {
+                hook(stop);
+            }
             std::set<fs::path> gone;
             for (const fs::path& p : paths) {
                 std::error_code ec;
@@ -176,9 +198,20 @@ void BookmarksWindow::check_missing() {
             return gone;
         },
         [this](std::set<fs::path> gone) {
+            checking_ = false;
+            const bool again = check_pending_;
+            check_pending_ = false;
             if (gone != missing_) {
                 missing_ = std::move(gone);
                 reload();  // checks again, finds the same and stops there
+            } else if (again) {
+                check_missing();
+            }
+        },
+        [this](const std::string&) {
+            checking_ = false;
+            if (std::exchange(check_pending_, false)) {
+                check_missing();
             }
         });
 }

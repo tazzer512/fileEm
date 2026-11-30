@@ -93,3 +93,14 @@ Filled in as the batches land.
 - PLAT-6: fixed (C++ watcher on Windows: identity, reaping, overflow, no lock across CreateFileW), no test: Windows-only, checked by Windows CI building it and running the watcher tests
 - PLAT-7: fixed (same commit: volume serial + file index), no new test: Windows-only; aFolderDeletedAndCreatedAgainIsWatchedAgain now goes through it on Windows CI
 - PLAT-8: fixed (same commit: ERROR_NOTIFY_ENUM_DIR reported as dropped events), no test: Windows-only, overflow can't be forced reliably
+- CORE-1: fixed (C++ core: bounded wait for I/O jobs at exit; operations still joined, job-side posts through the jobs' guarded dispatcher), test "destroying Jobs leaves an I/O job stuck in the kernel behind after a bounded wait" (ASan)
+- CORE-2: fixed (C++ core: file times clamped, a zero FILETIME is no time), test "file times outside what nanoseconds hold are clamped, a zero FILETIME is no time"
+- CORE-3: fixed (C++ search: Folder text computed once per result), test "sorting results by Folder computes each folder once, not per comparison"
+- CORE-4: fixed (C++ core: bookmark changes saved in the background), test "a bookmark change is saved in the background, the newest list last"
+- UIB-1: fixed (C++ views: names shown as plain text in search, bookmarks and preview; also the pattern history list), test "search results, tooltips, the root label and the history show names as they are"
+- UIB-2: fixed (same commit; plain_tooltip() for the search results, Manage bookmarks and preview title, PlainText root label; the tree, tab and status line parts are UIA-5), tests "the Manage window's tooltips show a bookmarked path as it is", "the preview title's tooltip shows the file name as it is"
+- UIB-3: fixed (C++ Properties: nothing read on the UI thread; listed entries from the tab and search, the rest in the window's job), test "the Properties window reads entries, link targets and owners off the UI thread"
+- UIB-4: fixed (C++ views: a refresh during a press or box keeps no stale rows; box base kept by path), tests "a refresh during a press in the grid: the release selects no other file", "a refresh during a box selection keeps the files it started from, not their row numbers"
+- UIB-5: fixed (C++ views: premultiplied thumbnails, bounded failure list, preview log for tests only), test "thumbnails are kept premultiplied, and the files without a picture are a bounded list"
+- UIB-6: fixed (C++ bookmarks window: one check for missing folders at a time), test "the Manage window runs one check for missing folders at a time"
+- UIB-7: fixed (same commit as UIB-5; failed-decode set capped at 20000, preview load log only while tests turn it on), tests "thumbnails are kept premultiplied, and the files without a picture are a bounded list", "the preview keeps no log of its loads unless a test asks for one"

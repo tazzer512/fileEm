@@ -11,6 +11,10 @@
 #include <QPushButton>
 #include <QTest>
 #include <catch2/catch_test_macros.hpp>
+#include <thread>
+#include <memory>
+#include <chrono>
+#include <atomic>
 
 #include "core/session.h"
 #include "qt_app.h"
@@ -189,6 +193,33 @@ TEST_CASE("the Manage window's tooltips show a bookmarked path as it is", "[book
     ui::BookmarksWindow* w = f.window->manage_bookmarks();
     REQUIRE(w->list()->count() == 1);
     CHECK(testing::tooltip_shows(w->list()->item(0)->toolTip()) == QString::fromStdString(odd.string()));
+}
+
+// UIB-6: every reload started another check; on a dead mount they piled up, one stuck thread each.
+TEST_CASE("the Manage window runs one check for missing folders at a time", "[bookmarks][ui]") {
+    Fixture f;
+    f.window->bookmarks().add(f.dir("a"));
+    auto started = std::make_shared<std::atomic<int>>(0);
+    auto open = std::make_shared<std::atomic<bool>>(false);
+    ui::BookmarksWindow::set_check_hook_for_tests([started, open](const std::stop_token& stop) {
+        ++*started;
+        while (!open->load() && !stop.stop_requested()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    });
+    ui::BookmarksWindow* w = f.window->manage_bookmarks();
+    REQUIRE(wait_for([&] { return started->load() == 1; }));  // the first check hangs (a dead mount)
+    f.window->bookmarks().add(f.dir("b"));
+    f.window->bookmarks().add(f.dir("c"));
+    fs::remove(f.dir("c"));
+    w->reload();
+    QCoreApplication::processEvents();
+    CHECK(started->load() == 1);  // the reloads wait for it
+    open->store(true);
+    // one more check follows (it sees the bookmarks added meanwhile), not one per reload
+    CHECK(wait_for([&] { return w->row_text(2).endsWith(QStringLiteral("(not found)")); }));
+    CHECK(started->load() <= 3);
+    ui::BookmarksWindow::set_check_hook_for_tests(nullptr);
 }
 
 TEST_CASE("a press on the eject button neither selects nor folds the drive", "[eject][ui]") {
