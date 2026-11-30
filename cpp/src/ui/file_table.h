@@ -105,6 +105,10 @@ public:
     QPoint cell_point(int row, columns::Column column) const;
     /// The selection box is being drawn, and where (viewport coordinates).
     bool marquee_active() const { return marquee_active_; }
+    /// For each shown row, whether it shows one of `paths` (a selection kept by path across a refresh).
+    std::vector<bool> rows_showing(const std::vector<std::filesystem::path>& paths) const;
+    /// The paths of the selected rows.
+    std::vector<std::filesystem::path> selected_row_paths() const;
     QRect marquee_rect() const;
     /// The folder row a drag is over (the drop would go into it), or -1.
     int drop_row() const { return drop_row_; }
@@ -167,6 +171,8 @@ private:
     QPoint mouse_pos_;
     double anchor_content_y_ = 0;
     std::vector<bool> marquee_base_;
+    /// What marquee_base_ holds, by path: a refresh during the box rebuilds the rows from it.
+    std::vector<std::filesystem::path> marquee_base_paths_;
     marquee::Rows marquee_rows_{-1, -2};
     QTimer autoscroll_;
 };

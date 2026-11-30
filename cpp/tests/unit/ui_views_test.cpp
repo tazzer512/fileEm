@@ -622,3 +622,78 @@ TEST_CASE("Ctrl+Shift+1..8 pick the views as shortcuts, from any focus, and noth
         CHECK(f.tab()->view_mode() == Mode::List);
     }
 }
+
+// ---- UIB-4: a refresh during a press or a box selection ----
+
+namespace {
+
+/// A mouse event with the buttons held (QTest::mouseMove carries none).
+void send_mouse(QWidget* w, QEvent::Type type, QPoint pos, Qt::MouseButtons buttons, Qt::KeyboardModifiers mods = {}) {
+    QMouseEvent e(type, QPointF(pos), w->mapToGlobal(QPointF(pos)), Qt::LeftButton, buttons, mods);
+    QCoreApplication::sendEvent(w, &e);
+}
+
+/// What a refresh does to the model: a new set of entries, in one reset ("a.txt" gone, "e.txt" new).
+void refresh_without_a(Fixture& f) {
+    std::vector<FileEntry> entries;
+    for (const char* n : {"b.txt", "c.txt", "d.txt", "e.txt"}) {
+        entries.push_back(FileEntry::read(f.dir / n));
+    }
+    f.tab()->list_model().set_entries(std::move(entries));
+}
+
+}  // namespace
+
+TEST_CASE("a refresh during a press in the grid: the release selects no other file", "[ui][qt][views]") {
+    Fixture f;
+    for (const char* n : {"a.txt", "b.txt", "c.txt", "d.txt"}) {
+        write(f.dir / n);
+    }
+    f.start();
+    f.view(Mode::LargeIcons);
+    f.click(0);
+    f.click(1, Qt::ControlModifier);  // a and b: a press on b keeps them for a drag, the release selects b alone
+    const QPoint at = f.grid().center_of(1);
+    send_mouse(&f.grid(), QEvent::MouseButtonPress, at, Qt::LeftButton);
+    refresh_without_a(f);  // row 1 is c.txt now
+    send_mouse(&f.grid(), QEvent::MouseButtonRelease, at, Qt::NoButton);
+    QCoreApplication::processEvents();
+    for (const std::string& name : f.selected()) {
+        CHECK(name != "c.txt");  // the row number from before the refresh means another file
+    }
+}
+
+TEST_CASE("a refresh during a box selection keeps the files it started from, not their row numbers",
+          "[ui][qt][views]") {
+    Fixture f;
+    for (const char* n : {"a.txt", "b.txt", "c.txt", "d.txt"}) {
+        write(f.dir / n);
+    }
+    f.start();
+
+    SECTION("in the grid") {
+        f.view(Mode::LargeIcons);
+        f.click(3);  // d.txt
+        const QPoint empty = f.grid().item_rect(10).center();
+        send_mouse(&f.grid(), QEvent::MouseButtonPress, empty, Qt::LeftButton, Qt::ControlModifier);
+        refresh_without_a(f);  // d.txt moves to row 2; row 3 is e.txt
+        send_mouse(&f.grid(), QEvent::MouseMove, empty + QPoint(20, 20), Qt::LeftButton, Qt::ControlModifier);
+        send_mouse(&f.grid(), QEvent::MouseButtonRelease, empty + QPoint(20, 20), Qt::NoButton, Qt::ControlModifier);
+        QCoreApplication::processEvents();
+        CHECK(f.selected() == Names{"d.txt"});
+    }
+    SECTION("in Details") {
+        f.view(Mode::Details);
+        ui::FileTable* table = f.tab()->table();
+        table->select_only(3);  // d.txt
+        QWidget* vp = table->viewport();
+        const QPoint empty(vp->width() / 2, vp->height() - 20);  // below the rows
+        REQUIRE(!table->indexAt(empty).isValid());
+        send_mouse(vp, QEvent::MouseButtonPress, empty, Qt::LeftButton, Qt::ControlModifier);
+        refresh_without_a(f);
+        send_mouse(vp, QEvent::MouseMove, empty + QPoint(10, -10), Qt::LeftButton, Qt::ControlModifier);
+        send_mouse(vp, QEvent::MouseButtonRelease, empty + QPoint(10, -10), Qt::NoButton, Qt::ControlModifier);
+        QCoreApplication::processEvents();
+        CHECK(f.selected() == Names{"d.txt"});
+    }
+}

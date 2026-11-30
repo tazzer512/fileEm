@@ -77,6 +77,36 @@ FileTable::FileTable(FileListModel& model, Session& session, QWidget* parent)
     setDragEnabled(false);
     autoscroll_.setInterval(16);
     connect(&autoscroll_, &QTimer::timeout, this, [this] { marquee_scroll(); });
+    // A refresh during a box selection: the rows it started from are found again by path, and the
+    // box selects again from the new rows (row numbers from before the refresh mean other files now).
+    connect(&model_, &QAbstractItemModel::modelReset, this, [this] {
+        if (marquee_armed_) {
+            marquee_base_ = rows_showing(marquee_base_paths_);
+            marquee_rows_ = {-1, -2};
+        }
+    });
+}
+
+std::vector<bool> FileTable::rows_showing(const std::vector<std::filesystem::path>& paths) const {
+    std::vector<bool> rows(static_cast<std::size_t>(model_.rowCount()), false);
+    if (paths.empty()) {
+        return rows;
+    }
+    const std::set<std::filesystem::path> wanted(paths.begin(), paths.end());
+    for (int r = 0; r < model_.rowCount(); ++r) {
+        if (wanted.count(model_.entry(r).path()) != 0) {
+            rows[static_cast<std::size_t>(r)] = true;
+        }
+    }
+    return rows;
+}
+
+std::vector<std::filesystem::path> FileTable::selected_row_paths() const {
+    std::vector<std::filesystem::path> out;
+    for (const QModelIndex& i : selectionModel()->selectedRows()) {
+        out.push_back(model_.entry(i.row()).path());
+    }
+    return out;
 }
 
 // ---- columns ----
@@ -461,12 +491,11 @@ void FileTable::mousePressEvent(QMouseEvent* event) {
             marquee_armed_ = true;
             marquee_toggle_ = event->modifiers() & Qt::ControlModifier;
             const bool add = (event->modifiers() & Qt::ShiftModifier) && !marquee_toggle_;
-            marquee_base_.assign(static_cast<std::size_t>(model_.rowCount()), false);
+            marquee_base_paths_.clear();
             if (marquee_toggle_ || add) {
-                for (const QModelIndex& i : selectionModel()->selectedRows()) {
-                    marquee_base_[static_cast<std::size_t>(i.row())] = true;
-                }
+                marquee_base_paths_ = selected_row_paths();
             }
+            marquee_base_ = rows_showing(marquee_base_paths_);
             anchor_content_y_ = pos.y() + verticalScrollBar()->value();
             marquee_rows_ = {-1, -2};
         }

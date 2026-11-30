@@ -147,6 +147,8 @@ private:
     QPoint mouse_pos_;
     QPointF band_anchor_;  // content coordinates
     std::vector<bool> band_base_;
+    /// What band_base_ holds, by path: a refresh during the box rebuilds the rows from it.
+    std::vector<std::filesystem::path> band_base_paths_;
     std::vector<std::size_t> band_hits_;
     bool band_hits_valid_ = false;
     QTimer autoscroll_;

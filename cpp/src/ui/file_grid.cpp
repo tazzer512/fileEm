@@ -92,6 +92,15 @@ void FileGrid::rebuild_icons() {
 void FileGrid::items_changed() {
     list_col_ = -1;
     anchor_ = -1;  // a Shift range starts from the focus until an item is clicked again
+    // A refresh during a press: the pressed row number means another file now, so the release selects
+    // nothing (and no drag starts from it); a box finds the rows it started from again by path.
+    pressed_ = -1;
+    deferred_select_ = false;
+    drag_armed_ = false;
+    if (band_armed_) {
+        band_base_ = table_.rows_showing(band_base_paths_);
+        band_hits_valid_ = false;
+    }
     relayout();
     update();
 }
@@ -485,12 +494,11 @@ void FileGrid::mousePressEvent(QMouseEvent* event) {
         band_armed_ = true;
         band_toggle_ = shortcut;
         band_anchor_ = to_content(pos);
-        band_base_.assign(static_cast<std::size_t>(count()), false);
+        band_base_paths_.clear();
         if (shortcut || shift) {
-            for (const QModelIndex& i : table_.selectionModel()->selectedRows()) {
-                band_base_[static_cast<std::size_t>(i.row())] = true;
-            }
+            band_base_paths_ = table_.selected_row_paths();
         }
+        band_base_ = table_.rows_showing(band_base_paths_);
         band_hits_valid_ = false;
     }
     event->accept();
