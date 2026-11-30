@@ -134,6 +134,7 @@ const fileem::bdd::Step remove_one("I remove {string}", [](World& w, const StepA
 
 const fileem::bdd::Step written_without_save("the session file was written without an explicit save",
                                              [](World& w, const StepArgs&) {
+                                                 sw(w).get_bookmarks(w).wait_for_save();  // written in the background
                                                  expect(fs::is_regular_file(sw(w).session_file(w)),
                                                         "no session file after changing the bookmarks");
                                              });
@@ -142,6 +143,7 @@ const fileem::bdd::Step move_up_and_load("I move {string} up by {int} and load t
                                          [](World& w, const StepArgs& a) {
                                              SessionWorld& s = sw(w);
                                              s.get_bookmarks(w).move(w.path(a.str(0)), -static_cast<int>(a.integer(1)));
+                                             s.get_bookmarks(w).wait_for_save();  // written in the background
                                              s.reload(w);
                                          });
 
@@ -149,6 +151,7 @@ const fileem::bdd::Step remove_and_load("I remove {string} and load the bookmark
                                         [](World& w, const StepArgs& a) {
                                             SessionWorld& s = sw(w);
                                             s.get_bookmarks(w).remove(w.path(a.str(0)));
+                                            s.get_bookmarks(w).wait_for_save();
                                             s.reload(w);
                                         });
 

@@ -140,7 +140,9 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
   thread is the "UI thread" and runs the queue: `run_pending`, `run_until`). `core/jobs.h`: `Jobs`
   (`io` = one thread per job with a `stop_token`, `operation` = its own thread, `Generation`);
   results go through the dispatcher and a cancelled job never calls back, not even a callback
-  already queued. Destroy `Jobs` before the dispatcher; its destructor cancels and joins.
+  already queued. Destroy `Jobs` before the dispatcher; its destructor cancels everything, joins
+  operations, waits 2 s for I/O jobs and then leaves the stuck ones behind (a dead mount). Work
+  functions that post on their own use `Jobs::dispatcher()`, which goes quiet when `Jobs` ends.
 - `core/properties.h` is java.util.Properties. `Session` writes through it like Java's
   `Session` does: `store(Writer)` text as UTF-8, so non-ASCII stays raw (not `\uXXXX`; the pure
   ASCII `store(OutputStream)` form is `escape_unicode = true`, tested, unused). The reader is
