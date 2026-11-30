@@ -101,6 +101,12 @@ TEST_CASE("removing the selected bookmark doesn't navigate the tab", "[bookmarks
     f.window->bookmarks().add(f.dir("a"));
     f.window->bookmarks().add(f.dir("b"));
     ui::TreeNode* a = f.model().bookmarks_header()->children[0].get();
+    // the tree first shows the tab's folder: until the first drive list arrives it can't, and its reveal then (after
+    // the click) would select the folder's own item in place of the clicked bookmark
+    REQUIRE(wait_for([&] {
+        const ui::TreeNode* sel = f.tree().selected_node();
+        return !f.window->busy() && sel != nullptr && sel->path == f.window->tab()->current_dir();
+    }));
     f.tree().scrollTo(f.model().index_of(a));
     QTest::qWait(20);  // laid out
     const QRect r = f.tree().visualRect(f.model().index_of(a));
