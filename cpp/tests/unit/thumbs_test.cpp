@@ -6,6 +6,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <fstream>
+#include <functional>
+#include <mutex>
 #include <thread>
 
 #include "temp_dir.h"
@@ -198,6 +200,32 @@ TEST_CASE("a stopped decode is reported as stopped, not as a failure", "[thumbs]
     }));
     CHECK(done[0].stopped);
     CHECK_FALSE(done[0].image.has_value());
+}
+
+// Seen under load in "a file without a picture is not decoded again until it changes": a view wished the file again
+// after its decode ended but before the window collected the result; once taken out of `done` that wish looked new and
+// a worker decoded the file a second time.
+TEST_CASE("a wish repeated before its result is taken is not decoded again", "[thumbs]") {
+    std::atomic<int> notified{0};
+    std::mutex m;
+    std::vector<std::string> order;
+    Workers workers([&] { ++notified; },
+                    [&](const std::filesystem::path& p, int, std::stop_token) {
+                        const std::lock_guard lock(m);
+                        order.push_back(p.string());
+                        return std::optional<img::Image>();  // no picture: a failure the window records
+                    },
+                    1);
+    int owner = 0;
+    workers.want(&owner, {{key("bad")}});
+    REQUIRE(wait_for([&] { return notified.load() >= 1 && workers.running() == 0; }));
+    workers.want(&owner, {{key("bad")}});  // a repaint before the window collected
+    REQUIRE(workers.take_done().size() == 1);
+    int other = 0;
+    workers.want(&other, {{key("next")}});  // another view's want wakes the workers; this owner's list stays as it was
+    REQUIRE(wait_for([&] { return notified.load() >= 2 && workers.running() == 0; }));
+    const std::lock_guard lock(m);
+    CHECK(order == std::vector<std::string>{"bad", "next"});
 }
 
 TEST_CASE("two owners keep their own wishes", "[thumbs]") {

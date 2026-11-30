@@ -208,6 +208,17 @@ std::vector<Workers::Done> Workers::take_done() {
     const std::lock_guard lock(state_->mutex);
     std::vector<Done> out;
     out.swap(state_->done);
+    // a view may have wished a key again between its decode ending and this take (it wasn't in the cache or the
+    // failures yet): once out of `done` such a wish looked new and the file was decoded twice. The caller now records
+    // each result (or, for a stopped one, its views ask again), so none of these keys stays wished.
+    for (auto& [owner, list] : state_->wishes) {
+        static_cast<void>(owner);
+        list.erase(std::remove_if(list.begin(), list.end(),
+                                  [&](const Wish& w) {
+                                      return std::any_of(out.begin(), out.end(), [&](const Done& d) { return d.key == w.key; });
+                                  }),
+                   list.end());
+    }
     return out;
 }
 
