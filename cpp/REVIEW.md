@@ -82,3 +82,8 @@ Filled in as the batches land.
 - OPS-5: fixed (C++ ops on Windows: share and volume roots, junctions by reparse tag), test windowsShareAndVolumeRootsAreRoots
 - OPS-6: fixed (same commit), no test: Windows-only reparse tags
 - OPS-7: not fixed: CopyFile2 opens and closes the destination itself, so the durable flush on the copy's own write handle (OPS-2) would need a reopen, which fails for read-only copies; with no Windows build here, a rewrite of the copy path can't be tested and the 1 MB loop keeps every guarantee
+- IMG-1: fixed (C++ img: JPEG 2000 alpha-only images and palette budget), test "a JPEG 2000 whose only component is marked alpha decodes as grey instead of crashing"
+- IMG-2: fixed (same commit; budget is pixels x (components + palette columns) x 4, both are held during OpenJPEG's expansion), test "a JPEG 2000 palette is budgeted before decoding: a tiny file can't make it allocate gigabytes"
+- IMG-3: fixed (C++ img: PSD RLE row lengths clamped and table streamed, Netpbm seeks), test "a PSB RLE row longer than PackBits can make is damage, not a buffer to allocate"
+- IMG-4: fixed (same commit), test "a tall RLE document keeps only its sampled rows of the length table" (largest single read)
+- IMG-5: fixed (same commit), test "Netpbm rows a reduced decode skips are seeked past, not read" (bytes read)

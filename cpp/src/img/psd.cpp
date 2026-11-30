@@ -185,20 +185,52 @@ private:
             return std::nullopt;
         }
         const std::size_t row_bytes = (w * depth_ + 7) / 8;
-        // RLE: where each (channel, row) starts, and its length
+        const auto source_row = [&](std::size_t y) {
+            return std::min(static_cast<std::size_t>((static_cast<double>(y) + 0.5) * static_cast<double>(h) /
+                                                     static_cast<double>(oh)),
+                            h - 1);
+        };
+        // RLE: where each sampled (channel, row) starts, and its length; the other rows are only summed
+        std::vector<std::size_t> wanted;  // (channel, row) indexes, ascending
         std::vector<std::pair<std::uint64_t, std::size_t>> rle;
         const std::uint64_t data_start = pos_;
         if (compression == 1) {
             const std::size_t rows = ch * h;
             const std::size_t entry = psb_ ? 4 : 2;
-            const auto table = bytes_at(pos_, rows * entry);  // checked against the file size first
+            if (!src_.contains(pos_, static_cast<std::uint64_t>(rows) * entry)) {
+                bad("Corrupt RLE table");
+            }
+            for (const std::size_t c : used) {
+                for (std::size_t y = 0; y < oh; ++y) {
+                    wanted.push_back(c * h + source_row(y));
+                }
+            }
+            std::sort(wanted.begin(), wanted.end());
+            wanted.erase(std::unique(wanted.begin(), wanted.end()), wanted.end());
+            rle.reserve(wanted.size());
+            // PackBits never needs more than a header byte per 128 bytes: anything longer is damage
+            const std::size_t max_len = row_bytes + row_bytes / 128 + 2;
             std::uint64_t offset = pos_ + rows * entry;
-            rle.reserve(rows);
-            for (std::size_t i = 0; i < rows; ++i) {
-                const std::uint8_t* e = &table[i * entry];
-                const std::size_t len = psb_ ? be32(e) : be16(e);
-                rle.emplace_back(offset, len);
-                offset += len;
+            std::size_t next = 0;                 // in wanted
+            constexpr std::size_t CHUNK = 16384;  // table entries read at a time
+            std::vector<std::uint8_t> table;
+            for (std::size_t first = 0; first < rows && next < wanted.size(); first += CHUNK) {
+                check(stop_);
+                const std::size_t n = std::min(CHUNK, rows - first);
+                table.resize(n * entry);
+                src_.read(pos_ + first * entry, table.size(), table.data());
+                for (std::size_t i = 0; i < n; ++i) {
+                    const std::uint8_t* e = &table[i * entry];
+                    const std::size_t len = psb_ ? be32(e) : be16(e);
+                    if (next < wanted.size() && wanted[next] == first + i) {
+                        if (len > max_len) {
+                            bad("Corrupt RLE row length");
+                        }
+                        rle.emplace_back(offset, len);
+                        ++next;
+                    }
+                    offset += len;
+                }
             }
         }
         std::vector<std::size_t> src_cols(ow);
@@ -213,13 +245,12 @@ private:
         std::vector<std::uint8_t> row(row_bytes);
         for (std::size_t y = 0; y < oh; ++y) {
             check(stop_);
-            const std::size_t sy = std::min(static_cast<std::size_t>((static_cast<double>(y) + 0.5) *
-                                                                     static_cast<double>(h) / static_cast<double>(oh)),
-                                            h - 1);
+            const std::size_t sy = source_row(y);
             for (std::size_t c = 0; c < used.size(); ++c) {
                 const std::size_t index = used[c] * h + sy;
                 if (compression == 1) {
-                    const auto [at, len] = rle[index];
+                    const auto found = std::lower_bound(wanted.begin(), wanted.end(), index);
+                    const auto [at, len] = rle[static_cast<std::size_t>(found - wanted.begin())];
                     unpack_bits(bytes_at(at, len), row);
                     if (stats_ != nullptr) {
                         ++stats_->psd_rows_decompressed;

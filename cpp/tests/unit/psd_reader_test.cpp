@@ -220,3 +220,53 @@ TEST_CASE("a Photoshop file claiming more than the allowed size gives nothing wi
     d.version = 1;
     CHECK_THROWS_AS(psd_ns::read(write_bytes(dir.path(), "claim.psd", make(d)), 100), img::Error);
 }
+
+TEST_CASE("a PSB RLE row longer than PackBits can make is damage, not a buffer to allocate", "[img][psd]") {
+    // one 16 px grey row whose table entry claims 64 MB; the source holds those bytes (as zeros), so
+    // only the PackBits limit (16 + 16 / 128 + 2 bytes) can stop the reader
+    Psd d;
+    d.version = 2;
+    d.mode = 1;
+    d.width = 16;
+    d.planes = {plane(16, 1, [](int, int) { return 9; })};
+    d.compression = 1;
+    Bytes b = make(d);
+    const std::size_t row = pack_bits(d.planes[0]).size();
+    const std::size_t entry = b.size() - row - 4;
+    const std::uint32_t claimed = 64u << 20;
+    for (int k = 0; k < 4; ++k) {
+        b[entry + static_cast<std::size_t>(k)] = static_cast<std::uint8_t>(claimed >> (24 - 8 * k));
+    }
+    {
+        CountingSource src(b, b.size() + claimed);
+        CHECK(!psd_ns::read(src, 100).has_value());  // no thumbnail to fall back to
+        CHECK(src.largest < 4096);
+    }
+    // control: the honest length decodes
+    CountingSource honest(make(d));
+    const auto p = psd_ns::read(honest, 100);
+    REQUIRE(p.has_value());
+    REQUIRE(p->pixels.has_value());
+    CHECK(p->pixels->pixel(3, 0) == rgb(9, 9, 9));
+}
+
+TEST_CASE("a tall RLE document keeps only its sampled rows of the length table", "[img][psd]") {
+    // 1 x 100000 px PSB: its table has 100000 four-byte entries; 10 rows are sampled
+    Psd d;
+    d.version = 2;
+    d.mode = 1;
+    d.width = 1;
+    d.height = 100000;
+    d.compression = 1;
+    d.planes = {plane(1, 100000, [](int, int y) { return y / 1000; })};
+    CountingSource src(make(d));
+    img::Stats stats;
+    const auto p = psd_ns::read(src, 10, {}, &stats);
+    REQUIRE(p.has_value());
+    REQUIRE(p->pixels.has_value());
+    CHECK(p->pixels->height == 10);
+    CHECK(p->pixels->pixel(0, 0) == rgb(5, 5, 5));     // row 5000
+    CHECK(p->pixels->pixel(0, 9) == rgb(95, 95, 95));  // row 95000
+    CHECK(stats.psd_rows_decompressed == 10);
+    CHECK(src.largest <= 16384 * 4);  // the table is read in pieces, never whole (400 KB)
+}

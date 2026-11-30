@@ -337,3 +337,21 @@ TEST_CASE("a JPEG 2000 palette is budgeted before decoding: a tiny file can't ma
         CHECK(!jp2::read(src, 4096).has_value());
     }
 }
+
+TEST_CASE("Netpbm rows a reduced decode skips are seeked past, not read", "[img][netpbm]") {
+    // 4000 x 1000 grey (4 MB) read at 10 px: every 400th row is kept
+    const std::uint32_t w = 4000, h = 1000;
+    Bytes px(static_cast<std::size_t>(w) * h, 0);
+    for (std::uint32_t y = 0; y < h; ++y) {
+        std::fill_n(px.begin() + static_cast<std::ptrdiff_t>(y * w), w, static_cast<std::uint8_t>(y / 4));
+    }
+    const Bytes file = netpbm("P5\n4000 1000\n255\n", px);
+    CountingSource src(file);
+    const auto p = pbm::read(src, 10);
+    REQUIRE(p.has_value());
+    CHECK(p->full_width == 4000);
+    CHECK(src.total < 200'000);  // the header's buffer and three rows, not 4 MB
+    // a file cut inside rows that are only skipped is still damaged
+    CountingSource cut(Bytes(file.begin(), file.end() - 10));
+    CHECK(!pbm::read(cut, 10).has_value());
+}

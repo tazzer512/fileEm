@@ -36,6 +36,14 @@ public:
         pos_ += n;
     }
 
+    /// Moves past `n` bytes without reading them; throws when they aren't all there.
+    void skip(std::uint64_t n) {
+        if (!src_.contains(pos_, n)) {
+            throw Error("end of file");
+        }
+        pos_ += n;
+    }
+
     int skip_space() {
         int c = byte();
         for (;;) {
@@ -130,10 +138,11 @@ std::optional<Image> decode(Input& in, int max_side, const std::stop_token& stop
         check(stop);
         const bool keep = y % step == 0;
         if (!text) {
-            in.read_exact(row.data(), row.size());
             if (!keep) {
+                in.skip(row.size());
                 continue;
             }
+            in.read_exact(row.data(), row.size());
         }
         for (std::uint32_t x = 0; x < w; ++x) {
             if (text) {
