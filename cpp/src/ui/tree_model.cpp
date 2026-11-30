@@ -4,7 +4,10 @@
 #include <QFont>
 #include <QStyle>
 #include <algorithm>
+#include <cstdint>
 #include <map>
+#include <mutex>
+#include <unordered_map>
 
 #include "core/formats.h"
 #include "core/fs_util.h"
@@ -18,16 +21,30 @@ namespace fs = std::filesystem;
 
 namespace {
 
-void stop_job(JobHandle& job) {
-    job.cancel();
-    job.wait(std::chrono::seconds(2));  // a job that reads a hung mount can't be stopped: don't wait for it forever
+struct PathHash {
+    std::size_t operator()(const fs::path& p) const noexcept { return fs::hash_value(p); }
+};
+
+std::mutex g_hook_mutex;
+TreeModel::FetchHook g_fetch_hook;
+
+TreeModel::FetchHook fetch_hook() {
+    const std::lock_guard lock(g_hook_mutex);
+    return g_fetch_hook;
 }
 
 }  // namespace
 
+void TreeModel::set_fetch_hook_for_tests(FetchHook hook) {
+    const std::lock_guard lock(g_hook_mutex);
+    g_fetch_hook = std::move(hook);
+}
+
 TreeNode::~TreeNode() {
-    stop_job(fetch_job);
-    stop_job(watch_job);
+    // Cancelled, not waited for (UI thread: a job reading a hung mount would freeze it). The jobs' work holds only
+    // copies; their callbacks are dropped with the cancel, and a watch listener checks `alive`.
+    fetch_job.cancel();
+    watch_job.cancel();
 }
 
 int TreeNode::row() const {
@@ -253,53 +270,126 @@ TreeNode* TreeModel::make_folder(TreeNode::Kind kind, const fs::path& path, cons
 void TreeModel::sync_children(TreeNode* parent, const std::vector<fs::path>& wanted,
                               const std::function<std::unique_ptr<TreeNode>(std::size_t)>& make,
                               const std::function<void(TreeNode&, std::size_t)>& update) {
+    // Hash lookups and one model signal per run of rows: a folder with 20000 subfolders syncs in
+    // linear time instead of comparing every child with every wanted path.
+    constexpr std::size_t kNone = static_cast<std::size_t>(-1);
     const QModelIndex pi = index_of(parent);
-    // 1. what is no longer wanted goes (the "Loading..." row stays until the end)
-    for (std::size_t i = parent->children.size(); i-- > 0;) {
-        TreeNode* c = parent->children[i].get();
+    auto& children = parent->children;
+
+    // where each wanted path goes; a path wanted twice (never for a listing) chains its later places
+    std::unordered_map<fs::path, std::size_t, PathHash> first;
+    first.reserve(wanted.size());
+    std::vector<std::size_t> next(wanted.size(), kNone);
+    for (std::size_t j = wanted.size(); j-- > 0;) {
+        const auto [it, inserted] = first.try_emplace(wanted[j], j);
+        if (!inserted) {
+            next[j] = it->second;
+            it->second = j;
+        }
+    }
+
+    // 1. each child claims its place. What is no longer wanted goes; a child out of order (never for sorted lists)
+    // is taken out and put back at its place, keeping its node. "Loading..." rows at the end stay until the real rows
+    // are in (a branch without rows would fold), others go.
+    enum class Fate : std::uint8_t { Stays, Goes, Moves };
+    std::vector<Fate> fate(children.size(), Fate::Goes);
+    std::vector<std::size_t> place(children.size(), kNone);
+    std::vector<char> in_place(wanted.size(), 0);
+    std::size_t tail = children.size();  // the trailing "Loading..." rows start here
+    while (tail > 0 && children[tail - 1]->kind == TreeNode::Kind::Loading) {
+        --tail;
+    }
+    std::size_t last = 0;
+    bool any = false;
+    for (std::size_t r = 0; r < children.size(); ++r) {
+        TreeNode* c = children[r].get();
         if (c->kind == TreeNode::Kind::Loading) {
+            fate[r] = r >= tail ? Fate::Stays : Fate::Goes;
             continue;
         }
-        if (std::find(wanted.begin(), wanted.end(), c->path) == wanted.end()) {
-            forget(c);
-            beginRemoveRows(pi, static_cast<int>(i), static_cast<int>(i));
-            parent->children.erase(parent->children.begin() + static_cast<std::ptrdiff_t>(i));
-            endRemoveRows();
+        const auto it = first.find(c->path);
+        if (it == first.end()) {
+            continue;  // goes
+        }
+        const std::size_t j = it->second;
+        if (next[j] == kNone) {
+            first.erase(it);
+        } else {
+            it->second = next[j];
+        }
+        place[r] = j;
+        if (any && j < last) {
+            fate[r] = Fate::Moves;
+        } else {
+            fate[r] = Fate::Stays;
+            in_place[j] = 1;
+            last = j;
+            any = true;
         }
     }
-    // 2. what is new comes in at its place; what stays keeps its node (expansion, selection, watch)
-    for (std::size_t i = 0; i < wanted.size(); ++i) {
-        if (i < parent->children.size() && parent->children[i]->path == wanted[i] &&
-            parent->children[i]->kind != TreeNode::Kind::Loading) {
-            update(*parent->children[i], i);
+    // runs of leaving rows, from the end so the earlier row numbers stay right
+    std::vector<std::unique_ptr<TreeNode>> moved(wanted.size());
+    for (std::size_t r = children.size(); r-- > 0;) {
+        if (fate[r] == Fate::Stays) {
             continue;
         }
-        std::size_t later = i + 1;
-        while (later < parent->children.size() && parent->children[later]->path != wanted[i]) {
-            ++later;
+        std::size_t a = r;
+        while (a > 0 && fate[a - 1] != Fate::Stays) {
+            --a;
         }
-        if (later < parent->children.size() && parent->children[later]->kind != TreeNode::Kind::Loading) {
-            // out of order (never for sorted lists): move it by taking it out and putting it back
-            beginRemoveRows(pi, static_cast<int>(later), static_cast<int>(later));
-            auto moved = std::move(parent->children[later]);
-            parent->children.erase(parent->children.begin() + static_cast<std::ptrdiff_t>(later));
-            endRemoveRows();
-            beginInsertRows(pi, static_cast<int>(i), static_cast<int>(i));
-            parent->children.insert(parent->children.begin() + static_cast<std::ptrdiff_t>(i), std::move(moved));
-            endInsertRows();
-            update(*parent->children[i], i);
+        for (std::size_t k = a; k <= r; ++k) {
+            if (fate[k] == Fate::Goes) {
+                forget(children[k].get());
+            }
+        }
+        beginRemoveRows(pi, static_cast<int>(a), static_cast<int>(r));
+        for (std::size_t k = a; k <= r; ++k) {
+            if (fate[k] == Fate::Moves) {
+                moved[place[k]] = std::move(children[k]);
+            }
+        }
+        children.erase(children.begin() + static_cast<std::ptrdiff_t>(a),
+                       children.begin() + static_cast<std::ptrdiff_t>(r) + 1);
+        endRemoveRows();
+        r = a;
+    }
+
+    // 2. the rest comes in at its place, a run of rows at a time; what stays keeps its node (expansion, selection,
+    // watch)
+    for (std::size_t i = 0; i < wanted.size();) {
+        if (in_place[i] != 0) {
+            update(*children[i], i);
+            ++i;
             continue;
         }
-        auto fresh = make(i);
-        fresh->parent = parent;
-        beginInsertRows(pi, static_cast<int>(i), static_cast<int>(i));
-        parent->children.insert(parent->children.begin() + static_cast<std::ptrdiff_t>(i), std::move(fresh));
+        std::size_t k = i;
+        std::vector<std::unique_ptr<TreeNode>> run;
+        std::vector<std::size_t> reused;
+        while (k < wanted.size() && in_place[k] == 0) {
+            std::unique_ptr<TreeNode> n;
+            if (moved[k]) {
+                n = std::move(moved[k]);
+                reused.push_back(k);
+            } else {
+                n = make(k);
+            }
+            n->parent = parent;
+            run.push_back(std::move(n));
+            ++k;
+        }
+        beginInsertRows(pi, static_cast<int>(i), static_cast<int>(k) - 1);
+        children.insert(children.begin() + static_cast<std::ptrdiff_t>(i), std::make_move_iterator(run.begin()),
+                        std::make_move_iterator(run.end()));
         endInsertRows();
+        for (const std::size_t m : reused) {
+            update(*children[m], m);  // a node put back keeps its state; its label may have changed
+        }
+        i = k;
     }
-    // 3. the placeholder, now behind the real rows, leaves
-    for (std::size_t i = parent->children.size(); i-- > wanted.size();) {
-        beginRemoveRows(pi, static_cast<int>(i), static_cast<int>(i));
-        parent->children.erase(parent->children.begin() + static_cast<std::ptrdiff_t>(i));
+    // 3. the placeholders, now behind the real rows, leave
+    if (children.size() > wanted.size()) {
+        beginRemoveRows(pi, static_cast<int>(wanted.size()), static_cast<int>(children.size()) - 1);
+        children.erase(children.begin() + static_cast<std::ptrdiff_t>(wanted.size()), children.end());
         endRemoveRows();
     }
 }
@@ -455,6 +545,9 @@ void TreeModel::fetch(TreeNode* folder) {
     const bool hidden = show_hidden_();
     folder->fetch_job = services_.jobs.io(
         [dir, hidden](std::stop_token stop) {
+            if (const auto hook = fetch_hook()) {
+                hook(dir);
+            }
             listing::Result r = listing::subfolders(dir, hidden, stop);
             check_cancelled(stop);
             std::vector<fs::path> out;
@@ -509,9 +602,16 @@ void TreeModel::update_watch(TreeNode* folder) {
     const fs::path dir = folder->path;
     // a registrar, not the watcher: at exit the watcher is destroyed before the jobs end
     const platform::WatchRegistrar watcher = services_.watcher.registrar();
+    // the listener runs on the UI thread, but may be registered after the node is gone (its job is not waited for)
+    const std::weak_ptr<void> alive = folder->alive;
     folder->watch_job =
-        services_.jobs.io([watcher, dir, this,
-                           folder](std::stop_token) { return watcher.watch(dir, [this, folder] { reload(folder); }); },
+        services_.jobs.io([watcher, dir, this, folder, alive](std::stop_token) {
+                              return watcher.watch(dir, [this, folder, alive] {
+                                  if (!alive.expired()) {
+                                      reload(folder);
+                                  }
+                              });
+                          },
                           [this, folder](platform::WatchHandle handle) {
                               if (folder->watched && !folder->watch.active()) {
                                   folder->watch = std::move(handle);

@@ -64,6 +64,8 @@ struct TreeNode {
     JobHandle watch_job;
     platform::WatchHandle watch;
     std::vector<std::function<void()>> waiting;
+    /// Expires with the node: what may run after it (a watch listener) checks it on the UI thread.
+    std::shared_ptr<void> alive = std::make_shared<char>(0);
 };
 
 class TreeModel : public QAbstractItemModel {
@@ -119,6 +121,10 @@ public:
     void set_drop_target(TreeNode* node);
     /// Folders still being read.
     int loading_count() const;
+
+    /// Tests: called first in every folder's loading job (on its thread) with the folder; nullptr removes it.
+    using FetchHook = std::function<void(const std::filesystem::path&)>;
+    static void set_fetch_hook_for_tests(FetchHook hook);
 
 private:
     TreeNode* make_folder(TreeNode::Kind kind, const std::filesystem::path& path, const std::string& label);

@@ -4,6 +4,9 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <catch2/catch_test_macros.hpp>
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
 
 #include "qt_app.h"
 #include "temp_dir.h"
@@ -192,4 +195,148 @@ TEST_CASE("the tree marks the current folder and its path", "[qt][ui]") {
 
     model.set_current(nullptr);
     CHECK_FALSE(flag(x, ui::OnPathRole));
+}
+
+// ---- tree sync and removal (UIA-3, UIA-4) ----
+
+namespace {
+
+std::vector<places::Place> places_named(const std::vector<std::string>& names) {
+    std::vector<places::Place> out;
+    for (const std::string& n : names) {
+        out.push_back({fs::path("/sync") / n, n, ""});
+    }
+    return out;
+}
+
+/// Every model change, as "+row..row" and "-row..row" under the Quick access header.
+struct ChangeLog {
+    std::vector<std::string> changes;
+    ChangeLog(ui::TreeModel& m) {
+        QObject::connect(&m, &QAbstractItemModel::rowsInserted, [this](const QModelIndex&, int a, int b) {
+            changes.push_back("+" + std::to_string(a) + ".." + std::to_string(b));
+        });
+        QObject::connect(&m, &QAbstractItemModel::rowsRemoved, [this](const QModelIndex&, int a, int b) {
+            changes.push_back("-" + std::to_string(a) + ".." + std::to_string(b));
+        });
+    }
+};
+
+}  // namespace
+
+TEST_CASE("the tree syncs children in order, in runs of rows, keeping the nodes that stay", "[qt][ui]") {
+    testing::qt_app();
+    TempDir dir;
+    ui::Services services(Session::load(dir / "s.properties"));
+    ui::TreeModel model(services, [] { return false; });
+    ui::TreeNode* quick = model.quick_header();
+    model.set_quick_access(places_named({"a", "b", "c", "d", "e"}));
+    REQUIRE(child_labels(quick) == std::vector<std::string>{"a", "b", "c", "d", "e"});
+    const ui::TreeNode* a = quick->children[0].get();
+    const ui::TreeNode* c = quick->children[2].get();
+    const ui::TreeNode* e = quick->children[4].get();
+
+    ChangeLog log(model);
+    // b and d go, x and y come in front of c, z at the end, and a's label changes
+    auto next = places_named({"a", "x", "y", "c", "e", "z"});
+    next[0].label = "A";
+    model.set_quick_access(next);
+    CHECK(child_labels(quick) == std::vector<std::string>{"A", "x", "y", "c", "e", "z"});
+    CHECK(quick->children[0].get() == a);
+    CHECK(quick->children[3].get() == c);
+    CHECK(quick->children[4].get() == e);
+    CHECK(log.changes == std::vector<std::string>{"-3..3", "-1..1", "+1..2", "+5..5"});
+    for (const auto& child : quick->children) {
+        CHECK(child->parent == quick);
+    }
+
+    // out of order (never for a listing): the node comes along to its new place
+    log.changes.clear();
+    model.set_quick_access(places_named({"e", "A", "x", "y", "c", "z"}));
+    CHECK(child_labels(quick) == std::vector<std::string>{"e", "A", "x", "y", "c", "z"});
+    CHECK(quick->children[0].get() == e);
+    CHECK(quick->children[4].get() == c);
+
+    // a path wanted twice gets a second node
+    model.set_quick_access(places_named({"e", "e", "z"}));
+    CHECK(child_labels(quick) == std::vector<std::string>{"e", "e", "z"});
+    CHECK(quick->children[0].get() == e);
+    CHECK(quick->children[1].get() != e);
+}
+
+TEST_CASE("a folder with 20000 subfolders syncs in one insert and a reload stays fast", "[qt][ui]") {
+    testing::qt_app();
+    TempDir dir;
+    ui::Services services(Session::load(dir / "s.properties"));
+    ui::TreeModel model(services, [] { return false; });
+    ui::TreeNode* quick = model.quick_header();
+    model.set_quick_access({});
+    std::vector<std::string> names;
+    for (int i = 0; i < 20000; ++i) {
+        names.push_back("folder" + std::to_string(100000 + i));
+    }
+    ChangeLog log(model);
+    model.set_quick_access(places_named(names));
+    REQUIRE(quick->children.size() == 20000);
+    CHECK(log.changes == std::vector<std::string>{"+0..19999"});  // one run, not 20000 inserts
+    const ui::TreeNode* last = quick->children.back().get();
+
+    // one folder gone, one new: a reload compares by lookup, not every child with every wanted path
+    names.erase(names.begin() + 10000);
+    names.insert(names.begin() + 5000, "folder105000a");
+    log.changes.clear();
+    QElapsedTimer timer;
+    timer.start();
+    model.set_quick_access(places_named(names));
+    const qint64 ms = timer.elapsed();
+    CHECK(log.changes == std::vector<std::string>{"-10000..10000", "+5000..5000"});
+    CHECK(quick->children.back().get() == last);
+    CHECK(child_labels(quick) == names);
+    CHECK(ms < 1500);  // seconds with the linear find per child
+}
+
+TEST_CASE("removing a branch whose folder is still loading does not wait for the job", "[qt][ui]") {
+    testing::qt_app();
+    TempDir dir;
+    fs::create_directories(dir / "slow" / "sub");
+    std::mutex mutex;
+    std::condition_variable changed;
+    bool entered = false;
+    bool released = false;
+    std::atomic<bool> left{false};
+    ui::TreeModel::set_fetch_hook_for_tests([&](const fs::path& p) {
+        if (p != dir / "slow") {
+            return;
+        }
+        std::unique_lock lock(mutex);
+        entered = true;
+        changed.notify_all();
+        changed.wait(lock, [&] { return released; });
+        left = true;
+    });
+    {
+        ui::Services services(Session::load(dir / "s.properties"));
+        ui::TreeModel model(services, [] { return false; });
+        model.set_volumes({{dir / "slow", "S", platform::VolumeKind::Local, 1, 2}});
+        model.load(model.volumes_header()->children[0].get(), nullptr);
+        {
+            std::unique_lock lock(mutex);
+            REQUIRE(changed.wait_for(lock, std::chrono::seconds(10), [&] { return entered; }));
+        }
+        QElapsedTimer timer;
+        timer.start();
+        model.set_volumes({});  // the branch goes while its job is stuck in the file system
+        CHECK(timer.elapsed() < 500);
+        CHECK(model.volumes_header()->children.empty());
+        {
+            const std::lock_guard lock(mutex);
+            released = true;
+        }
+        changed.notify_all();
+        REQUIRE(wait_for([&] { return left.load(); }));
+        for (int i = 0; i < 5; ++i) {  // the job ends; its result is dropped, nothing touches the node
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+    }
+    ui::TreeModel::set_fetch_hook_for_tests(nullptr);
 }
