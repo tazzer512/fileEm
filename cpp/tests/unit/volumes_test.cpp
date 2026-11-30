@@ -7,6 +7,7 @@
 #include <mutex>
 #include <regex>
 #include <set>
+#include <thread>
 
 #include "core/dispatcher.h"
 #include "core/jobs.h"
@@ -203,6 +204,10 @@ TEST_CASE("aHungLookupKeepsOneStuckThreadAndNeverBlocksThePoll", "[platform][vol
         CHECK(std::chrono::steady_clock::now() - t0 < 2s);
     }
     CHECK(lookup.started() == 5);  // /hung once for all four polls, /ok once per poll
+    // the last /ok answered, but its thread may still be on its way out (seen under a loaded ctest -j)
+    for (int i = 0; i < 200 && lookup.running() != 1; ++i) {
+        std::this_thread::sleep_for(10ms);
+    }
     CHECK(lookup.running() == 1);
     gate.open();
     // the stuck lookup returned: the next poll gets its answer without starting another
