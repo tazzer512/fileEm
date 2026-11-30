@@ -11,7 +11,9 @@ QImage to_qimage(const img::Image& image) {
         image.rgba.size() < static_cast<std::size_t>(image.width) * static_cast<std::size_t>(image.height) * 4) {
         return {};
     }
-    return QImage(image.rgba.data(), image.width, image.height, image.width * 4, QImage::Format_RGBA8888).copy();
+    // premultiplied once here: painting a straight-alpha image converts it on every paint (Qt's slow path)
+    return QImage(image.rgba.data(), image.width, image.height, image.width * 4, QImage::Format_RGBA8888)
+        .convertToFormat(QImage::Format_ARGB32_Premultiplied);
 }
 
 }  // namespace
@@ -99,6 +101,9 @@ void Thumbnails::collect() {
         if (d.stopped) {
             stopped = true;  // nobody wanted it when it was stopped: the views ask again if they still do
         } else {
+            if (failed_.size() >= failed_limit_) {
+                failed_.clear();  // bounded: the files forgotten here are tried once more when they show again
+            }
             failed_.insert(d.key);  // no picture in this version of the file: not asked again until it changes
         }
     }

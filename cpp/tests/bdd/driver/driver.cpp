@@ -31,6 +31,7 @@
 #include "ui/file_table.h"
 #include "ui/folder_tree.h"
 #include "ui/main_window.h"
+#include "ui/preview_window.h"
 #include "ui/qt_text.h"
 
 namespace fileem::bdd {
@@ -60,7 +61,9 @@ bool ListingGate::was_cancelled() {
     return cancelled;
 }
 
-Driver::Driver() = default;
+Driver::Driver() {
+    ui::PreviewWindow::record_loads_for_tests(true);  // "were never loaded" reads the preview's log
+}
 
 Driver::~Driver() {
     for (auto& g : gates_) {

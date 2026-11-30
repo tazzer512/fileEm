@@ -16,6 +16,7 @@
 #include <fstream>
 
 #include "../fixtures/fixtures_qt.h"
+#include "core/dispatcher.h"
 #include "core/session.h"
 #include "img/decode.h"
 #include "qt_app.h"
@@ -24,6 +25,7 @@
 #include "ui/explorer_side.h"
 #include "ui/file_grid.h"
 #include "ui/main_window.h"
+#include "ui/thumbnails.h"
 
 using namespace fileem;
 using fileem::testing::TempDir;
@@ -696,4 +698,50 @@ TEST_CASE("a refresh during a box selection keeps the files it started from, not
         QCoreApplication::processEvents();
         CHECK(f.selected() == Names{"d.txt"});
     }
+}
+
+// ---- UIB-5, UIB-7: what the thumbnail cache keeps ----
+
+TEST_CASE("thumbnails are kept premultiplied, and the files without a picture are a bounded list",
+          "[ui][qt][views][thumbs]") {
+    testing::qt_app();
+    TempDir tmp;
+    QueueDispatcher ui;
+    ui::Thumbnails thumbs(ui);
+    thumbs.set_decoder([](const fs::path& p, int, std::stop_token) -> std::optional<img::Image> {
+        if (p.filename().string().rfind("bad", 0) == 0) {
+            return std::nullopt;
+        }
+        // half-transparent red: 128 alpha
+        std::vector<std::uint8_t> px;
+        for (int i = 0; i < 4; ++i) {
+            px.insert(px.end(), {255, 0, 0, 128});
+        }
+        return img::Image(std::move(px), 2, 2);
+    });
+    thumbs.set_failed_limit_for_tests(3);
+    std::vector<FileEntry> entries;
+    for (const char* n : {"good.png", "bad0.png", "bad1.png", "bad2.png", "bad3.png", "bad4.png"}) {
+        write(tmp.path() / n, "1111");
+        entries.push_back(FileEntry::read(tmp.path() / n));
+    }
+    int owner = 0;
+    thumbs.want(&owner, entries, 96, [] {});
+    REQUIRE(ui.run_until([&] { return thumbs.find(entries[0], 96) != nullptr && thumbs.running() == 0 &&
+                                      thumbs.waiting() == 0 && thumbs.decodes().size() == entries.size(); },
+                         std::chrono::seconds(10)));
+    ui.run_pending();
+
+    // UIB-5: painted as it is, not converted on every paint
+    const QImage* image = thumbs.find(entries[0], 96);
+    CHECK(image->format() == QImage::Format_ARGB32_Premultiplied);
+    const QColor c = image->pixelColor(0, 0);
+    CHECK(c.red() >= 254);
+    CHECK(c.alpha() == 128);
+    CHECK(c.green() == 0);
+
+    // UIB-7: five files without a picture, a list of at most three
+    CHECK(thumbs.failed_count() <= 3);
+    CHECK(thumbs.failed_count() >= 1);
+    thumbs.forget(&owner);
 }

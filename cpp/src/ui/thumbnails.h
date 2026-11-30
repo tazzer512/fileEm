@@ -36,6 +36,10 @@ public:
     /// Whether this file (in this version) has no usable picture: it is not tried again until it changes.
     bool failed(const FileEntry& e, int px) const;
     std::size_t cached() const { return cache_.size(); }
+    /// How many files without a picture are remembered at most (then the list starts again).
+    static constexpr std::size_t kFailedLimit = 20000;
+    std::size_t failed_count() const { return failed_.size(); }
+    void set_failed_limit_for_tests(std::size_t limit) { failed_limit_ = limit; }
     /// Test hooks: every decode that started (file and load size), the queue, and an injected decoder.
     std::vector<std::pair<std::filesystem::path, int>> decodes() const { return workers_->started(); }
     std::size_t waiting() const { return workers_->waiting(); }
@@ -52,6 +56,7 @@ private:
     std::shared_ptr<std::atomic<bool>> pending_ = std::make_shared<std::atomic<bool>>(false);
     img::thumbs::PixelLru<QImage> cache_;
     std::unordered_set<img::thumbs::Key, img::thumbs::KeyHash> failed_;
+    std::size_t failed_limit_ = kFailedLimit;
     std::map<const void*, std::function<void()>> owners_;
     std::unique_ptr<img::thumbs::Workers> workers_;
 };

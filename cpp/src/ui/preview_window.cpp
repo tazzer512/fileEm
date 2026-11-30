@@ -8,6 +8,7 @@
 #include <QScreen>
 #include <QWindow>
 #include <algorithm>
+#include <atomic>
 #include <mutex>
 
 #include "core/fs_util.h"
@@ -25,6 +26,7 @@ namespace {
 
 std::mutex g_hook_mutex;
 PreviewWindow::Loader g_hook;
+std::atomic<bool> g_record_loads{false};
 
 /// What a load hands back: a picture, or the start of a text file; either may be missing.
 struct Loaded {
@@ -38,6 +40,10 @@ bool is_picture(preview::Kind kind) {
 }
 
 }  // namespace
+
+void PreviewWindow::record_loads_for_tests(bool on) {
+    g_record_loads.store(on);
+}
 
 void PreviewWindow::set_load_hook(Loader hook) {
     const std::lock_guard lock(g_hook_mutex);
@@ -283,7 +289,9 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
         return;
     }
     const FileEntry e = *entry;
-    loads_.push_back(e.path());
+    if (g_record_loads.load()) {
+        loads_.push_back(e.path());
+    }
     pane_->set_title(qstr(e.name()));
     setWindowTitle(qstr(e.name()) + QStringLiteral(" — Preview"));
     const preview::Kind kind = preview::kind_of(e.extension(), e.is_directory());

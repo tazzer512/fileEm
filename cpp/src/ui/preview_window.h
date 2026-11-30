@@ -60,8 +60,10 @@ public:
     // ---- test hooks ----
     std::optional<preview::Kind> kind() const { return kind_; }
     const std::optional<FileEntry>& shown() const { return shown_; }
-    /// The files a load was started for, in order (a selection that never settled is not in it).
+    /// The files a load was started for, in order (a selection that never settled is not in it). Recorded only
+    /// while record_loads_for_tests is on (the app would keep every file it ever previewed).
     const std::vector<std::filesystem::path>& loads() const { return loads_; }
+    static void record_loads_for_tests(bool on);
     /// Whether the wanted file's content is still on its way (a load started and nothing was shown for it yet).
     bool loading() const { return loading_; }
     /// Replaces the decoding of text and pictures (tests make a load wait or fail).

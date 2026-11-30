@@ -131,8 +131,12 @@ struct Fixture {
         qputenv("FILEEM_CONFIG_DIR", QByteArray::fromStdString((tmp.path() / "config").string()));
         qputenv("FILEEM_NO_LAUNCH", "1");
     }
-    ~Fixture() { ui::PreviewWindow::set_load_hook(nullptr); }
+    ~Fixture() {
+        ui::PreviewWindow::set_load_hook(nullptr);
+        ui::PreviewWindow::record_loads_for_tests(false);
+    }
     void start() {
+        ui::PreviewWindow::record_loads_for_tests(true);
         window = std::make_unique<ui::MainWindow>(Session::load(session_file));
         window->resize(1000, 700);
         window->show();
@@ -192,6 +196,23 @@ TEST_CASE("selection changes within the settle time load only the last file", "[
     REQUIRE(f.settled());
     CHECK(f.pane().text().toStdString() == "c.txt");
     CHECK(f.preview().loads() == std::vector<fs::path>{f.dir / "c.txt"});
+}
+
+// UIB-7: the log of loads is a test hook; the app kept every file it ever previewed in it.
+TEST_CASE("the preview keeps no log of its loads unless a test asks for one", "[ui][qt][preview]") {
+    Fixture f;
+    for (const char* n : {"a.txt", "b.txt"}) {
+        write(f.dir / n, n);
+    }
+    f.start();
+    ui::PreviewWindow::record_loads_for_tests(false);  // as in the app
+    f.on();
+    for (const char* n : {"a.txt", "b.txt"}) {
+        f.select(n);
+        REQUIRE(f.settled());
+    }
+    CHECK(f.pane().text().toStdString() == "b.txt");
+    CHECK(f.preview().loads().empty());
 }
 
 TEST_CASE("a decode that comes back late never replaces what is shown", "[ui][qt][preview]") {
