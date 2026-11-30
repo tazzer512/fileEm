@@ -125,17 +125,19 @@ TEST_CASE("file times outside what nanoseconds hold are clamped, a zero FILETIME
     const FileTime latest{nanoseconds(std::numeric_limits<std::int64_t>::max())};
     const FileTime earliest{nanoseconds(std::numeric_limits<std::int64_t>::min())};
 
-    CHECK(file_time::from_unix(1'000'000'000, 5) == FileTime(nanoseconds(1'000'000'000'000'000'005)));
-    CHECK(file_time::from_unix(-1, 0) == FileTime(nanoseconds(-1'000'000'000)));
-    CHECK(file_time::from_unix(std::numeric_limits<std::int64_t>::max(), 999'999'999) == latest);
-    CHECK(file_time::from_unix(std::numeric_limits<std::int64_t>::min(), 0) == earliest);
-    CHECK(file_time::from_unix(10'000'000'000, 0) == latest);    // year 2286
-    CHECK(file_time::from_unix(-10'000'000'000, 0) == earliest);  // year 1653
+    // compared as counts: Catch2 cannot print a nanosecond system_clock time_point on MSVC
+    const auto ns = [](FileTime t) { return t.time_since_epoch().count(); };
+    CHECK(ns(file_time::from_unix(1'000'000'000, 5)) == ns(FileTime(nanoseconds(1'000'000'000'000'000'005))));
+    CHECK(ns(file_time::from_unix(-1, 0)) == ns(FileTime(nanoseconds(-1'000'000'000))));
+    CHECK(ns(file_time::from_unix(std::numeric_limits<std::int64_t>::max(), 999'999'999)) == ns(latest));
+    CHECK(ns(file_time::from_unix(std::numeric_limits<std::int64_t>::min(), 0)) == ns(earliest));
+    CHECK(ns(file_time::from_unix(10'000'000'000, 0)) == ns(latest));    // year 2286
+    CHECK(ns(file_time::from_unix(-10'000'000'000, 0)) == ns(earliest));  // year 1653
 
     CHECK_FALSE(file_time::from_windows_ticks(0));
-    CHECK(file_time::from_windows_ticks(116444736000000000ULL) == FileTime(nanoseconds(0)));  // 1970
-    CHECK(file_time::from_windows_ticks(116444736000000001ULL) == FileTime(nanoseconds(100)));
-    CHECK(file_time::from_windows_ticks(1) == earliest);                                  // 1601
-    CHECK(file_time::from_windows_ticks(std::numeric_limits<std::uint64_t>::max()) == latest);
-    CHECK(file_time::from_windows_ticks(0x7fffffffffffffffULL) == latest);  // year 30828
+    CHECK(ns(file_time::from_windows_ticks(116444736000000000ULL).value()) == ns(FileTime(nanoseconds(0))));  // 1970
+    CHECK(ns(file_time::from_windows_ticks(116444736000000001ULL).value()) == ns(FileTime(nanoseconds(100))));
+    CHECK(ns(file_time::from_windows_ticks(1).value()) == ns(earliest));                                  // 1601
+    CHECK(ns(file_time::from_windows_ticks(std::numeric_limits<std::uint64_t>::max()).value()) == ns(latest));
+    CHECK(ns(file_time::from_windows_ticks(0x7fffffffffffffffULL).value()) == ns(latest));  // year 30828
 }

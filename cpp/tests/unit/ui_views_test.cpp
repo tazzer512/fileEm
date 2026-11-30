@@ -713,10 +713,8 @@ TEST_CASE("thumbnails are kept premultiplied, and the files without a picture ar
             return std::nullopt;
         }
         // half-transparent red: 128 alpha
-        std::vector<std::uint8_t> px;
-        for (int i = 0; i < 4; ++i) {
-            px.insert(px.end(), {255, 0, 0, 128});
-        }
+        // spelled out: GCC 13's -O2 stringop-overflow misfires on insert() of a braced list in a loop
+        std::vector<std::uint8_t> px{255, 0, 0, 128, 255, 0, 0, 128, 255, 0, 0, 128, 255, 0, 0, 128};
         return img::Image(std::move(px), 2, 2);
     });
     thumbs.set_failed_limit_for_tests(3);
