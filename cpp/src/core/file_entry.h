@@ -14,6 +14,15 @@
 
 namespace fileem {
 
+/// File times from the OS, clamped to what FileTime holds (nanoseconds: 1677 to 2262) instead of
+/// overflowing. Pure functions, so both run (and are tested) on every platform.
+namespace file_time {
+/// POSIX seconds + nanoseconds since 1970.
+FileTime from_unix(std::int64_t sec, std::int64_t nsec);
+/// Windows FILETIME ticks (100 ns since 1601); 0 means "not set" and gives no time.
+std::optional<FileTime> from_windows_ticks(std::uint64_t ticks);
+}  // namespace file_time
+
 class FileEntry {
 public:
     /// Reads the attributes of `p` (without following a link; a link shows its target's details,

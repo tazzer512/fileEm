@@ -1,6 +1,8 @@
 #include "core/file_entry.h"
 
+#include <algorithm>
 #include <atomic>
+#include <limits>
 #include <mutex>
 #include <unordered_map>
 
@@ -38,7 +40,7 @@ struct Stat {
     bool directory = false;
     bool symlink = false;
     std::int64_t size = 0;
-    FileTime modified{}, created{}, accessed{};
+    std::optional<FileTime> modified, created, accessed;
     std::uint32_t mode = 0;
     std::uint32_t uid = 0;
     std::uint32_t flags = 0;
@@ -47,11 +49,8 @@ struct Stat {
 
 #ifdef _WIN32
 
-FileTime from_filetime(const FILETIME& ft) {
-    const std::uint64_t ticks = (static_cast<std::uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
-    constexpr std::uint64_t kEpochDiff = 116444736000000000ULL;  // 1601 to 1970 in 100 ns
-    const auto since_unix = static_cast<std::int64_t>(ticks) - static_cast<std::int64_t>(kEpochDiff);
-    return FileTime(std::chrono::nanoseconds(since_unix * 100));
+std::optional<FileTime> from_filetime(const FILETIME& ft) {
+    return file_time::from_windows_ticks((static_cast<std::uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime);
 }
 
 void fill(Stat& s, DWORD attributes, const FILETIME& created, const FILETIME& accessed, const FILETIME& written,
@@ -99,7 +98,7 @@ bool stat_target(const fs::path& p, Stat& out) {
 #else
 
 FileTime from_timespec(std::int64_t sec, std::int64_t nsec) {
-    return FileTime(std::chrono::seconds(sec) + std::chrono::nanoseconds(nsec));
+    return file_time::from_unix(sec, nsec);
 }
 
 bool stat_path(const fs::path& p, bool follow, Stat& out) {
@@ -164,6 +163,46 @@ std::string posix_owner(std::uint32_t uid) {
 #endif
 
 }  // namespace
+
+namespace file_time {
+
+FileTime from_unix(std::int64_t sec, std::int64_t nsec) {
+    using ns = std::chrono::nanoseconds;
+    constexpr std::int64_t kMax = std::numeric_limits<std::int64_t>::max();
+    constexpr std::int64_t kMin = std::numeric_limits<std::int64_t>::min();
+    constexpr std::int64_t kPerSecond = 1'000'000'000;
+    // whole seconds first, with a second to spare for the nanoseconds (which stat keeps below 1e9)
+    if (sec >= kMax / kPerSecond) {
+        return FileTime(ns(kMax));
+    }
+    if (sec <= kMin / kPerSecond) {
+        return FileTime(ns(kMin));
+    }
+    nsec = std::clamp<std::int64_t>(nsec, -(kPerSecond - 1), kPerSecond - 1);
+    return FileTime(ns(sec * kPerSecond + nsec));
+}
+
+std::optional<FileTime> from_windows_ticks(std::uint64_t ticks) {
+    if (ticks == 0) {
+        return std::nullopt;  // never set (and 1601 is no real file time either)
+    }
+    using ns = std::chrono::nanoseconds;
+    constexpr std::int64_t kMax = std::numeric_limits<std::int64_t>::max();
+    constexpr std::int64_t kEpochDiff = 116444736000000000LL;  // 1601 to 1970 in 100 ns
+    if (ticks > static_cast<std::uint64_t>(kMax)) {
+        return FileTime(ns(kMax));
+    }
+    const std::int64_t since_unix = static_cast<std::int64_t>(ticks) - kEpochDiff;  // no overflow: ticks >= 0
+    if (since_unix > kMax / 100) {
+        return FileTime(ns(kMax));
+    }
+    if (since_unix < std::numeric_limits<std::int64_t>::min() / 100) {
+        return FileTime(ns(std::numeric_limits<std::int64_t>::min()));
+    }
+    return FileTime(ns(since_unix * 100));
+}
+
+}  // namespace file_time
 
 FileEntry FileEntry::read(const fs::path& p) {
     FileEntry e;

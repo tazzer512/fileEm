@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <filesystem>
+#include <limits>
 #include <regex>
 
 #include "core/os.h"
@@ -115,4 +116,26 @@ TEST_CASE("file names with raw bytes survive", "[file_entry]") {
     CHECK(e.name() == raw);
     CHECK(e.size() == 1);
     CHECK(e.extension() == "txt");
+}
+
+// CORE-2: times outside 1677-2262 overflowed the nanosecond FileTime (UB; a zero FILETIME showed a
+// year around 2192). They are clamped now, and a zero FILETIME is no time at all.
+TEST_CASE("file times outside what nanoseconds hold are clamped, a zero FILETIME is no time", "[file_entry]") {
+    using std::chrono::nanoseconds;
+    const FileTime latest{nanoseconds(std::numeric_limits<std::int64_t>::max())};
+    const FileTime earliest{nanoseconds(std::numeric_limits<std::int64_t>::min())};
+
+    CHECK(file_time::from_unix(1'000'000'000, 5) == FileTime(nanoseconds(1'000'000'000'000'000'005)));
+    CHECK(file_time::from_unix(-1, 0) == FileTime(nanoseconds(-1'000'000'000)));
+    CHECK(file_time::from_unix(std::numeric_limits<std::int64_t>::max(), 999'999'999) == latest);
+    CHECK(file_time::from_unix(std::numeric_limits<std::int64_t>::min(), 0) == earliest);
+    CHECK(file_time::from_unix(10'000'000'000, 0) == latest);    // year 2286
+    CHECK(file_time::from_unix(-10'000'000'000, 0) == earliest);  // year 1653
+
+    CHECK_FALSE(file_time::from_windows_ticks(0));
+    CHECK(file_time::from_windows_ticks(116444736000000000ULL) == FileTime(nanoseconds(0)));  // 1970
+    CHECK(file_time::from_windows_ticks(116444736000000001ULL) == FileTime(nanoseconds(100)));
+    CHECK(file_time::from_windows_ticks(1) == earliest);                                  // 1601
+    CHECK(file_time::from_windows_ticks(std::numeric_limits<std::uint64_t>::max()) == latest);
+    CHECK(file_time::from_windows_ticks(0x7fffffffffffffffULL) == latest);  // year 30828
 }
