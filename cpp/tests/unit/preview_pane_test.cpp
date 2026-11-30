@@ -7,6 +7,7 @@
 #include <QDialog>
 #include <QWindow>
 #include <QElapsedTimer>
+#include <QFontInfo>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -14,6 +15,7 @@
 #include <QPlainTextEdit>
 #include <QWheelEvent>
 #include <QTest>
+#include <QToolButton>
 #include <atomic>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -31,6 +33,10 @@
 #include "ui/main_window.h"
 #include "ui/properties_window.h"
 #include "ui/preview_window.h"
+
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 using namespace fileem;
 using fileem::testing::TempDir;
@@ -661,6 +667,190 @@ TEST_CASE("the mouse selects text in the text preview", "[ui][qt][preview]") {
                      Qt::NoModifier);
     QCoreApplication::sendEvent(v, &move);
     QTest::mouseRelease(v, Qt::LeftButton, Qt::NoModifier, QPoint(120, 8));
+    // diagnostics for Windows CI, where this failed after the icon font came in
+    UNSCOPED_INFO("viewport " << v->width() << "x" << v->height() << ", font "
+                              << QFontInfo(edit->font()).family().toStdString() << " advance(select) "
+                              << edit->fontMetrics().horizontalAdvance(QStringLiteral("select")) << ", positions at 5 / 120: "
+                              << edit->cursorForPosition(QPoint(5, 8)).position() << " / "
+                              << edit->cursorForPosition(QPoint(120, 8)).position() << ", cursor "
+                              << edit->textCursor().anchor() << "-" << edit->textCursor().position());
     CHECK(edit->textCursor().hasSelection());
     CHECK_FALSE(edit->textCursor().selectedText().isEmpty());
+}
+
+// ---- turning a picture and the image information ----
+
+namespace {
+
+/// A 2 x 1 PNG: red on the left, blue on the right (a turn shows where each went).
+void write_two_pixels(const fs::path& p, const char* format) {
+    QImage two(2, 1, QImage::Format_RGB32);
+    two.setPixel(0, 0, qRgb(255, 0, 0));
+    two.setPixel(1, 0, qRgb(0, 0, 255));
+    REQUIRE(two.save(QString::fromStdString(p.string()), format));
+}
+
+std::size_t part_files(const fs::path& dir) {
+    std::size_t n = 0;
+    for (const auto& e : fs::directory_iterator(dir)) {
+        n += e.path().filename().string().rfind(".fileem-", 0) == 0 ? 1 : 0;
+    }
+    return n;
+}
+
+QDialog* visible_dialog() {
+    for (QWidget* w : QApplication::topLevelWidgets()) {
+        if (auto* d = qobject_cast<QDialog*>(w); d != nullptr && d->isVisible()) {
+            return d;
+        }
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+TEST_CASE("the picture turns left and right in the preview; Save is offered only while it is turned", "[ui][qt][preview]") {
+    Fixture f;
+    write_bytes(f.dir / "a.png", fixtures::png(40, 20, 10, 20, 30));
+    write_bytes(f.dir / "b.png", fixtures::png(10, 30, 1, 2, 3));
+    f.start();
+    f.on();
+    f.select("a.png");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Image; }));
+    QToolButton* left = f.pane().button(QStringLiteral("preview-rotate-left"));
+    QToolButton* right = f.pane().button(QStringLiteral("preview-rotate-right"));
+    QToolButton* save = f.pane().button(QStringLiteral("preview-save"));
+    REQUIRE(left != nullptr);
+    REQUIRE(right != nullptr);
+    REQUIRE(save != nullptr);
+    CHECK(left->isEnabled());
+    CHECK(right->isEnabled());
+    CHECK_FALSE(save->isEnabled());
+
+    QTest::mouseClick(right, Qt::LeftButton);
+    CHECK(f.pane().rotation() == 1);
+    CHECK(f.pane().image().size() == QSize(20, 40));
+    CHECK(save->isEnabled());
+    QTest::mouseClick(left, Qt::LeftButton);
+    CHECK(f.pane().rotation() == 0);
+    CHECK(f.pane().image().size() == QSize(40, 20));
+    CHECK_FALSE(save->isEnabled());  // back as the file is: nothing to save
+    QTest::mouseClick(left, Qt::LeftButton);
+    CHECK(f.pane().rotation() == 3);
+    CHECK(save->isEnabled());
+
+    // another file shows as it is: the turn of the last one is dropped
+    f.select("b.png");
+    REQUIRE(wait_for([&] { return f.pane().image().size() == QSize(10, 30); }));
+    CHECK(f.pane().rotation() == 0);
+    CHECK_FALSE(save->isEnabled());
+}
+
+TEST_CASE("saving a turned picture writes the file turned, in one step", "[ui][qt][preview]") {
+    Fixture f;
+    fs::create_directories(f.dir);
+    write_two_pixels(f.dir / "two.png", "png");
+    f.start();
+    f.on();
+    f.select("two.png");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Image; }));
+    QTest::mouseClick(f.pane().button(QStringLiteral("preview-rotate-right")), Qt::LeftButton);
+    QToolButton* save = f.pane().button(QStringLiteral("preview-save"));
+    REQUIRE(save->isEnabled());
+    QTest::mouseClick(save, Qt::LeftButton);
+    REQUIRE(wait_for([&] { return !f.preview().saving(); }));
+    const QImage saved(QString::fromStdString((f.dir / "two.png").string()));
+    REQUIRE(saved.size() == QSize(1, 2));
+    CHECK(saved.pixel(0, 0) == qRgb(255, 0, 0));  // clockwise: the left pixel is on top
+    CHECK(saved.pixel(0, 1) == qRgb(0, 0, 255));
+    CHECK(part_files(f.dir) == 0);
+    CHECK(f.pane().rotation() == 0);  // what shows is the file now
+    CHECK_FALSE(save->isEnabled());
+    CHECK(visible_dialog() == nullptr);
+}
+
+#ifndef _WIN32
+TEST_CASE("a save that fails says why and leaves the file as it was", "[ui][qt][preview]") {
+    if (::geteuid() == 0) {
+        SKIP("root writes read-only files");
+    }
+    Fixture f;
+    fs::create_directories(f.dir);
+    write_two_pixels(f.dir / "two.png", "png");
+    fs::permissions(f.dir / "two.png", fs::perms::owner_read);
+    f.start();
+    f.on();
+    f.select("two.png");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Image; }));
+    QTest::mouseClick(f.pane().button(QStringLiteral("preview-rotate-right")), Qt::LeftButton);
+    QTest::mouseClick(f.pane().button(QStringLiteral("preview-save")), Qt::LeftButton);
+    REQUIRE(wait_for([&] { return visible_dialog() != nullptr; }));
+    QDialog* error = visible_dialog();
+    bool says_access = false;
+    for (QLabel* l : error->findChildren<QLabel*>()) {
+        says_access = says_access || l->text().contains(QStringLiteral("Access denied"));
+    }
+    CHECK(says_access);
+    error->reject();
+    CHECK(QImage(QString::fromStdString((f.dir / "two.png").string())).size() == QSize(2, 1));
+    CHECK(part_files(f.dir) == 0);
+    CHECK(f.pane().rotation() == 1);  // still turned: the user can try again
+    CHECK(f.pane().button(QStringLiteral("preview-save"))->isEnabled());
+    fs::permissions(f.dir / "two.png", fs::perms::owner_read | fs::perms::owner_write);
+}
+#endif
+
+TEST_CASE("a picture type that can't be saved turned still turns; its Save says why", "[ui][qt][preview]") {
+    Fixture f;
+    fs::create_directories(f.dir);
+    write_two_pixels(f.dir / "two.ppm", "ppm");
+    f.start();
+    f.on();
+    f.select("two.ppm");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Image; }));
+    QTest::mouseClick(f.pane().button(QStringLiteral("preview-rotate-right")), Qt::LeftButton);
+    CHECK(f.pane().rotation() == 1);
+    QToolButton* save = f.pane().button(QStringLiteral("preview-save"));
+    CHECK_FALSE(save->isEnabled());
+    CHECK(save->toolTip().contains(QStringLiteral("JPEG, PNG and BMP")));
+}
+
+TEST_CASE("the image information: a summary next to its button, the details in a popup", "[ui][qt][preview]") {
+    Fixture f;
+    write_bytes(f.dir / "a.png", fixtures::png(40, 20, 10, 20, 30));
+    write(f.dir / "notes.txt", "text");
+    f.start();
+    f.on();
+    f.select("a.png");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Image; }));
+    QToolButton* info = f.pane().button(QStringLiteral("preview-info"));
+    REQUIRE(info != nullptr);
+    CHECK(info->isVisible());
+    CHECK(f.pane().info_summary().startsWith(QStringLiteral("40 × 20 · PNG · ")));
+    auto* summary = f.pane().findChild<QLabel*>(QStringLiteral("preview-summary"));
+    REQUIRE(summary != nullptr);
+    CHECK(summary->isVisible());
+    CHECK(summary->textFormat() == Qt::PlainText);
+    // the tools sit on the left, the information right after the pan buttons
+    CHECK(f.pane().button(QStringLiteral("preview-zoom-out"))->x() < 20);
+    CHECK(info->x() > f.pane().button(QStringLiteral("preview-pan-down"))->x());
+    CHECK(summary->x() > info->x());
+
+    QTest::mouseClick(info, Qt::LeftButton);
+    REQUIRE(wait_for([&] { return f.pane().info_popup() != nullptr && f.pane().info_popup()->isVisible(); }));
+    QStringList texts;
+    for (QLabel* l : f.pane().info_popup()->findChildren<QLabel*>()) {
+        texts << l->text();
+    }
+    CHECK(texts.contains(QStringLiteral("Dimensions")));
+    CHECK(texts.contains(QStringLiteral("40 × 20 pixels (0.0 megapixels)")));
+    CHECK(texts.contains(QStringLiteral("File size")));
+    f.pane().info_popup()->close();
+
+    // text has no image information, and nothing to turn
+    f.select("notes.txt");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text; }));
+    CHECK_FALSE(info->isVisible());
+    CHECK(f.pane().info_summary().isEmpty());
+    CHECK_FALSE(f.pane().button(QStringLiteral("preview-rotate-right"))->isEnabled());
 }

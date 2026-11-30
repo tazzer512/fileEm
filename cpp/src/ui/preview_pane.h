@@ -8,11 +8,13 @@
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPoint>
+#include <QPointer>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QStackedWidget>
 #include <QToolButton>
 #include <QWidget>
+#include <utility>
 #include <vector>
 
 #include "ui/mdi.h"
@@ -51,6 +53,25 @@ public:
     /// Moves the view a quarter of the pane in the direction (-1, 0 or 1 on each axis).
     void pan(int dx, int dy);
 
+    // ---- turning and the image information ----
+    /// Turns the shown picture a quarter clockwise (1) or counter-clockwise (-1); only the view until it is saved.
+    void rotate(int quarters);
+    /// Quarter turns clockwise (0-3) the picture shows turned from the file.
+    int rotation() const { return rotation_; }
+    /// Whether the file can be saved turned; `why_not` is the save button's tooltip when it can't.
+    void set_save_possible(bool possible, const QString& why_not = {});
+    /// A save is under way: the save and turn buttons wait for it.
+    void set_saving(bool saving);
+    /// The picture now shows as the file is (after a save): the turn is kept as the new upright.
+    void accept_rotation();
+    /// The summary next to the information button and the rows of its popup (label, value); empty: none shown.
+    void set_info(const QString& summary, std::vector<std::pair<QString, QString>> rows);
+    QString info_summary() const;
+    const std::vector<std::pair<QString, QString>>& info_rows() const { return info_rows_; }
+    /// Opens the information popup over the button (the button's click); the open popup, or null.
+    void show_info_popup();
+    QWidget* info_popup() const { return info_popup_; }
+
     // ---- what it shows (also for tests) ----
     Content content() const { return content_; }
     const QImage& image() const { return image_; }
@@ -71,6 +92,8 @@ public:
 signals:
     void dock_clicked();
     void close_clicked();
+    /// Save, with the quarter turns clockwise (1-3) to keep.
+    void save_clicked(int quarters);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -78,6 +101,7 @@ protected:
 private:
     void apply_zoom();
     void set_tools_enabled(bool on);
+    void update_image_tools();
     QToolButton* make_button(mdi::Name icon, const QString& tip, const QString& id);
 
     QLabel* title_ = nullptr;
@@ -89,6 +113,17 @@ private:
     ImageCanvas* canvas_ = nullptr;
     QPlainTextEdit* text_ = nullptr;
     std::vector<QToolButton*> tools_;
+    std::vector<QToolButton*> image_tools_;  // turning: pictures only
+    QToolButton* save_ = nullptr;
+    QToolButton* info_ = nullptr;
+    QLabel* summary_ = nullptr;
+    QPointer<QWidget> info_popup_;
+    std::vector<std::pair<QString, QString>> info_rows_;
+    QImage original_;  // the picture as loaded; image_ is it turned
+    int rotation_ = 0;
+    bool save_possible_ = false;
+    QString save_why_not_;
+    bool saving_ = false;
 
     Content content_ = Content::Message;
     QImage image_;

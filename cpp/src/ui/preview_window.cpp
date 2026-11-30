@@ -9,11 +9,16 @@
 #include <QWindow>
 #include <algorithm>
 #include <atomic>
+#include <fstream>
 #include <mutex>
 
 #include "core/fs_util.h"
 #include "core/preview_zoom.h"
 #include "img/decode.h"
+#include "img/info.h"
+#include "img/qt_rotate.h"
+#include "ops/rewrite.h"
+#include "ui/dialogs.h"
 #include "ui/keep_above.h"
 #include "ui/qt_text.h"
 
@@ -32,7 +37,25 @@ std::atomic<bool> g_record_loads{false};
 struct Loaded {
     QImage image;
     std::optional<preview::Text> text;
+    img::info::Info info;  // pictures: the summary and the popup's rows
 };
+
+/// The start of the file, for its EXIF (empty when it can't be read: the information just has less in it).
+std::vector<std::uint8_t> head_of(const fs::path& path) {
+    std::vector<std::uint8_t> head(img::info::HEAD_BYTES);
+    std::ifstream in(path, std::ios::binary);
+    in.read(reinterpret_cast<char*>(head.data()), static_cast<std::streamsize>(head.size()));
+    head.resize(in ? head.size() : static_cast<std::size_t>(std::max<std::streamsize>(0, in.gcount())));
+    return head;
+}
+
+std::vector<std::pair<QString, QString>> qt_rows(const img::info::Info& info) {
+    std::vector<std::pair<QString, QString>> rows;
+    for (const auto& r : info.rows) {
+        rows.emplace_back(QString::fromStdString(r.label), QString::fromStdString(r.value));
+    }
+    return rows;
+}
 
 bool is_picture(preview::Kind kind) {
     return kind == preview::Kind::Image || kind == preview::Kind::Psd || kind == preview::Kind::Raw ||
@@ -83,6 +106,7 @@ PreviewWindow::PreviewWindow(Services& services, QWidget* owner, DockHost host)
     connect(&settle_, &QTimer::timeout, this, [this] { load(wanted_); });
     connect(pane_, &PreviewPane::dock_clicked, this, [this] { set_docked(!docked_); });
     connect(pane_, &PreviewPane::close_clicked, this, [this] { set_enabled(false); });
+    connect(pane_, &PreviewPane::save_clicked, this, &PreviewWindow::save_rotation);
 
     docked_ = s.get_bool("preview.docked", false);
     pane_->set_docked(docked_);
@@ -312,7 +336,7 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
     const bool picture = is_picture(kind);
     const int side = pv::decode_side(kind);
     load_ = services_.jobs.io(
-        [path, picture, side, hook = std::move(hook)](std::stop_token stop) -> Loaded {
+        [path, picture, side, e, hook = std::move(hook)](std::stop_token stop) -> Loaded {
             if (hook) {
                 hook(path, stop);
             }
@@ -323,6 +347,7 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                     const QImage view(decoded->rgba.data(), decoded->width, decoded->height, decoded->width * 4,
                                       QImage::Format_RGBA8888);
                     out.image = view.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+                    out.info = img::info::describe(e, decoded->full_width, decoded->full_height, head_of(path));
                 }
             } else {
                 out.text = preview::read_text(path, preview::MAX_TEXT_BYTES);
@@ -339,6 +364,9 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                     show_info(e, pv::no_picture_reason(kind));
                 } else {
                     pane_->show_image(loaded.image);
+                    pane_->set_info(qstr(loaded.info.summary), qt_rows(loaded.info));
+                    pane_->set_save_possible(img::can_save_rotation(e.extension()),
+                                             QStringLiteral("Only JPEG, PNG and BMP pictures can be saved turned"));
                 }
             } else if (!loaded.text) {
                 show_info(e, "No preview available.");
@@ -356,6 +384,36 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                 loading_ = false;
                 show_info(e, "Cannot read this file: " + error);
             }
+        });
+}
+
+// ---- saving a turned picture ----
+
+void PreviewWindow::save_rotation(int quarters) {
+    if (!shown_ || saving_ || quarters % 4 == 0) {
+        return;
+    }
+    const fs::path path = shown_->path();
+    saving_ = true;
+    pane_->set_saving(true);
+    // the job copies what it needs; the file is replaced in one step (temp file + rename), or not at all
+    save_ = services_.jobs.io(
+        [path, quarters](std::stop_token) {
+            const std::vector<std::uint8_t> bytes = img::rotated_file(path, quarters);
+            ops::rewrite_file(path, bytes);
+            return true;
+        },
+        [this, path](bool) {
+            saving_ = false;
+            pane_->set_saving(false);
+            if (shown_ && shown_->path() == path) {
+                pane_->accept_rotation();  // the file now is what shows (the folder's refresh reloads it too)
+            }
+        },
+        [this, path](const std::string& error) {
+            saving_ = false;
+            pane_->set_saving(false);
+            dialogs::error(pane_->window(), "Save", "Could not save " + fs_util::to_utf8(path.filename()) + ":\n" + error);
         });
 }
 

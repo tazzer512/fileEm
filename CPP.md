@@ -492,7 +492,21 @@ Showing the window hands the activation back to the main window and keys pressed
   Qt `ui/preview_pane` (the content: a message, a picture or text, and the buttons), `ui/preview_window` (the window,
   settle timer, generation counter, load job and the docking callbacks), `MainWindow` (the splitter, the actions, the
   session), `FileTab::preview_entry` and `ExplorerSide::tab_selection_changed`.
-- **Tests**: `preview_pane_test` (`[preview]`), the 14 scenarios of `ui/preview` (`steps/ui_preview_steps.cpp`).
+- **Turning and image information (C++ only; the Java and Rust apps don't have it yet)**: the tools sit on the left on
+  two rows: zoom, Rotate left / Rotate right and Save on the first; the pan arrows, the information button and a summary
+  ("1200 × 800 · PNG · 130 KB") on the second. Turning only changes the view until Save, which is enabled while the
+  picture is turned and the type can be kept turned: JPEG keeps its compressed data and gets a new EXIF orientation
+  (`img/rotate`: lossless; the tag is changed in place, added to IFD0 by rewriting IFD0 at the end of the Exif block so
+  no other offset moves, or a small Exif block is added after JFIF), PNG and BMP are re-encoded turned (`img/qt_rotate`,
+  lossless). Other types turn in the view only (Save's tooltip says why). The save runs in an I/O job and replaces the
+  file in one step (`ops/rewrite`: hidden `.fileem-<random>.part` sibling, size check, flush, the file's permissions,
+  rename; a link's target changes; a read-only file is refused); an error opens a dialog and the turn stays. Another
+  file shows as it is (an unsaved turn is dropped). The information button opens a popup (`img/info`: dimensions, type,
+  size, modified, orientation, folder, and from JPEG EXIF `img/exif`: camera, lens, date taken, exposure, aperture,
+  ISO, focal length, software; every offset bounds-checked, numbers never in the locale's format).
+- **Tests**: `preview_pane_test` (`[preview]`), the 14 scenarios of `ui/preview` (`steps/ui_preview_steps.cpp`);
+  `rotate_test` (`[rotate]`, `[exif]`, `[info]`, `[rewrite]`: all eight orientations against `img::oriented`, crafted
+  Exif blocks in both byte orders, hostile offsets, failed and read-only rewrites).
   `PreviewWindow::set_load_hook` stalls a load on its job thread (tests hold a decode there).
 - A JPEG over 512 MB of RGBA is decoded reduced (`max_side` reaches `QtDecoder`); a PNG or TIFF that needs more than that to decode in full (`MAX_DECODE_BYTES`) is refused ("Cannot show this image"). The preview, progress and Properties windows are parentless and raised by `ui/keep_above` when the main window is activated.
 

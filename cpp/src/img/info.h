@@ -1,0 +1,28 @@
+#pragma once
+// What the preview's image information shows: a summary line ("4032 × 3024 · JPEG · 3.2 MB") and the rows of its
+// popup (dimensions, type, size, dates, the EXIF facts). No Qt.
+
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "core/file_entry.h"
+#include "img/exif.h"
+
+namespace fileem::img::info {
+
+struct Info {
+    std::string summary;
+    std::vector<exif::Field> rows;  ///< label, value; in the order shown
+    bool operator==(const Info&) const = default;
+};
+
+/// How many bytes of the file's start `describe` looks at for EXIF.
+inline constexpr std::size_t HEAD_BYTES = 256 * 1024;
+
+/// The information about `entry`, a picture `width` x `height` pixels as shown (upright). `head` is the start of the
+/// file (up to HEAD_BYTES; may be empty), read for EXIF when the file is a JPEG.
+Info describe(const FileEntry& entry, int width, int height, std::span<const std::uint8_t> head);
+
+}  // namespace fileem::img::info

@@ -7,6 +7,9 @@ add_library(fileem_img STATIC
     netpbm.cpp
     psd.cpp
     raw.cpp
+    exif.cpp
+    info.cpp
+    rotate.cpp
     source.cpp
     thumbs.cpp)
 target_include_directories(fileem_img PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
@@ -14,6 +17,6 @@ target_link_libraries(fileem_img PUBLIC fileem_core PRIVATE fileem_openjpeg)
 fileem_warnings(fileem_img)
 
 # The adapter for PNG/JPEG/GIF/BMP and friends: QImageReader behind img::CommonDecoder.
-add_library(fileem_img_qt STATIC qt_decoder.cpp)
+add_library(fileem_img_qt STATIC qt_decoder.cpp qt_rotate.cpp)
 target_link_libraries(fileem_img_qt PUBLIC fileem_img Qt6::Gui)
 fileem_warnings(fileem_img_qt)

@@ -71,6 +71,8 @@ public:
     /// Called first in a load's job (on its thread) with the file; tests block in it to hold the load.
     static void set_load_hook(Loader hook);
     bool settling() const { return settle_.isActive(); }
+    /// Whether a turned picture is being saved.
+    bool saving() const { return saving_; }
 
 signals:
     void enabled_changed(bool on);
@@ -88,6 +90,8 @@ private:
     void load(const std::optional<FileEntry>& entry);
     void stop_loading();
     void show_info(const FileEntry& e, const std::string& reason);
+    /// Saves the shown picture turned `quarters` clockwise, in a job; errors in a dialog.
+    void save_rotation(int quarters);
     static bool same(const std::optional<FileEntry>& a, const std::optional<FileEntry>& b);
 
     Services& services_;
@@ -101,6 +105,7 @@ private:
     bool placed_ = false;
     bool exiting_ = false;
     bool loading_ = false;
+    bool saving_ = false;
     QSize last_size_;
     QPoint last_pos_;
 
@@ -109,6 +114,7 @@ private:
     std::optional<preview::Kind> kind_;
     Generation generation_;
     JobHandle load_;
+    JobHandle save_;
     std::vector<std::filesystem::path> loads_;
 };
 

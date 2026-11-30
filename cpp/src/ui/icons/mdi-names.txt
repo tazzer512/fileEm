@@ -19,6 +19,7 @@ mdi2c-content-copy
 mdi2c-content-cut
 mdi2c-content-duplicate
 mdi2c-content-paste
+mdi2c-content-save
 mdi2d-delete
 mdi2d-delete-forever
 mdi2d-dock-right
@@ -72,14 +73,16 @@ mdi2p-plus
 mdi2p-plus-box-outline
 mdi2r-refresh
 mdi2r-rename-box
+mdi2r-rotate-left
+mdi2r-rotate-right
 mdi2s-server-network
 mdi2s-sort
 mdi2s-sort-ascending
 mdi2s-sort-descending
 mdi2s-star
 mdi2s-stop
-mdi2t-table
 mdi2t-tab-plus
+mdi2t-table
 mdi2t-theme-light-dark
 mdi2u-usb-flash-drive
 mdi2v-view-agenda-outline
