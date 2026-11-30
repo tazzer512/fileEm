@@ -507,9 +507,10 @@ void TreeModel::update_watch(TreeNode* folder) {
     }
     folder->watched = true;
     const fs::path dir = folder->path;
-    platform::DirWatcher& watcher = services_.watcher;
+    // a registrar, not the watcher: at exit the watcher is destroyed before the jobs end
+    const platform::WatchRegistrar watcher = services_.watcher.registrar();
     folder->watch_job =
-        services_.jobs.io([&watcher, dir, this,
+        services_.jobs.io([watcher, dir, this,
                            folder](std::stop_token) { return watcher.watch(dir, [this, folder] { reload(folder); }); },
                           [this, folder](platform::WatchHandle handle) {
                               if (folder->watched && !folder->watch.active()) {

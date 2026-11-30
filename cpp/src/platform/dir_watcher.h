@@ -20,6 +20,7 @@
 namespace fileem::platform {
 
 class DirWatcher;
+class WatchRegistrar;
 
 /// Runs `attempt` again while it fails with "access denied", for up to a second, on Windows: an antivirus scanner or
 /// the indexer may hold a folder for a moment. The last result; elsewhere `attempt` runs once.
@@ -42,6 +43,7 @@ public:
 
 private:
     friend class DirWatcher;
+class WatchRegistrar;
     struct State;
     explicit WatchHandle(std::shared_ptr<State> state) : state_(std::move(state)) {}
     std::shared_ptr<State> state_;
@@ -61,6 +63,13 @@ public:
     /// touches the file system (it can block on a hung mount): call it off the UI thread. A folder
     /// that cannot be watched gives an inactive handle.
     WatchHandle watch(const std::filesystem::path& dir, std::function<void()> on_change);
+    /// watch() for jobs: the registrar stays safe to call after this watcher is destroyed (jobs end after it).
+    WatchRegistrar registrar() const;
+
+    /// Tests: called on the registering thread around the file-system calls of a registration, with "identity"
+    /// (before stat), "add" (before the OS watch is added) and "added" (after it, before it is recorded). nullptr
+    /// removes it.
+    static void set_registration_hook(std::function<void(const std::filesystem::path&, const std::string&)> hook);
 
     /// What the OS does when its event queue overflows (inotify's IN_Q_OVERFLOW): every watched folder
     /// is reported as changed. Public so tests can trigger it.
@@ -92,8 +101,27 @@ public:
     struct Impl;  // opaque
 
 private:
+    friend class WatchRegistrar;
+    static WatchHandle register_watch(const std::shared_ptr<Impl>& impl, const std::filesystem::path& dir,
+                                      std::function<void()> on_change);
     static std::shared_ptr<void> release_under(const std::shared_ptr<Impl>& impl, const std::filesystem::path& path);
     std::shared_ptr<Impl> impl_;
+};
+
+/// A way to register watches that may outlive the DirWatcher (a job's work function keeps one, never the watcher):
+/// once the watcher is destroyed it registers nothing and gives inactive handles. Copies share it; any thread.
+class WatchRegistrar {
+public:
+    WatchRegistrar() = default;
+    /// DirWatcher::watch while the watcher exists; an inactive handle after.
+    WatchHandle watch(const std::filesystem::path& dir, std::function<void()> on_change) const;
+    /// Whether the watcher still exists.
+    bool alive() const;
+
+private:
+    friend class DirWatcher;
+    explicit WatchRegistrar(std::weak_ptr<DirWatcher::Impl> impl) : impl_(std::move(impl)) {}
+    std::weak_ptr<DirWatcher::Impl> impl_;
 };
 
 }  // namespace fileem::platform

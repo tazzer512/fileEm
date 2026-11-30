@@ -4,7 +4,10 @@
 
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
+#include <condition_variable>
 #include <fstream>
+#include <future>
+#include <mutex>
 #include <string>
 #include <thread>
 
@@ -293,4 +296,130 @@ TEST_CASE("aWatchAskedForWhileItsFolderIsReleasedWaitsUntilGivenBack", "[platfor
     const int before = calls;
     write_file(dir / "a" / "inner" / "x.txt", "x");
     CHECK(f.ui.run_until([&] { return calls > before; }, 15s));
+}
+
+// ---- review fixes (PLAT-2, PLAT-3) ----
+
+namespace {
+
+/// Holds the registrations that reach `stage` on the thread that armed it, until open() (the registration hook).
+struct Stall {
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool reached = false;
+    bool released = false;
+    explicit Stall(std::string stage) {
+        DirWatcher::set_registration_hook([this, stage = std::move(stage)](const fs::path&, const std::string& at) {
+            if (at != stage || std::this_thread::get_id() != armed.load()) {
+                return;
+            }
+            std::unique_lock lock(mutex);
+            reached = true;
+            cv.notify_all();
+            cv.wait(lock, [&] { return released; });
+        });
+    }
+    ~Stall() {
+        open();
+        DirWatcher::set_registration_hook(nullptr);
+    }
+    bool wait_reached() {
+        std::unique_lock lock(mutex);
+        return cv.wait_for(lock, 10s, [&] { return reached; });
+    }
+    void open() {
+        {
+            const std::lock_guard lock(mutex);
+            released = true;
+        }
+        cv.notify_all();
+    }
+    std::atomic<std::thread::id> armed{};
+};
+
+}  // namespace
+
+TEST_CASE("closingAWatchNeverWaitsForARegistrationStuckInTheFileSystem", "[platform][watcher]") {
+    // PLAT-3: a registration on a hung mount held the lock a close on the UI thread needed
+    TempDir dir;
+    Fixture f;
+    fs::create_directory(dir / "a");
+    fs::create_directory(dir / "b");
+    auto a = f.watcher.watch(dir / "a", [] {});
+    REQUIRE(a.active());
+    Stall stall("add");
+    std::atomic<int> calls{0};
+    WatchHandle b;
+    std::thread registering([&] {
+        stall.armed = std::this_thread::get_id();
+        b = f.watcher.watch(dir / "b", [&] { ++calls; });
+    });
+    REQUIRE(stall.wait_reached());
+    auto closing = std::async(std::launch::async, [&] { a.close(); });
+    const bool prompt = closing.wait_for(2s) == std::future_status::ready;
+    stall.open();
+    closing.wait();
+    registering.join();
+    CHECK(prompt);
+    REQUIRE(b.active());  // the stalled registration still ends well
+    write_file(dir / "b" / "x.txt", "x");
+    CHECK(f.ui.run_until([&] { return calls > 0; }, 15s));
+}
+
+TEST_CASE("aRegistrationWhoseOsWatchWasClosedMeanwhileWatchesAgain", "[platform][watcher]") {
+    // PLAT-3: with the file-system calls outside the lock, the OS can hand a registration the watch another path's
+    // close is removing (one OS watch per folder); it must notice and add it again
+    TempDir dir;
+    Fixture f;
+    fs::create_directory(dir / "d");
+    Stall stall("added");
+    std::atomic<int> calls{0};
+    WatchHandle late;
+    std::thread registering([&] {
+        stall.armed = std::this_thread::get_id();
+        late = f.watcher.watch(dir / "d", [&] { ++calls; });
+    });
+    REQUIRE(stall.wait_reached());  // it has its OS watch, not yet recorded
+    {
+        auto early = f.watcher.watch(dir / "d", [] {});  // the same OS watch, recorded first
+        REQUIRE(early.active());
+    }  // closed: the OS watch goes (nothing recorded uses it)
+    stall.open();
+    registering.join();
+    REQUIRE(late.active());
+    write_file(dir / "d" / "x.txt", "x");
+    CHECK(f.ui.run_until([&] { return calls > 0; }, 15s));
+}
+
+TEST_CASE("aRegistrarOutlivesItsWatcher", "[platform][watcher]") {
+    // PLAT-2: jobs keep a registrar, never the watcher; at exit the watcher goes before the jobs end
+    TempDir dir;
+    QueueDispatcher ui;
+    Jobs jobs(ui);
+    auto watcher = std::make_unique<DirWatcher>(jobs, ui, 40ms);
+    const WatchRegistrar registrar = watcher->registrar();
+    CHECK(registrar.alive());
+    CHECK(registrar.watch(dir.path(), [] {}).active());
+    watcher.reset();
+    CHECK_FALSE(registrar.alive());
+    CHECK_FALSE(registrar.watch(dir.path(), [] {}).active());
+}
+
+TEST_CASE("aRegistrationUnderWayWhenTheWatcherIsDestroyedEndsSafely", "[platform][watcher]") {
+    TempDir dir;
+    QueueDispatcher ui;
+    Jobs jobs(ui);
+    auto watcher = std::make_unique<DirWatcher>(jobs, ui, 40ms);
+    const WatchRegistrar registrar = watcher->registrar();
+    Stall stall("add");
+    WatchHandle handle;
+    std::thread registering([&] {
+        stall.armed = std::this_thread::get_id();
+        handle = registrar.watch(dir.path(), [] {});
+    });
+    REQUIRE(stall.wait_reached());
+    watcher.reset();
+    stall.open();
+    registering.join();
+    handle.close();  // the last reference to the watcher's state goes here (ASan: nothing touched after its end)
 }

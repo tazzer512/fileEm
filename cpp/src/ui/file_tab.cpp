@@ -300,7 +300,8 @@ void FileTab::go(const fs::path& dir, std::optional<fs::path> select, bool recor
     auto w = std::make_shared<WatchSlot>();
     next_watch_ = w;
     const bool watching = services_.watching;
-    platform::DirWatcher* watcher = &services_.watcher;
+    // not the watcher itself: at exit it is destroyed before the jobs end, and this job may still be in a slow stat
+    const platform::WatchRegistrar watcher = services_.watcher.registrar();
     auto last_list = last_list_ms_;
     // copied here on the UI thread: the job may outlive the tab (closing never waits for it), so its work
     // function must not read a member of `this`
@@ -329,7 +330,7 @@ void FileTab::go(const fs::path& dir, std::optional<fs::path> select, bool recor
             }
             // watched before it is listed: a change in between is caught, not lost
             if (watching) {
-                w->attach(watcher->watch(target, [this, w, alive] {
+                w->attach(watcher.watch(target, [this, w, alive] {
                     if (*alive) {
                         watch_reported(w);
                     }

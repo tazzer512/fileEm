@@ -11,12 +11,15 @@
 #include <QTabBar>
 #include <QTest>
 #include <catch2/catch_test_macros.hpp>
+#include <atomic>
 #include <condition_variable>
 #include <csignal>
 #include <fstream>
 #include <mutex>
+#include <thread>
 
 #include "core/session.h"
+#include "platform/dir_watcher.h"
 #include "qt_app.h"
 #include "temp_dir.h"
 #include "ui/dialogs.h"
@@ -906,6 +909,45 @@ TEST_CASE("a navigation job stuck before its existence checks never reads the cl
     wait_for([] { return false; }, 300);  // the job goes on: it must not touch the freed tab (ASan)
     f.wait_idle();
     CHECK(f.left().tab_count() == 1);
+}
+
+TEST_CASE("a navigation job that reaches its watch after the watcher is gone registers nothing", "[ui][qt][tabs]") {
+    // PLAT-2: at exit the watcher is destroyed before the jobs end; a job still in a slow stat then called into it
+    testing::qt_app();
+    Fixture f;
+    f.start();
+    const fs::path slow = f.folder("slow-exit");
+    const platform::WatchRegistrar probe = f.window->services().watcher.registrar();
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool reached = false;
+    std::atomic<bool> gone_seen{false};
+    // the job hangs in its first filesystem call until the window's watcher is destroyed (the exit order)
+    ui::FileTab::set_before_checks([&](const fs::path& dir, std::stop_token) {
+        if (dir != slow) {
+            return;
+        }
+        {
+            const std::lock_guard lock(mutex);
+            reached = true;
+        }
+        cv.notify_all();
+        for (int i = 0; i < 1000 && probe.alive(); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        gone_seen = !probe.alive();
+    });
+    struct Reset {
+        ~Reset() { ui::FileTab::set_before_checks(nullptr); }
+    } reset;
+
+    f.left().new_tab(slow, true);
+    {
+        std::unique_lock lock(mutex);
+        REQUIRE(cv.wait_for(lock, std::chrono::seconds(10), [&] { return reached; }));
+    }
+    f.window.reset();  // ~Services: the watcher goes, then ~Jobs waits for the job, which goes on to its watch (ASan)
+    CHECK(gone_seen);
 }
 
 namespace {
