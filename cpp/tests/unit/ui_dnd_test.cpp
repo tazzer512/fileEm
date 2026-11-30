@@ -459,6 +459,22 @@ TEST_CASE("a dropped path with a trailing slash or another spelling of the folde
     CHECK(ui::drag::files(&m) == std::vector<fs::path>{"/x/dir"});
 }
 
+TEST_CASE("a file URL on another host is not taken for the local path", "[qt][dnd]") {
+    fileem::testing::qt_app();
+    QMimeData m;
+    m.setUrls({QUrl(QStringLiteral("file:///x/local")), QUrl(QStringLiteral("file://localhost/x/named-localhost")),
+               QUrl(QStringLiteral("file://LocalHost/x/any-case")), QUrl(QStringLiteral("file://otherhost/x/remote"))});
+#ifdef _WIN32
+    // Windows: another host is a share (UNC), which is a path of its own
+    const std::vector<fs::path> got = ui::drag::files(&m);
+    REQUIRE(got.size() == 4);
+    CHECK(got[3].wstring().find(L"otherhost") != std::wstring::npos);
+#else
+    CHECK(ui::drag::files(&m) ==
+          std::vector<fs::path>{"/x/local", "/x/named-localhost", "/x/any-case"});  // positive control: local ones pass
+#endif
+}
+
 TEST_CASE("a source that only moves gets no drop: it would delete its originals before our copy ran", "[qt][dnd]") {
     fileem::testing::qt_app();
     Fixture f;

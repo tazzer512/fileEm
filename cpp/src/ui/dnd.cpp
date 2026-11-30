@@ -57,6 +57,11 @@ std::vector<fs::path> files(const QMimeData* mime) {
 #ifdef _WIN32
             out.push_back(fileem::dnd::clean(u.toLocalFile().toStdWString()));
 #else
+            // file://otherhost/path names a file on another machine, not our /path (Windows makes it a UNC path)
+            const QString host = u.host();
+            if (!host.isEmpty() && host.compare(QStringLiteral("localhost"), Qt::CaseInsensitive) != 0) {
+                continue;
+            }
             out.push_back(fileem::dnd::clean(QByteArray::fromPercentEncoding(u.path(QUrl::FullyEncoded).toLatin1()).toStdString()));
 #endif
         }
