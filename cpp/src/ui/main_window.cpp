@@ -1441,8 +1441,7 @@ void MainWindow::bookmarks_changed() {
 
 void MainWindow::start_volumes(platform::volumes::VolumeMonitor::Lister lister, std::chrono::milliseconds interval) {
     volumes_.reset();  // a poll in flight never reports
-    volumes_ = std::make_unique<platform::volumes::VolumeMonitor>(services_->jobs, services_->dispatcher,
-                                                                  std::move(lister), interval);
+    volumes_ = std::make_unique<platform::volumes::VolumeMonitor>(services_->jobs, std::move(lister), interval);
     volumes_->start([this](const std::vector<platform::Volume>& vols) {
         left_->tree().sync_volumes(vols);
         right_->tree().sync_volumes(vols);

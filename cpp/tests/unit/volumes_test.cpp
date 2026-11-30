@@ -228,7 +228,7 @@ TEST_CASE("theMonitorPollsReportsChangesAndPollsOnRequest", "[platform][volumes]
     {
         Jobs jobs(ui);
         VolumeMonitor monitor(
-            jobs, ui,
+            jobs,
             [&] { return std::vector<Volume>{Volume("/", "File System", VolumeKind::System, generation, 100)}; },
             10min);  // only poll_now() polls again
         monitor.start([&](const std::vector<Volume>&) { ++reports; });
@@ -250,7 +250,7 @@ TEST_CASE("theMonitorKeepsPollingOnItsInterval", "[platform][volumes]") {
     QueueDispatcher ui;
     Jobs jobs(ui);
     VolumeMonitor monitor(
-        jobs, ui, [] { return std::vector<Volume>{Volume("/", "x", VolumeKind::System, 1, 2)}; }, 20ms);
+        jobs, [] { return std::vector<Volume>{Volume("/", "x", VolumeKind::System, 1, 2)}; }, 20ms);
     monitor.start(nullptr);
     CHECK(ui.run_until([&] { return monitor.polls() >= 4; }, 10s));
 }

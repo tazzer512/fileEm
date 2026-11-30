@@ -67,13 +67,36 @@ private:
     std::atomic<std::uint64_t> value_{0};
 };
 
+/// A dispatcher that forwards to another one until it is closed, then drops what is posted. Jobs
+/// hands it to work functions: an I/O job left behind at exit may still post after the window's
+/// dispatcher is gone.
+class GuardedDispatcher final : public Dispatcher {
+public:
+    explicit GuardedDispatcher(Dispatcher& target) : target_(&target) {}
+    void post(std::function<void()> task) override;
+    bool is_ui_thread() const override;
+    /// From now on posts go nowhere (waits for a post under way).
+    void close();
+
+private:
+    mutable std::mutex mutex_;
+    Dispatcher* target_;
+};
+
 class Jobs {
 public:
     enum class Kind { None, Io, Operation };
 
-    /// Results are posted to `dispatcher`, which must outlive the Jobs object.
-    explicit Jobs(Dispatcher& dispatcher) : dispatcher_(dispatcher) {}
-    /// Cancels every running job and waits for them (their work must notice the stop request).
+    /// How long the destructor waits for cancelled I/O jobs before leaving them behind.
+    static constexpr std::chrono::milliseconds kIoExitWait{2000};
+
+    /// Results are posted to `dispatcher`, which must outlive the Jobs object (jobs left behind at
+    /// exit reach it only through dispatcher(), which is closed by then).
+    explicit Jobs(Dispatcher& dispatcher) : link_(std::make_shared<GuardedDispatcher>(dispatcher)) {}
+    /// Cancels every running job. Operations are joined (the window decides beforehand whether to
+    /// abandon them, see MainWindow::operations_abandoned). I/O jobs get `io_exit_wait` together,
+    /// then the ones still stuck (a dead network mount) are detached: their threads hold only shared
+    /// state, never `this`, and post nothing any more.
     ~Jobs();
     Jobs(const Jobs&) = delete;
     Jobs& operator=(const Jobs&) = delete;
@@ -85,8 +108,7 @@ public:
     JobHandle io(Work work, OnSuccess on_success, OnError on_error = nullptr) {
         using Result = std::invoke_result_t<Work&, std::stop_token>;
         auto state = std::make_shared<JobHandle::State>();
-        Dispatcher* dispatcher = &dispatcher_;
-        auto body = [dispatcher, state, work = std::move(work), on_success = std::move(on_success),
+        auto body = [dispatcher = link_, state, work = std::move(work), on_success = std::move(on_success),
                      on_error = std::move(on_error)](std::stop_token token) mutable {
             static_cast<void>(on_error);  // unused when OnError is nullptr_t (clang -Wunused-lambda-capture)
             const auto deliver = [&](std::function<void()> callback) {
@@ -139,11 +161,19 @@ public:
     /// What kind of job thread the caller is (None on any other thread).
     static Kind current_kind();
 
+    /// The dispatcher for work functions that post on their own (progress, streamed results): it
+    /// stops forwarding when this Jobs object ends, so a job left behind never reaches a dead window.
+    std::shared_ptr<Dispatcher> dispatcher() const { return link_; }
+
+    /// Tests: how long the destructor waits for I/O jobs.
+    void set_io_exit_wait(std::chrono::milliseconds wait) { io_exit_wait_ = wait; }
+
 private:
     template <class Body>
     JobHandle launch(Kind kind, std::shared_ptr<JobHandle::State> state, Body body) {
         reap();
         auto entry = std::make_unique<Entry>();
+        entry->kind = kind;
         entry->state = state;
         // A plain std::thread over the handle's own stop_source: the source exists before the thread
         // starts, so the posted callbacks can read it without a race.
@@ -165,6 +195,7 @@ private:
     }
 
     struct Entry {
+        Kind kind = Kind::Io;
         std::shared_ptr<JobHandle::State> state;
         std::thread thread;
     };
@@ -173,7 +204,8 @@ private:
     /// Joins and forgets the threads whose job ended.
     void reap();
 
-    Dispatcher& dispatcher_;
+    std::shared_ptr<GuardedDispatcher> link_;
+    std::chrono::milliseconds io_exit_wait_ = kIoExitWait;
     std::mutex mutex_;
     std::vector<std::unique_ptr<Entry>> entries_;
 };

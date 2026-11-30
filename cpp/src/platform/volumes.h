@@ -182,8 +182,8 @@ std::unique_ptr<Ejector> make_linux_ejector(Launcher& launcher, LinuxEjectorEnvi
                                             std::chrono::milliseconds command_timeout = std::chrono::minutes(2));
 
 /// Polls the volume list: first at once, then every `interval` and whenever poll_now() asks, on a
-/// job of `jobs`. Changes arrive on the UI thread through the dispatcher. Destroy it on the UI
-/// thread before `jobs` and `dispatcher`.
+/// job of `jobs`. Changes arrive on the UI thread through the jobs' dispatcher. Destroy it on the
+/// UI thread before `jobs`.
 class VolumeMonitor {
 public:
     using Lister = std::function<std::vector<Volume>()>;
@@ -191,7 +191,7 @@ public:
     static constexpr std::chrono::milliseconds kInterval{5000};
 
     /// `lister` nullptr: volumes::list().
-    VolumeMonitor(Jobs& jobs, Dispatcher& dispatcher, Lister lister = nullptr,
+    VolumeMonitor(Jobs& jobs, Lister lister = nullptr,
                   std::chrono::milliseconds interval = kInterval);
     ~VolumeMonitor();
     VolumeMonitor(const VolumeMonitor&) = delete;
@@ -210,7 +210,6 @@ public:
 private:
     struct Shared;
     Jobs& jobs_;
-    Dispatcher& dispatcher_;
     Lister lister_;
     std::chrono::milliseconds interval_;
     std::shared_ptr<Shared> shared_;

@@ -413,12 +413,13 @@ void SearchWindow::start() {
         Pace pace_;
         std::stop_token stop_;
     };
-    Dispatcher& dispatcher = services_.dispatcher;
+    // the jobs' guarded dispatcher: a walk stuck at exit must not post to the window's dead one
+    std::shared_ptr<Dispatcher> dispatcher = services_.jobs.dispatcher();
     const fs::path root = root_;
     const bool include_hidden = hidden_->isChecked();
     run->job = services_.jobs.io(
-        [run, &dispatcher, root, include_hidden, match = *match, pace = g_pace](std::stop_token stop) {
-            Listener listener(run, dispatcher, pace, stop);
+        [run, dispatcher, root, include_hidden, match = *match, pace = g_pace](std::stop_token stop) {
+            Listener listener(run, *dispatcher, pace, stop);
             return file_search::search(root, match, include_hidden, listener, stop);
         },
         [this, run](bool complete) { finish(run, complete); },

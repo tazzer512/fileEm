@@ -445,7 +445,7 @@ const fileem::bdd::Step s_poll("the drives are polled every 5 s for 20 s", [](Wo
     auto& s = st(w);
     s.jobs = std::make_unique<fileem::Jobs>(s.ui);
     s.monitor = std::make_unique<VolumeMonitor>(
-        *s.jobs, s.ui,
+        *s.jobs,
         [&s] {
             const auto t0 = std::chrono::steady_clock::now();
             std::vector<Volume> out;

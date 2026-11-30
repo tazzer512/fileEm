@@ -138,7 +138,7 @@ PropertiesWindow::PropertiesWindow(Services& services, QWidget* owner, std::vect
     }
     if (needs_walk) {
         const QPointer<PropertiesWindow> self(this);
-        Dispatcher* dispatcher = &services_.dispatcher;
+        std::shared_ptr<Dispatcher> dispatcher = services_.jobs.dispatcher();  // closed when the jobs end
         std::vector<fs::path> roots = paths_;
         Measure walk = g_measure ? g_measure : Measure(measure::totals);
         job_ = services_.jobs.io(

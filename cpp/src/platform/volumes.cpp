@@ -357,9 +357,8 @@ struct VolumeMonitor::Shared {
     std::atomic<std::size_t> polls{0};
 };
 
-VolumeMonitor::VolumeMonitor(Jobs& jobs, Dispatcher& dispatcher, Lister lister, std::chrono::milliseconds interval)
+VolumeMonitor::VolumeMonitor(Jobs& jobs, Lister lister, std::chrono::milliseconds interval)
     : jobs_(jobs),
-      dispatcher_(dispatcher),
       lister_(lister ? std::move(lister) : Lister([] { return list(); })),
       interval_(interval),
       shared_(std::make_shared<Shared>()) {}
@@ -377,7 +376,7 @@ void VolumeMonitor::start(ChangeCallback on_change) {
     started_ = true;
     on_change_ = std::move(on_change);
     job_ = jobs_.io(
-        [shared = shared_, lister = lister_, interval = interval_, dispatcher = &dispatcher_,
+        [shared = shared_, lister = lister_, interval = interval_, dispatcher = jobs_.dispatcher(),
          this](std::stop_token token) {
             while (!token.stop_requested()) {
                 std::vector<Volume> list;

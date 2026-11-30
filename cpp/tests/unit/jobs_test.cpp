@@ -5,6 +5,8 @@
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <future>
+#include <memory>
 #include <condition_variable>
 #include <mutex>
 #include <string>
@@ -201,4 +203,65 @@ TEST_CASE("destroying Jobs cancels and joins running jobs", "[bg]") {
         REQUIRE(ui.run_until([&] { return running.load(); }, 10s));
     }
     CHECK(ended);
+}
+
+namespace {
+
+// Blocks until opened, ignoring stop requests (a read stuck in the kernel on a dead mount).
+class Latch {
+public:
+    void wait() {
+        std::unique_lock lock(mutex_);
+        cv_.wait(lock, [this] { return open_; });
+    }
+    void open() {
+        {
+            const std::lock_guard lock(mutex_);
+            open_ = true;
+        }
+        cv_.notify_all();
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    bool open_ = false;
+};
+
+}  // namespace
+
+// CORE-1: a listing stuck on a dead network mount used to keep the process alive forever after the
+// window closed, because ~Jobs joined it. The job left behind posts nothing to the dead dispatcher.
+TEST_CASE("destroying Jobs leaves an I/O job stuck in the kernel behind after a bounded wait", "[bg]") {
+    auto ui = std::make_unique<QueueDispatcher>();
+    auto jobs = std::make_unique<Jobs>(*ui);
+    jobs->set_io_exit_wait(200ms);
+    Latch kernel;
+    std::atomic<bool> running{false};
+    std::atomic<bool> callback{false};
+    const std::shared_ptr<Dispatcher> progress = jobs->dispatcher();
+    const JobHandle stuck = jobs->io(
+        [&, progress](std::stop_token) {
+            running = true;
+            kernel.wait();
+            progress->post([&] { callback = true; });  // like the search's streamed results
+            return 0;
+        },
+        [&](int) { callback = true; });
+    REQUIRE(ui->run_until([&] { return running.load(); }, 10s));
+
+    const auto start = std::chrono::steady_clock::now();
+    auto destroyer = std::async(std::launch::async, [&] { jobs.reset(); });
+    const bool returned = destroyer.wait_for(5s) == std::future_status::ready;
+    if (!returned) {
+        kernel.open();  // let the joined thread go, or the test itself never ends
+    }
+    destroyer.wait();
+    REQUIRE(returned);
+    CHECK(std::chrono::steady_clock::now() - start < 3s);
+
+    ui.reset();  // the window's dispatcher is gone before the read comes back
+    kernel.open();
+    REQUIRE(stuck.wait(10s));
+    CHECK_FALSE(callback);
 }
