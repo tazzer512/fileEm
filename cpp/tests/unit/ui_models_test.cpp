@@ -156,6 +156,17 @@ TEST_CASE("the tree loads folders lazily and updates them with minimal changes",
     CHECK(called);
 }
 
+TEST_CASE("the tree's tooltip shows a folder name that looks like markup as it is", "[qt][ui]") {
+    testing::qt_app();
+    TempDir dir;
+    ui::Services services(Session::load(dir / "s.properties"));
+    ui::TreeModel model(services, [] { return false; });
+    const fs::path odd = dir / "<img src=x>";
+    model.set_volumes({{odd, "odd", platform::VolumeKind::Local, 1, 2}});
+    const QModelIndex i = model.index_of(model.volumes_header()->children[0].get());
+    CHECK(testing::tooltip_shows(model.data(i, Qt::ToolTipRole).toString()).toStdString() == odd.string());
+}
+
 TEST_CASE("the tree marks the current folder and its path", "[qt][ui]") {
     testing::qt_app();
     TempDir dir;

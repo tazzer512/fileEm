@@ -177,7 +177,7 @@ void ExplorerSide::update_title(FileTab* tab) {
     }
     const fs::path& dir = tab->saved_dir();
     tabs_->setTabText(i, plain_text(dir.empty() ? "" : fs_util::display_name(dir)));
-    tabs_->setTabToolTip(i, qstr(fs_util::to_utf8(dir)));
+    tabs_->setTabToolTip(i, plain_tooltip(qstr(fs_util::to_utf8(dir))));
 }
 
 QString ExplorerSide::tab_title(int index) const {

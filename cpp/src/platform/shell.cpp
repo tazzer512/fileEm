@@ -65,7 +65,7 @@ void Shell::open(const fs::path& p, ErrorCallback on_error) {
         return;
     }
     run_job(
-        [launcher = &launcher_, p] {
+        [launcher = launcher_, p] {
             const std::string error = launcher->open_file(p);
             if (!error.empty()) {
                 throw std::runtime_error(error);
@@ -83,7 +83,7 @@ void Shell::open_terminal(const fs::path& dir, ErrorCallback on_error) {
         return;
     }
     run_job(
-        [launcher = &launcher_, dir] {
+        [launcher = launcher_, dir] {
             const auto command = terminal_command(dir, os::env("TERMINAL"),
                                                   [](const std::string& program) { return os::on_path(program); });
             if (!command) {
@@ -155,7 +155,7 @@ void Shell::reveal(const fs::path& p, ErrorCallback on_error) {
         return;
     }
     run_job(
-        [launcher = &launcher_, p] {
+        [launcher = launcher_, p] {
             if (os::is_windows()) {
                 const std::string error = launcher->start_command_line(reveal_command_line(p));
                 if (!error.empty()) {

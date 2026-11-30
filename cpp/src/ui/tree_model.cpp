@@ -171,7 +171,7 @@ QVariant TreeModel::data(const QModelIndex& index, int role) const {
             return {};
         }
         case Qt::ToolTipRole:
-            return n->path.empty() ? QVariant() : QVariant(qstr(fs_util::to_utf8(n->path)));
+            return n->path.empty() ? QVariant() : QVariant(plain_tooltip(qstr(fs_util::to_utf8(n->path))));
         case NodePathRole:
             return n->path.empty() ? QString() : qstr(fs_util::to_utf8(n->path));
         case ExtraRole:

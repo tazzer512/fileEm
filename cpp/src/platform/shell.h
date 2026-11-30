@@ -22,7 +22,10 @@ public:
 
     /// The launches run as I/O jobs on `jobs`; `on_error` runs on the UI thread. `jobs` and
     /// `launcher` must outlive the Shell.
-    explicit Shell(Jobs& jobs, Launcher& launcher = system_launcher()) : jobs_(jobs), launcher_(launcher) {}
+    explicit Shell(Jobs& jobs, Launcher& launcher = system_launcher()) : jobs_(jobs), launcher_(&launcher) {}
+
+    /// Tests: launches from now on go to `launcher` (which must outlive the launches started with it).
+    void set_launcher(Launcher& launcher) { launcher_ = &launcher; }
 
     /// Opens the file with its default application.
     void open(const std::filesystem::path& p, ErrorCallback on_error);
@@ -67,7 +70,7 @@ private:
     void run_job(std::function<void()> work, ErrorCallback on_error);
 
     Jobs& jobs_;
-    Launcher& launcher_;
+    Launcher* launcher_;
 };
 
 }  // namespace fileem::platform

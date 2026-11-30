@@ -496,8 +496,11 @@ void MainWindow::open_selection() {
     for (const FileEntry& e : sel) {
         if (!e.is_directory()) {
             const std::string name = e.name();
-            services_->shell.open(e.path(), [this, name](const std::string& message) {
-                tab()->set_status_note(qstr("Cannot open " + name + ": " + message));
+            // the note goes to the tab the file was opened from, not the one current when the error comes back
+            services_->shell.open(e.path(), [from = QPointer<FileTab>(t), name](const std::string& message) {
+                if (from) {
+                    from->set_status_note(qstr("Cannot open " + name + ": " + message));
+                }
             });
         }
     }

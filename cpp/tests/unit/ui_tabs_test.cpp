@@ -137,7 +137,7 @@ TEST_CASE("a side opens tabs and never closes the last one", "[ui][qt][tabs]") {
     CHECK(side.active_tab() == second);
     f.show_in(second, f.tmp.path() / "b");
     CHECK(side.tab_title(1) == "b");
-    CHECK(side.tab_widget()->tabToolTip(1).toStdString() == (f.tmp.path() / "b").string());
+    CHECK(testing::tooltip_shows(side.tab_widget()->tabToolTip(1)).toStdString() == (f.tmp.path() / "b").string());
 
     side.close_active_tab();
     CHECK(side.tab_count() == 1);
@@ -1003,4 +1003,77 @@ TEST_CASE("repeated termination signals keep the first deadline", "[ui][qt][sess
     REQUIRE(wait_for([&] { return !w.f.window->isVisible(); }, 5000));
     CHECK(timer.elapsed() < 2000);
     CHECK(w.f.window->operations_abandoned());
+}
+
+// ---- names that look like markup (UIA-5) ----
+
+namespace {
+
+/// Opening a file fails, once the test lets it go on.
+class FailingLauncher final : public platform::Launcher {
+public:
+    std::string start(const std::vector<std::string>&, const fs::path&) override { return "not in tests"; }
+    platform::ProcessResult run(const std::vector<std::string>&, std::chrono::milliseconds) override { return {}; }
+    std::string open_file(const fs::path&) override {
+        std::unique_lock lock(mutex_);
+        changed_.wait(lock, [&] { return released_; });
+        return "no application for <i>it</i>";
+    }
+    void release() {
+        const std::lock_guard lock(mutex_);
+        released_ = true;
+        changed_.notify_all();
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    bool released_ = false;
+};
+
+}  // namespace
+
+TEST_CASE("a name that looks like markup shows as it is in the tab's tooltip and the status line", "[ui][qt][tabs]") {
+#ifdef _WIN32
+    SKIP("Windows names can't contain < or >");
+#endif
+    testing::qt_app();
+    Fixture f;
+    f.start();
+    const fs::path odd = f.folder("<b>x</b>");
+    ui::FileTab* t = f.left().new_tab(odd, true);
+    f.show_in(t, odd);
+    const int i = f.left().tab_widget()->indexOf(t);
+    CHECK(testing::tooltip_shows(f.left().tab_widget()->tabToolTip(i)).toStdString() == odd.string());
+
+    t->set_status_note(QStringLiteral("Cannot open <b>x</b>"));
+    CHECK(t->status()->textFormat() == Qt::PlainText);
+    CHECK(t->status()->text() == QStringLiteral("Cannot open <b>x</b>"));
+}
+
+TEST_CASE("an error opening a file shows in the tab it was opened from, not the one active by then",
+          "[ui][qt][tabs]") {
+    testing::qt_app();
+    Fixture f;
+    f.start();
+    const fs::path dir = f.folder("files");
+    {
+        std::ofstream(dir / "doc.txt") << "x";
+    }
+    FailingLauncher launcher;
+    f.window->services().shell.set_launcher(launcher);
+    platform::Shell::set_no_launch(false);
+    ui::FileTab* from = f.left().active_tab();
+    f.show_in(from, dir);
+    from->select_all();  // the only file
+    f.window->open_selection();
+    ui::FileTab* other = f.left().new_tab(f.folder("other"), true);
+    f.show_in(other, f.tmp.path() / "other");
+    REQUIRE(f.left().active_tab() == other);
+    launcher.release();
+    const bool shown = wait_for([&] { return from->status_text().startsWith(QStringLiteral("Cannot open")); });
+    platform::Shell::set_no_launch(std::nullopt);
+    REQUIRE(shown);
+    CHECK(from->status_text() == QStringLiteral("Cannot open doc.txt: no application for <i>it</i>"));
+    CHECK_FALSE(other->status_text().startsWith(QStringLiteral("Cannot open")));
 }

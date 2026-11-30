@@ -113,6 +113,7 @@ FileTab::FileTab(Services& services, std::function<bool()> show_hidden, const fs
     status_->setObjectName(QStringLiteral("status-label"));
     status_->setContentsMargins(6, 2, 6, 2);
     status_->setTextInteractionFlags(Qt::NoTextInteraction);
+    status_->setTextFormat(Qt::PlainText);  // notes name files: "<b>x</b>" is a name, not markup
     stack_ = new QStackedWidget(this);
     stack_->addWidget(table_);
 
