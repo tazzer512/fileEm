@@ -87,3 +87,9 @@ Filled in as the batches land.
 - IMG-3: fixed (C++ img: PSD RLE row lengths clamped and table streamed, Netpbm seeks), test "a PSB RLE row longer than PackBits can make is damage, not a buffer to allocate"
 - IMG-4: fixed (same commit), test "a tall RLE document keeps only its sampled rows of the length table" (largest single read)
 - IMG-5: fixed (same commit), test "Netpbm rows a reduced decode skips are seeked past, not read" (bytes read)
+- PLAT-2: fixed (C++ watcher: weak registrar for jobs, file-system calls outside the lock), tests "a navigation job that reaches its watch after the watcher is gone registers nothing" (segfaults without the fix), aRegistrarOutlivesItsWatcher, aRegistrationUnderWayWhenTheWatcherIsDestroyedEndsSafely (ASan)
+- PLAT-3: fixed (same commit; the Windows backend's own lock in C++ watcher on Windows: identity, reaping, overflow), tests closingAWatchNeverWaitsForARegistrationStuckInTheFileSystem, aRegistrationWhoseOsWatchWasClosedMeanwhileWatchesAgain; release() (Windows) still waits for registrations below the released folder, by design
+- PLAT-5: fixed (C++ shell on Windows: Explorer's own command line for reveal), test explorerGetsTheRevealedPathQuotedAfterSelect; the CreateProcessW launch is Windows-only (Windows CI)
+- PLAT-6: fixed (C++ watcher on Windows: identity, reaping, overflow, no lock across CreateFileW), no test: Windows-only, checked by Windows CI building it and running the watcher tests
+- PLAT-7: fixed (same commit: volume serial + file index), no new test: Windows-only; aFolderDeletedAndCreatedAgainIsWatchedAgain now goes through it on Windows CI
+- PLAT-8: fixed (same commit: ERROR_NOTIFY_ENUM_DIR reported as dropped events), no test: Windows-only, overflow can't be forced reliably

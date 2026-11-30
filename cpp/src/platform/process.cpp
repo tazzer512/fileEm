@@ -63,6 +63,10 @@ void quote_argument(std::wstring& out, const std::wstring& arg) {
 
 }  // namespace
 
+std::string Launcher::start_command_line(const std::string&) {
+    return "Raw command lines are only started on Windows.";
+}
+
 std::wstring windows_command_line(const std::vector<std::string>& argv) {
     std::wstring line;
     for (std::size_t i = 0; i < argv.size(); ++i) {

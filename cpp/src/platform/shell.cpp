@@ -146,15 +146,18 @@ std::string Shell::show_items_argument(const fs::path& p) {
     return "['" + file_uri(p) + "']";  // file_uri percent-encodes the apostrophe
 }
 
+std::string Shell::reveal_command_line(const fs::path& p) {
+    return "explorer.exe /select,\"" + fs_util::to_utf8(p) + "\"";
+}
+
 void Shell::reveal(const fs::path& p, ErrorCallback on_error) {
     if (suppressed("reveal", p)) {
         return;
     }
     run_job(
         [launcher = &launcher_, p] {
-            const std::string path = fs_util::to_utf8(p);
             if (os::is_windows()) {
-                const std::string error = launcher->start({"explorer.exe", "/select," + path}, {});
+                const std::string error = launcher->start_command_line(reveal_command_line(p));
                 if (!error.empty()) {
                     throw std::runtime_error(error);
                 }

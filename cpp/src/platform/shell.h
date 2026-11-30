@@ -57,6 +57,11 @@ public:
     /// apostrophe is percent-encoded or it would end the quoted string early.
     static std::string show_items_argument(const std::filesystem::path& p);
 
+    /// The command line that shows `p` selected in Explorer: `explorer.exe /select,"<path>"`. Explorer reads its own
+    /// command line (not by CommandLineToArgvW's rules): the path is quoted after the comma, so spaces and commas in
+    /// it stay part of it. Windows names can't contain `"`. Pure, so it is tested on every OS.
+    static std::string reveal_command_line(const std::filesystem::path& p);
+
 private:
     bool suppressed(const char* what, const std::filesystem::path& p) const;
     void run_job(std::function<void()> work, ErrorCallback on_error);

@@ -54,6 +54,23 @@ public:
         return {};
     }
 
+    std::string start_command_line(const std::string& command_line) override {
+        std::wstring command = widen(command_line);  // CreateProcessW may write to it
+        if (command.empty()) {
+            return "No program to start.";
+        }
+        STARTUPINFOW si{};
+        si.cb = sizeof si;
+        PROCESS_INFORMATION pi{};
+        if (!::CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE,
+                              CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &si, &pi)) {
+            return last_error(command_line);
+        }
+        ::CloseHandle(pi.hThread);
+        ::CloseHandle(pi.hProcess);
+        return {};
+    }
+
     ProcessResult run(const std::vector<std::string>& argv, std::chrono::milliseconds timeout) override {
         ProcessResult result;
         if (argv.empty()) {

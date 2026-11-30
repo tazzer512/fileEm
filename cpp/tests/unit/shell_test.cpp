@@ -44,6 +44,12 @@ public:
         opened_.push_back(p);
         return {};
     }
+    std::string start_command_line(const std::string& line) override {  // recorded as one "argument"
+        const std::lock_guard lock(mutex_);
+        started_.push_back({line});
+        cwds_.emplace_back();
+        return {};
+    }
     // copies, taken under the lock (the jobs write while the test reads)
     std::vector<std::vector<std::string>> started() {
         const std::lock_guard l(mutex_);
@@ -84,6 +90,13 @@ TEST_CASE("showInFileManagerQuotesApostrophesInTheItemUri", "[platform][shell]")
         SKIP("posix paths");
     }
     CHECK(Shell::show_items_argument("/home/u/it's here.txt") == "['file:///home/u/it%27s%20here.txt']");
+}
+
+TEST_CASE("explorerGetsTheRevealedPathQuotedAfterSelect", "[platform][shell]") {
+    // PLAT-5: "/select,C:\\a b,c.txt" as one CommandLineToArgvW argument came out quoted whole ("/select,...") and
+    // Explorer split it at the space and the comma; Explorer wants the path itself quoted
+    CHECK(Shell::reveal_command_line("C:\\My Files\\a, b.txt") == "explorer.exe /select,\"C:\\My Files\\a, b.txt\"");
+    CHECK(Shell::reveal_command_line("C:\\plain.txt") == "explorer.exe /select,\"C:\\plain.txt\"");
 }
 
 TEST_CASE("linuxPrefersTheTerminalEnvironmentVariable", "[platform][shell]") {
@@ -154,9 +167,9 @@ TEST_CASE("openAndRevealGoThroughArgumentLists", "[platform][shell]") {
                          std::chrono::seconds(10)));
     CHECK(launcher.opened() == std::vector<fs::path>{odd});  // one argument, whatever the name holds
     if (os::is_windows()) {
-        // Explorer selects the item itself, also one argument
+        // Explorer selects the item itself, from its own command line
         CHECK(launcher.ran().empty());
-        CHECK(launcher.started()[0] == std::vector<std::string>{"explorer.exe", "/select," + fs_util::to_utf8(odd)});
+        CHECK(launcher.started()[0] == std::vector<std::string>{Shell::reveal_command_line(odd)});
         return;
     }
     const auto ran = launcher.ran();

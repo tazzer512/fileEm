@@ -29,6 +29,10 @@ public:
     /// Opens a file with the OS's default application: `xdg-open <path>` on Linux, ShellExecuteW
     /// ("open", the path as one parameter) on Windows. Error text or empty.
     virtual std::string open_file(const std::filesystem::path& p) = 0;
+    /// Windows: starts a program from a command line given as is (UTF-8), for programs that parse their own command
+    /// line instead of following CommandLineToArgvW (Explorer's `/select,"<path>"`). Error text or empty; elsewhere
+    /// an error.
+    virtual std::string start_command_line(const std::string& command_line);
 };
 
 /// The real thing.
