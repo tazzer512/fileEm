@@ -472,6 +472,7 @@ void FolderTree::reveal(const fs::path& dir) {
     clicked_ = nullptr;
     TreeNode* selected = selected_node();
     if (selected != nullptr && selected->path == dir) {
+        ++reveal_token_;  // a reveal still walking towards an earlier folder must not select that one afterwards
         mark_current(selected);
         if (selected != from_click) {
             scroll_to_node(selected);  // the same folder again (or another tab on it): show it
