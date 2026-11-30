@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cstring>
 #include <fstream>
+#include <limits>
 
 extern "C" {
 #include "mz.h"
@@ -311,7 +312,11 @@ std::optional<ZipSize> Impl::zip_size(const fs::path& zip) {
         if (mz_zip_reader_entry_get_info(reader.get(), &info) != MZ_OK || info == nullptr) {
             break;
         }
-        size.bytes += static_cast<std::uint64_t>(std::max<int64_t>(0, info->uncompressed_size));
+        // a negative declared size (above 2^63 in the file) counts as too big: extract skips such entries,
+        // but the free-space check must not take it as nothing
+        const std::uint64_t declared = info->uncompressed_size < 0 ? std::numeric_limits<std::uint64_t>::max()
+                                                                    : static_cast<std::uint64_t>(info->uncompressed_size);
+        size.bytes = saturating_add(size.bytes, declared);
         size.entries++;
         rc = mz_zip_reader_goto_next_entry(reader.get());
     }

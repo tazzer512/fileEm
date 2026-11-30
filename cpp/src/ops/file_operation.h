@@ -186,7 +186,8 @@ public:
     /// it couldn't. An empty function: no batching, every moved file is fsynced before its source goes.
     using Syncer = std::function<bool(const std::filesystem::path&)>;
     void set_syncer(Syncer syncer);
-    /// How one finished copy is flushed to disk (default: fsync / FlushFileBuffers). `copy` is the
+    /// How one finished copy is flushed to disk (default: fsync / FlushFileBuffers on the copy's own
+    /// write handle, or on the placed file after a failed batch flush). `copy` is the
     /// file just written, `source` the file it was copied from, which still exists at that moment.
     using Flusher = std::function<void(const std::filesystem::path& copy, const std::filesystem::path& source)>;
     void set_flusher(Flusher flusher);
@@ -197,6 +198,9 @@ public:
     void set_free_space(FreeSpace probe);
     /// What counts as a drive root (the default is is_root); tests name a harmless folder.
     void set_root_check(std::function<bool(const std::filesystem::path&)> check);
+    /// Called by Delete with each folder it is about to list, after it checked that it is a folder (tests
+    /// swap the folder for a link there).
+    void set_before_listing(std::function<void(const std::filesystem::path&)> hook);
     /// Called on the worker thread after every progress change.
     void set_progress_listener(std::function<void(const Progress&)> listener);
 

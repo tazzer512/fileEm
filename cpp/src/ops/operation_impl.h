@@ -3,6 +3,8 @@
 // archives.cpp). FileOperation and Handle are thin views over a shared Impl.
 
 #include <atomic>
+#include <cstdint>
+#include <limits>
 #include <condition_variable>
 #include <map>
 #include <mutex>
@@ -19,6 +21,12 @@ namespace fs = std::filesystem;
 /// Thrown at a checkpoint when the operation was cancelled (never escapes run()).
 struct Stopped {};
 
+/// a + b, or the largest value when the sum doesn't fit: sizes declared by an archive are untrusted, and a
+/// sum that wraps around would slip past the free-space check.
+constexpr std::uint64_t saturating_add(std::uint64_t a, std::uint64_t b) {
+    return a > std::numeric_limits<std::uint64_t>::max() - b ? std::numeric_limits<std::uint64_t>::max() : a + b;
+}
+
 struct ZipSize {
     std::uint64_t bytes = 0;
     std::uint64_t entries = 0;
@@ -34,10 +42,11 @@ struct Impl {
     std::shared_ptr<ConflictHandler> conflicts;
     bool force_copy_moves = false;
     FileOperation::Syncer syncer;
-    FileOperation::Flusher flusher;
+    FileOperation::Flusher flusher;  // empty: copies flush on their own write handle (durable::flush_file after placing)
     std::shared_ptr<trash::Backend> trash_backend;
     FileOperation::FreeSpace free_space;
     std::function<bool(const fs::path&)> root_check;
+    std::function<void(const fs::path&)> before_listing;  // test seam (FileOperation::set_before_listing)
     std::function<std::shared_ptr<void>(const fs::path&)> change_guard;
     std::function<void(const Progress&)> listener;
 
@@ -139,6 +148,11 @@ struct Impl {
     // delete / trash
     void trash_all(const std::vector<fs::path>& work);
     void delete_tree(const fs::path& root, bool report);
+#ifndef _WIN32
+    // the POSIX walk below a folder: on descriptors, so a folder swapped for a link is never followed
+    void delete_children_at(int dirfd, const fs::path& dir, bool report);
+    void delete_entry_at(int dirfd, const fs::path& dir, const std::string& name, bool report);
+#endif
 
     // archives (archives.cpp)
     void compress(const std::vector<fs::path>& work);

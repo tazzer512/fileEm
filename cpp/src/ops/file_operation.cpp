@@ -1,6 +1,7 @@
 #include "ops/file_operation.h"
 
 #include <algorithm>
+#include <limits>
 #include <random>
 #include <sstream>
 
@@ -8,6 +9,15 @@
 #include "core/fs_util.h"
 #include "ops/durable.h"
 #include "ops/operation_impl.h"
+
+#ifndef _WIN32
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <cerrno>
+#endif
 
 namespace fileem::ops {
 
@@ -118,7 +128,6 @@ Impl::Impl(Kind k, std::vector<fs::path> s, fs::path target, std::shared_ptr<Con
     if (durable::batching_available()) {
         syncer = [](const fs::path& dir) { return durable::sync_file_system(dir); };
     }
-    flusher = [](const fs::path& copy, const fs::path&) { durable::flush_file(copy); };
     free_space = [](const fs::path& p) { return sys::free_space(p); };
     root_check = [](const fs::path& p) { return FileOperation::is_root(p); };
 }
@@ -303,7 +312,7 @@ void Impl::work() {
     const Measure m = measure(work_list);
     bytes_total = m.bytes;
     items_total = m.items;
-    total_units = std::max<std::uint64_t>(1, m.bytes + m.items);
+    total_units = std::max<std::uint64_t>(1, saturating_add(m.bytes, m.items));
     done_units = 0;
     report();
     if (kind == Kind::Trash) {
@@ -383,7 +392,7 @@ void Impl::tree_size_into(const fs::path& p, Measure& sum) {
         return;
     }
     const std::uint64_t bytes = a->is_regular() ? a->size : 0;
-    sum.bytes += bytes;
+    sum.bytes = saturating_add(sum.bytes, bytes);
     sum.items++;
     counted(1, bytes);
 }
@@ -431,7 +440,7 @@ Impl::Measure Impl::measure(const std::vector<fs::path>& work_list) {
                 break;
             case Kind::Compress: {
                 const Measure m = tree_size(src);
-                total.bytes += m.bytes;
+                total.bytes = saturating_add(total.bytes, m.bytes);
                 total.items += m.items;
                 break;
             }
@@ -439,9 +448,9 @@ Impl::Measure Impl::measure(const std::vector<fs::path>& work_list) {
             case Kind::ExtractToFolder: {
                 // an unreadable archive counts nothing here; extract() reports it
                 if (const auto size = zip_size(src)) {
-                    total.bytes += size->bytes;
+                    total.bytes = saturating_add(total.bytes, size->bytes);
                     total.items += size->entries;
-                    new_bytes += size->bytes;
+                    new_bytes = saturating_add(new_bytes, size->bytes);
                 }
                 break;
             }
@@ -454,10 +463,10 @@ Impl::Measure Impl::measure(const std::vector<fs::path>& work_list) {
                     total.items += 1;
                 } else {
                     const Measure m = tree_size(src);
-                    total.bytes += m.bytes;
+                    total.bytes = saturating_add(total.bytes, m.bytes);
                     total.items += m.items;
                     if (!sys::exists_nofollow(target_dir / src.filename())) {
-                        new_bytes += m.bytes;
+                        new_bytes = saturating_add(new_bytes, m.bytes);
                     }
                 }
                 break;
@@ -466,9 +475,12 @@ Impl::Measure Impl::measure(const std::vector<fs::path>& work_list) {
     if (new_bytes > 0) {
         const auto usable = free_space ? free_space(target_dir) : std::nullopt;
         if (usable && new_bytes > *usable) {
-            throw IoError(
-                "Not enough free space on the destination: " + formats::size(static_cast<std::int64_t>(new_bytes)) +
-                " needed, " + formats::size(static_cast<std::int64_t>(*usable)) + " available.");
+            const auto shown = [](std::uint64_t n) {
+                return formats::size(static_cast<std::int64_t>(
+                    std::min<std::uint64_t>(n, static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))));
+            };
+            throw IoError("Not enough free space on the destination: " + shown(new_bytes) + " needed, " +
+                          shown(*usable) + " available.");
         }
     }
     return total;
@@ -724,7 +736,11 @@ void Impl::flush_moves() {
             if (!synced) {
                 const auto st = sys::try_stat_nofollow(*item.dst);
                 if (!st || !st->is_symlink()) {
-                    flusher(*item.dst, item.src);
+                    if (flusher) {
+                        flusher(*item.dst, item.src);
+                    } else {
+                        durable::flush_file(*item.dst);
+                    }
                 }
             }
             sys::remove_one(item.src);
@@ -788,10 +804,12 @@ void Impl::copy_file(const fs::path& src, const fs::path& dst, const sys::Attr& 
     const fs::path tmp = temp_sibling(dst);
     Cleanup remove_tmp([this, &tmp] { delete_quietly(tmp); });
     const bool chunked = a.size > FileOperation::kFastCopyLimit;
+    // the default flush happens on the copy's own write handle, before it gets the source's attributes
+    // (a read-only copy can't be reopened for writing on Windows)
     sys::copy_file_exclusive(src, tmp, a, chunked ? FileOperation::kChunk : 0,
                              chunked ? sys::Checkpoint([this] { check_cancel(); }) : sys::Checkpoint(),
-                             [this](std::uint64_t n) { advance(n, 0); });
-    if (durable_copy) {
+                             [this](std::uint64_t n) { advance(n, 0); }, durable_copy && !flusher);
+    if (durable_copy && flusher) {
         flusher(tmp, src);
     }
     const std::uint64_t copied = sys::stat_nofollow(tmp).size;
@@ -905,6 +923,10 @@ void Impl::delete_tree(const fs::path& root, bool report_progress) {
             }
             return;
         }
+        if (before_listing) {
+            before_listing(root);
+        }
+#ifdef _WIN32
         std::vector<fs::path> children;
         try {
             children = sys::list_directory(root);
@@ -914,6 +936,29 @@ void Impl::delete_tree(const fs::path& root, bool report_progress) {
         for (const auto& child : children) {
             delete_tree(child, report_progress);
         }
+#else
+        // opened without following a link: a folder swapped for a link after the stat is not walked
+        const int fd = ::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        if (fd < 0) {
+            const std::error_code e = last_error();
+            if (e == std::errc::too_many_symbolic_link_levels || e == std::errc::not_a_directory) {
+                one(root);  // no longer a folder: removed as what it is now
+                if (report_progress) {
+                    advance(0, 1);
+                }
+                return;
+            }
+            error(root, IoError(e));
+        } else {
+            try {
+                delete_children_at(fd, root, report_progress);
+            } catch (...) {
+                ::close(fd);
+                throw;
+            }
+            ::close(fd);
+        }
+#endif
         if (report_progress) {
             check_cancel();
         }
@@ -932,6 +977,109 @@ void Impl::delete_tree(const fs::path& root, bool report_progress) {
         advance(0, 1);
     }
 }
+
+#ifndef _WIN32
+
+/// Deletes everything in the open folder `dirfd` (`dir` is its path, for messages): names are read
+/// from the descriptor and removed relative to it, folders are opened with O_NOFOLLOW from it.
+void Impl::delete_children_at(int dirfd, const fs::path& dir, bool report_progress) {
+    std::vector<std::string> names;
+    {
+        const int listing = ::fcntl(dirfd, F_DUPFD_CLOEXEC, 0);  // fdopendir takes the descriptor over
+        if (listing < 0) {
+            error(dir, IoError(last_error()));
+            return;
+        }
+        DIR* d = ::fdopendir(listing);
+        if (d == nullptr) {
+            const std::error_code e = last_error();
+            ::close(listing);
+            error(dir, IoError(e));
+            return;
+        }
+        for (;;) {
+            errno = 0;
+            const dirent* entry = ::readdir(d);
+            if (entry == nullptr) {
+                if (errno != 0) {
+                    error(dir, IoError(last_error()));
+                }
+                break;
+            }
+            const std::string name = entry->d_name;
+            if (name != "." && name != "..") {
+                names.push_back(name);
+            }
+        }
+        ::closedir(d);
+    }
+    for (const auto& name : names) {
+        delete_entry_at(dirfd, dir, name, report_progress);
+    }
+}
+
+void Impl::delete_entry_at(int dirfd, const fs::path& dir, const std::string& name, bool report_progress) {
+    const fs::path p = dir / name;
+    const auto unlink_entry = [&](int flags) {
+        if (::unlinkat(dirfd, name.c_str(), flags) != 0) {
+            const std::error_code e = last_error();
+            if (e != std::errc::directory_not_empty) {
+                error(p, IoError(e));  // not empty: a child failed and was reported already
+            }
+        }
+    };
+    struct stat st;
+    if (::fstatat(dirfd, name.c_str(), &st, AT_SYMLINK_NOFOLLOW) != 0) {
+        error(p, IoError(last_error()));
+        return;
+    }
+    if (S_ISDIR(st.st_mode)) {
+        if (report_progress) {
+            check_cancel();
+        }
+        if (before_listing) {
+            before_listing(p);
+        }
+        const int fd = ::openat(dirfd, name.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        if (fd < 0) {
+            const std::error_code e = last_error();
+            if (e == std::errc::too_many_symbolic_link_levels || e == std::errc::not_a_directory) {
+                unlink_entry(0);  // swapped for a link or a file since the stat: removed itself, never followed
+                if (report_progress) {
+                    advance(0, 1);
+                }
+                return;
+            }
+            error(p, IoError(e));
+        } else {
+            try {
+                delete_children_at(fd, p, report_progress);
+            } catch (...) {
+                ::close(fd);
+                throw;
+            }
+            ::close(fd);
+        }
+        if (report_progress) {
+            check_cancel();
+        }
+        unlink_entry(AT_REMOVEDIR);
+        if (report_progress) {
+            advance(0, 1);
+        }
+        return;
+    }
+    if (report_progress) {
+        check_cancel();
+        set_message(fs_util::to_utf8(p));
+    }
+    unlink_entry(0);
+    if (report_progress) {
+        advance(0, 1);
+    }
+}
+
+#endif
 
 // ---- Handle ----
 
@@ -1057,6 +1205,9 @@ void FileOperation::set_change_guard(ChangeGuard guard) {
 }
 void FileOperation::set_root_check(std::function<bool(const fs::path&)> check) {
     impl_->root_check = std::move(check);
+}
+void FileOperation::set_before_listing(std::function<void(const fs::path&)> hook) {
+    impl_->before_listing = std::move(hook);
 }
 void FileOperation::set_progress_listener(std::function<void(const Progress&)> listener) {
     impl_->listener = std::move(listener);

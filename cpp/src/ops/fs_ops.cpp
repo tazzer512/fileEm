@@ -343,7 +343,7 @@ void copy_symlink(const fs::path& src, const fs::path& dst) {
 #ifdef _WIN32
 
 void copy_file_exclusive(const fs::path& src, const fs::path& dst, const Attr& a, std::uint64_t chunk,
-                         const Checkpoint& checkpoint, const Progress& progress) {
+                         const Checkpoint& checkpoint, const Progress& progress, bool flush) {
     Handle in(
         CreateFileW(src.c_str(), GENERIC_READ, kShareAll, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
     if (!in.valid()) {
@@ -383,6 +383,9 @@ void copy_file_exclusive(const fs::path& src, const fs::path& dst, const Attr& a
                 progress(got);
             }
         }
+    }
+    if (flush && !FlushFileBuffers(out.get())) {
+        throw_last_error();
     }
     const FILETIME m = file_time_from_stamp(a.mtime);
     const FILETIME at = file_time_from_stamp(a.atime);
@@ -437,9 +440,21 @@ std::uint64_t copy_some(int in, int out, std::uint64_t len, bool& use_kernel, st
 }  // namespace
 
 void copy_file_exclusive(const fs::path& src, const fs::path& dst, const Attr& a, std::uint64_t chunk,
-                         const Checkpoint& checkpoint, const Progress& progress) {
-    Fd in(::open(src.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW));
+                         const Checkpoint& checkpoint, const Progress& progress, bool flush) {
+    // O_NONBLOCK: a FIFO swapped in since the stat must not block the open (or the reads)
+    Fd in(::open(src.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
     if (!in.valid()) {
+        throw_last_error();
+    }
+    struct stat st;
+    if (::fstat(in.get(), &st) != 0) {
+        throw_last_error();
+    }
+    if (!S_ISREG(st.st_mode)) {
+        throw IoError("Special file skipped (pipe, socket or device).");
+    }
+    const int status = ::fcntl(in.get(), F_GETFL);
+    if (status < 0 || ::fcntl(in.get(), F_SETFL, status & ~O_NONBLOCK) != 0) {
         throw_last_error();
     }
     Fd out(::open(dst.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600));
@@ -467,6 +482,9 @@ void copy_file_exclusive(const fs::path& src, const fs::path& dst, const Attr& a
     (void)::fchmod(out.get(), static_cast<mode_t>(a.mode & 0777));
     const timespec times[2] = {timespec_of(a.atime), timespec_of(a.mtime)};
     (void)::futimens(out.get(), times);
+    if (flush && ::fsync(out.get()) != 0) {
+        throw_last_error();
+    }
     out.close_checked();
 }
 

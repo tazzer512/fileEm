@@ -5,6 +5,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
+#include <limits>
 #include <mutex>
 #include <set>
 #include <string>
@@ -354,6 +355,49 @@ TEST_CASE("deletingALinkItselfKeepsItsTarget", "[ops][links]") {
     f.run(Kind::Delete, {link}, {});
     CHECK(!sys::exists_nofollow(link));
     CHECK(fs::exists(outside / "f"));
+}
+
+TEST_CASE("deleteNeverFollowsAFolderSwappedForALinkDuringTheWalk", "[ops][links][integrity]") {
+    if (!is_posix()) {
+        SKIP("symbolic links");
+    }
+    OpFixture f;
+    const fs::path outside = f.make("outside");
+    write_file(outside / "canary.txt", "keep me");
+    const fs::path sub = f.src / "sub";
+    fs::create_directory(sub);
+    write_file(sub / "a.txt", "a");
+    FileOperation op(Kind::Delete, {f.src}, {}, f.fail);
+    bool swapped = false;
+    op.set_before_listing([&](const fs::path& dir) {
+        if (!swapped && dir == sub) {  // checked as a folder, not listed yet
+            swapped = true;
+            fs::remove_all(sub);
+            fs::create_directory_symlink(outside, sub);
+        }
+    });
+    op.run();
+    CHECK(swapped);
+    CHECK(read_file(outside / "canary.txt") == "keep me");
+    CHECK(fs::exists(outside / "canary.txt"));
+    INFO(joined(op.handle().errors()));
+    CHECK(op.handle().errors().empty());  // the link is deleted as a link
+    CHECK(!sys::exists_nofollow(f.src));
+}
+
+TEST_CASE("aCopySourceSwappedForAFifoFailsInsteadOfBlocking", "[ops][integrity]") {
+    if (!is_posix()) {
+        SKIP("FIFOs");
+    }
+#ifndef _WIN32
+    OpFixture f;
+    const fs::path pipe = f.src / "pipe";
+    REQUIRE(::mkfifo(pipe.c_str(), 0600) == 0);
+    sys::Attr a;  // what the stat said before the swap
+    a.type = fs::file_type::regular;
+    a.size = 5;
+    CHECK_THROWS_AS(sys::copy_file_exclusive(pipe, f.dst / "out", a, 0, {}, {}), IoError);
+#endif
 }
 
 // ---- move ----
@@ -728,6 +772,34 @@ TEST_CASE("extractStopsAtTheDeclaredEntrySizeSoAZipBombCannotFillTheDisk", "[ops
     CHECK(!h.result().has_value());
     CHECK(tree(f.dst) == "bomb.zip");  // nothing placed
     f.check_no_temp_files();
+}
+
+TEST_CASE("declaredSizesThatAddUpPastTwoToThe64DoNotSlipPastTheFreeSpaceCheck", "[ops][archives]") {
+    OpFixture f;
+    std::vector<ZipEntrySpec> entries;
+    for (int i = 0; i < 4; ++i) {  // 4 x 2^62 wraps to 0
+        ZipEntrySpec e;
+        e.name = "e" + std::to_string(i);
+        e.data = "x";
+        e.zip64_size = std::uint64_t{1} << 62;
+        entries.push_back(e);
+    }
+    write_file(f.dst / "wrap.zip", build_zip(entries));
+    FileOperation op(Kind::Extract, {f.dst / "wrap.zip"}, f.dst, f.fail);
+    op.set_free_space([](const fs::path&) { return std::optional<std::uint64_t>(std::uint64_t{1} << 30); });
+    op.run();
+    INFO(op.handle().failure() << " / " << joined(op.handle().errors()));
+    CHECK(op.handle().failure().find("Not enough free space") != std::string::npos);
+    CHECK(tree(f.dst) == "wrap.zip");  // nothing extracted
+    f.check_no_temp_files();
+}
+
+TEST_CASE("saturatingAddStopsAtTheLargestValue", "[ops][archives]") {
+    constexpr std::uint64_t max = std::numeric_limits<std::uint64_t>::max();
+    CHECK(saturating_add(1, 2) == 3);
+    CHECK(saturating_add(max - 1, 1) == max);
+    CHECK(saturating_add(max, 1) == max);
+    CHECK(saturating_add(std::uint64_t{1} << 63, std::uint64_t{1} << 63) == max);
 }
 
 TEST_CASE("oneFailingArchiveDoesNotStopTheOthers", "[ops][archives]") {

@@ -71,9 +71,11 @@ using Checkpoint = std::function<void()>;
 /// Copies the contents of the regular file `src` into the new file `dst` (created exclusively, so an
 /// existing one is never touched) and gives it the permissions, modification and access times of `a`.
 /// Up to `chunk` bytes per step (0: the whole file in one go); `checkpoint` runs before and `progress`
-/// after every step. On failure the partly written `dst` is left for the caller to remove.
+/// after every step. With `flush` the copy is flushed to disk (fsync / FlushFileBuffers) on its own write
+/// handle before it is closed: on Windows a read-only copy can't be opened for writing again. On failure
+/// the partly written `dst` is left for the caller to remove.
 void copy_file_exclusive(const fs::path& src, const fs::path& dst, const Attr& a, std::uint64_t chunk,
-                         const Checkpoint& checkpoint, const Progress& progress);
+                         const Checkpoint& checkpoint, const Progress& progress, bool flush = false);
 
 /// Creates `dst` as a link with the same target text as `src`, with the link's own times.
 void copy_symlink(const fs::path& src, const fs::path& dst);

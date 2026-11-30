@@ -27,11 +27,7 @@ void flush_file(const std::filesystem::path& p) {
     const HANDLE h = CreateFileW(p.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                  nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) {
-        const auto e = last_error();
-        if (e == std::errc::permission_denied) {
-            return;  // a read-only copy cannot be opened for flushing on Windows
-        }
-        throw IoError(e);
+        throw_last_error();  // a file that can't be flushed is not durable (copies flush on their own handle)
     }
     const BOOL ok = FlushFileBuffers(h);
     const auto e = last_error();

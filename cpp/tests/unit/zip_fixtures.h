@@ -17,6 +17,8 @@ struct ZipEntrySpec {
     std::uint64_t zeros = 0;
     /// The size the headers claim (default: the real one).
     std::int64_t declared_size = -1;
+    /// Non-zero: the uncompressed size is declared in a zip64 extra field instead, with this value.
+    std::uint64_t zip64_size = 0;
 };
 
 namespace zip_detail {
@@ -47,6 +49,10 @@ inline void put16(std::string& out, std::uint32_t v) {
 inline void put32(std::string& out, std::uint32_t v) {
     put16(out, v & 0xFFFF);
     put16(out, v >> 16);
+}
+inline void put64(std::string& out, std::uint64_t v) {
+    put32(out, static_cast<std::uint32_t>(v & 0xFFFFFFFFu));
+    put32(out, static_cast<std::uint32_t>(v >> 32));
 }
 
 /// A raw deflate stream (one fixed-Huffman block) that inflates to `zeros` zero bytes: a literal 0,
@@ -131,29 +137,46 @@ inline std::string build_zip(const std::vector<ZipEntrySpec>& entries) {
             crc = crc32_update(0, reinterpret_cast<const unsigned char*>(e.data.data()), e.data.size());
         }
         const std::uint64_t real_size = e.zeros > 0 ? e.zeros : e.data.size();
+        const bool zip64 = e.zip64_size != 0;
         const std::uint32_t declared =
-            static_cast<std::uint32_t>(e.declared_size >= 0 ? static_cast<std::uint64_t>(e.declared_size) : real_size);
+            zip64 ? 0xFFFFFFFFu
+                  : static_cast<std::uint32_t>(e.declared_size >= 0 ? static_cast<std::uint64_t>(e.declared_size)
+                                                                     : real_size);
+        // zip64 extra fields: the local one holds both sizes, the central one only the one set to 0xFFFFFFFF
+        std::string local_extra;
+        std::string central_extra;
+        if (zip64) {
+            put16(local_extra, 0x0001);
+            put16(local_extra, 16);
+            put64(local_extra, e.zip64_size);
+            put64(local_extra, payload.size());
+            put16(central_extra, 0x0001);
+            put16(central_extra, 8);
+            put64(central_extra, e.zip64_size);
+        }
+        const std::uint32_t version = zip64 ? 45u : 20u;
         const std::uint32_t flags = e.utf8_flag ? 0x800u : 0u;
         const std::uint32_t method = e.zeros > 0 ? 8u : 0u;
         const std::uint32_t offset = static_cast<std::uint32_t>(out.size());
 
         out += "PK\x03\x04";
-        put16(out, 20);
+        put16(out, version);
         put16(out, flags);
         put16(out, method);
         put16(out, 0x6000);  // 12:00:00
         put16(out, 0x5221);  // 2021-09-01
         put32(out, crc);
-        put32(out, static_cast<std::uint32_t>(payload.size()));
+        put32(out, zip64 ? 0xFFFFFFFFu : static_cast<std::uint32_t>(payload.size()));
         put32(out, declared);
         put16(out, static_cast<std::uint32_t>(e.name.size()));
-        put16(out, 0);
+        put16(out, static_cast<std::uint32_t>(local_extra.size()));
         out += e.name;
+        out += local_extra;
         out += payload;
 
         central += "PK\x01\x02";
-        put16(central, 20);
-        put16(central, 20);
+        put16(central, version);
+        put16(central, version);
         put16(central, flags);
         put16(central, method);
         put16(central, 0x6000);
@@ -162,13 +185,14 @@ inline std::string build_zip(const std::vector<ZipEntrySpec>& entries) {
         put32(central, static_cast<std::uint32_t>(payload.size()));
         put32(central, declared);
         put16(central, static_cast<std::uint32_t>(e.name.size()));
-        put16(central, 0);
+        put16(central, static_cast<std::uint32_t>(central_extra.size()));
         put16(central, 0);
         put16(central, 0);
         put16(central, 0);
         put32(central, 0);
         put32(central, offset);
         central += e.name;
+        central += central_extra;
     }
     const std::uint32_t central_offset = static_cast<std::uint32_t>(out.size());
     out += central;
