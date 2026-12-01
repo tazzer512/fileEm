@@ -570,7 +570,10 @@ Built like the other systems from `cpp/` (`cmake --preset macos-clang-release`, 
 
 - Folder watching: FSEvents (`platform/dir_watcher_mac.cpp`), one stream per watched folder with file events. FSEvents
   reports a whole tree, so only events about the folder or a direct child count (`fsevent_concerns`, tested on every
-  OS). Streams are stopped on their dispatch queue, never on the caller's thread.
+  OS). Streams are stopped on their dispatch queue, never on the caller's thread. FSEvents also delivers changes from
+  just before a stream started: an event about an item whose ctime is older than the stream is dropped as stale.
+  Only folders are watched (FSEvents would take a file). `DirWatcher::events()` lists each FSEvents event with its
+  flags.
 - Trash: `NSFileManager trashItemAtURL` (`ops/trash_mac.mm`, the only Objective-C++ file; ARC on). Copies are flushed
   with `F_FULLFSYNC` (fsync alone leaves them in the drive's cache); no batched syncfs, one flush per file.
 - Drives: the entries of `/Volumes` (`platform/volumes_mac.cpp` over the toolkit-free `volumes::mac_volumes`): the one
@@ -578,11 +581,22 @@ Built like the other systems from `cpp/` (`cmake --preset macos-clang-release`, 
   `diskutil eject <volume>` (the whole disk).
 - Shell: `open` (default application), `open -R` (show in Finder), `open -a Terminal <folder>`; "Finder" in menus.
 - Keys: Qt's Control is the Cmd key, so every Ctrl shortcut is Cmd; Cmd+Down opens, Cmd+Up goes up, Cmd+Backspace
-  deletes (`MainWindow::mac_keys`, switched on in a Linux test with `set_mac_keys_for_tests`).
+  deletes. Explorer's Ctrl+arrows (focus without selecting) and Ctrl+Space (mark) are on the physical Ctrl key (Qt's
+  Meta) in the list and the grid. All in `ui/mac_keys`, switched on in Linux tests with `set_for_tests`; the BDD
+  driver presses the physical Ctrl for such "Ctrl+" steps on macOS.
+- Apple's libc++: `std::jthread` / `stop_token` need `-fexperimental-library` (top-level `CMakeLists.txt`); there is
+  no floating-point `from_chars` (use `chars::from_chars`, `strtod_l` in the C locale there) and no
+  `std::chrono::clock_cast` (use `file_time::to_file_clock`); floating-point `to_chars` needs macOS 13.3, the
+  deployment target. The file clock counts in `__int128`, which Catch2 can't print: compare `mtime_ns`.
+- Darwin aborts where Linux lets undefined behaviour pass: a mutex or condition variable destroyed while a thread
+  still wakes from it gives "mutex lock failed: Invalid argument". State a left-behind thread waits on is shared
+  (`shared_ptr`) with that thread. `FILEEM_BDD_TRACE=1` (on in the macOS CI job) names each scenario before it runs,
+  so a crash shows which one.
 - Settings live in `~/Library/Application Support/fileEm`; the Videos place is `~/Movies`.
 - Package: `fileEm.app` (bundle id `com.fileem.FileEm`, `src/app/macos/Info.plist.in`, `src/packaging/fileem.icns`).
   `cmake --install build/macos-clang-release --component fileem --prefix "$PWD/build/dist"` runs macdeployqt and signs
-  the bundle ad hoc (Apple Silicon runs nothing unsigned); `FILEEM_DIST="$PWD/build/dist" packaging/macos/make-dmg.sh`
+  the bundle ad hoc (Apple Silicon runs nothing unsigned; the executable's install rpath is
+  `@executable_path/../Frameworks`, where macdeployqt puts Qt); `FILEEM_DIST="$PWD/build/dist" packaging/macos/make-dmg.sh`
   writes `fileem-qt-<version>-macos-arm64.dmg` and `.zip`. Not notarized: the first start needs right-click → Open
   (or `xattr -dr com.apple.quarantine fileEm.app`).
 - Tests: `@linux` scenarios run on macOS too (most are POSIX, or pure functions with Linux input); the ones about Linux

@@ -786,11 +786,16 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
 
 ### macOS (after M16)
 
-- **Status**: in progress (2026-12-01). The plan targeted Windows 11 and Linux; macOS on Apple Silicon was added after
+- **Status**: done in CI (2026-12-01): the `macos-15` job builds warning free, passes all 584 unit/BDD tests and
+  packages a signed (ad hoc) `fileEm.app` as dmg + zip that starts. Not yet tried on a real Mac by hand. The plan targeted Windows 11 and Linux; macOS on Apple Silicon was added after
   M16 on request. The POSIX code assumed Linux; macOS gets its own watcher (FSEvents), Trash (NSFileManager), drive
   list (`/Volumes`) and eject (`diskutil`), `open`/`open -R`/Terminal.app, Java's Cmd keys, the settings folder in
   `~/Library/Application Support`, and `fileEm.app` (macdeployqt, ad-hoc signature, dmg + zip). CI: `macos-15`. Details:
   `CPP.md` → "macOS". The spec is unchanged: no scenario is macOS-only, and `@linux` scenarios run there too.
+- **Lessons**: Apple's libc++ lacks floating-point `from_chars`, `clock_cast` and (without `-fexperimental-library`)
+  `jthread`; Darwin aborts on a mutex destroyed under a waking thread, which Linux let pass in two tests; FSEvents
+  reports changes from before a stream started (dropped by ctime); APFS takes UTF-8 names only; Cmd+arrows are
+  Finder's, so Explorer's Ctrl+arrows go on the physical Ctrl key. Details in `CPP.md` → "macOS".
 - **Not done**: a Developer ID signature and notarization (needs an Apple account); Intel Macs; Finder's own
   clipboard and drag formats beyond `text/uri-list` (Cut from Finder is not a thing; our Cut works between fileEm
   windows).
