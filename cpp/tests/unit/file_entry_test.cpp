@@ -19,7 +19,6 @@ TEST_CASE("readsRegularFile", "[file_entry]") {
     TempDir dir;
     const fs::path f = dir / "Report.PDF";
     write_file(f, "12345");
-    const FileTime when{std::chrono::milliseconds(1'000'000'000'000)};
     fs::last_write_time(f, fileem::file_time::to_file_clock(1'000'000'000'000));
     const FileEntry e = FileEntry::read(f);
     CHECK(e.name() == "Report.PDF");
