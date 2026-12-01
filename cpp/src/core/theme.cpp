@@ -1,4 +1,5 @@
 #include "core/theme.h"
+#include "core/chars.h"
 
 #include <algorithm>
 #include <cctype>
@@ -39,7 +40,7 @@ std::optional<std::vector<double>> numbers(std::string_view s) {
         const auto comma = s.find(',');
         const std::string_view part = trim(s.substr(0, comma));
         double v = 0;
-        const auto [end, ec] = std::from_chars(part.data(), part.data() + part.size(), v);
+        const auto [end, ec] = fileem::chars::from_chars(part.data(), part.data() + part.size(), v);
         if (part.empty() || ec != std::errc() || end != part.data() + part.size()) {
             return std::nullopt;
         }

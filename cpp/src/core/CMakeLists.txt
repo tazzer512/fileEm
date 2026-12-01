@@ -6,6 +6,7 @@ add_library(fileem_core STATIC
     app_info.cpp
     autosave.cpp
     bookmarks.cpp
+    chars.cpp
     columns.cpp
     grid_layout.cpp
     dnd.cpp

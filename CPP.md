@@ -27,7 +27,7 @@ not signed with a Developer ID.
 - **vcpkg instead** (`-DFILEEM_SYSTEM_QT=OFF`, with `CMAKE_TOOLCHAIN_FILE` of vcpkg): `vcpkg.json`
   lists the planned dependencies (qtbase, catch2, minizip-ng, openjpeg, zlib-ng). Building qtbase
   from source takes long without a binary cache, so CI uses the official Qt binaries.
-- macOS (Apple Silicon, macOS 12+): Xcode's command line tools, `brew install cmake ninja`, and Qt through aqtinstall:
+- macOS (Apple Silicon, macOS 13.3+: floating-point `std::to_chars` needs it): Xcode's command line tools, `brew install cmake ninja`, and Qt through aqtinstall:
   `aqt install-qt mac desktop 6.8.3 clang_64 -m qtmultimedia -O ~/Qt` (CMake finds `~/Qt/6.8.*/macos`).
 - Windows: configure from a "x64 Native Tools" / Developer prompt (the presets use `cl` + Ninja).
 - Linux, running the app: Qt's own libraries come with the aqtinstall download; the system needs
@@ -46,7 +46,7 @@ build/linux-gcc-debug/src/app/fileem          # the app, with your own settings 
 
 - Presets: `linux-gcc-debug|release`, `linux-clang-debug|release`, `linux-asan` (GCC debug with
   AddressSanitizer + UBSan; leak detection off), `windows-msvc-debug|release`, `macos-clang-debug|release` (arm64,
-  macOS 12+; the app is `build/<preset>/src/app/fileEm.app`). Test presets have
+  macOS 13.3+; the app is `build/<preset>/src/app/fileEm.app`). Test presets have
   the same names and set `QT_QPA_PLATFORM=offscreen`.
 - Warnings are errors for our targets only (`cmake/Warnings.cmake`: `-Wall -Wextra -Wpedantic
   -Werror`, MSVC `/W4 /WX /permissive- /utf-8`); third-party code from FetchContent is not

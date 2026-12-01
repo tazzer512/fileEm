@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "core/os.h"
+#include "core/chars.h"
 #include "driver.h"
 #include "session_state.h"
 #include "steps.h"
@@ -42,7 +43,7 @@ SessionWorld& sw(World& w) {
 // Locale independent (Qt sets the user's locale, where "0.25" would read as 0).
 double number(const std::string& text) {
     double value = 0;
-    const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+    const auto result = fileem::chars::from_chars(text.data(), text.data() + text.size(), value);
     if (result.ec != std::errc() || result.ptr != text.data() + text.size()) {
         throw std::runtime_error("not a number: " + text);
     }

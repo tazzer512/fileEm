@@ -10,6 +10,7 @@
 #include <fstream>
 
 #include "../../fixtures/fixtures_qt.h"
+#include "core/chars.h"
 #include "core/fs_util.h"
 #include "core/preview_zoom.h"
 #include "ui/explorer_side.h"
@@ -64,7 +65,7 @@ void wait_loaded(World& w) {
 /// "1.25" as a number whatever the locale (std::stod reads a comma-decimal locale's "1.25" as 1).
 double number(const std::string& text) {
     double v = 0;
-    const auto r = std::from_chars(text.data(), text.data() + text.size(), v);
+    const auto r = fileem::chars::from_chars(text.data(), text.data() + text.size(), v);
     expect(r.ec == std::errc(), "\"" + text + "\" is not a number");
     return v;
 }

@@ -2,6 +2,7 @@ include(Catch)
 
 add_executable(fileem_unit_tests
     address_test.cpp
+    chars_test.cpp
     app_info_test.cpp
     autosave_test.cpp
     bookmarks_test.cpp

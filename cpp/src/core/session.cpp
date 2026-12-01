@@ -1,4 +1,5 @@
 #include "core/session.h"
+#include "core/chars.h"
 
 #include <charconv>
 #include <cmath>
@@ -263,7 +264,7 @@ double Session::get_double(std::string_view key, double def) const {
         }
     }
     double result = 0;
-    const auto r = std::from_chars(begin, end, result);
+    const auto r = fileem::chars::from_chars(begin, end, result);
     return r.ec == std::errc() && r.ptr == end && begin != end ? result : def;
 }
 

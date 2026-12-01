@@ -1,4 +1,5 @@
 #include "core/view_mode.h"
+#include "core/chars.h"
 
 #include <algorithm>
 #include <charconv>
@@ -171,7 +172,7 @@ SizeSteps SizeSteps::restore(std::string_view state) {
         }
         const Mode m = by_id(id);
         double value = 0;
-        const auto parsed = std::from_chars(number.data(), number.data() + number.size(), value);
+        const auto parsed = fileem::chars::from_chars(number.data(), number.data() + number.size(), value);
         if (parsed.ec != std::errc() || parsed.ptr != number.data() + number.size()) {
             continue;
         }
