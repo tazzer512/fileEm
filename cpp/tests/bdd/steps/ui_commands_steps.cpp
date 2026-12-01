@@ -4,6 +4,10 @@
 #include <QElapsedTimer>
 #include <filesystem>
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 #include "core/fs_util.h"
 #include "ops_state.h"
 #include "ui/main_window.h"
