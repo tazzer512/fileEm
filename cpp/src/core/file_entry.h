@@ -21,6 +21,10 @@ namespace file_time {
 FileTime from_unix(std::int64_t sec, std::int64_t nsec);
 /// Windows FILETIME ticks (100 ns since 1601); 0 means "not set" and gives no time.
 std::optional<FileTime> from_windows_ticks(std::uint64_t ticks);
+/// The std::filesystem time of `unix_ms` milliseconds since 1970 (for fs::last_write_time). Milliseconds: nanoseconds
+/// overflow on the way to MSVC's file clock epoch (1601). MSVC's file clock has no from_sys (clock_cast), libc++ has
+/// no clock_cast (its file clock counts from 1970).
+std::filesystem::file_time_type to_file_clock(std::int64_t unix_ms);
 }  // namespace file_time
 
 class FileEntry {

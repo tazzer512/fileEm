@@ -10,6 +10,7 @@
 #include <system_error>
 
 #include "core/formats.h"
+#include "core/file_entry.h"
 #include "steps.h"
 #include "world.h"
 
@@ -96,12 +97,7 @@ const fileem::bdd::Step file_time_step("a file {string} of {int} bytes modified 
                                        [](World& w, const StepArgs& a) {
                                            const fs::path p = w.path(a.str(0));
                                            write_text(p, std::string(static_cast<std::size_t>(a.integer(1)), 'x'));
-                                           // milliseconds, not FileTime's nanoseconds: those overflow on the way to
-                                           // MSVC's file clock epoch (1601); clock_cast: that clock has no from_sys
-                                           const std::chrono::sys_time<std::chrono::milliseconds> when{
-                                               std::chrono::milliseconds(std::stoll(a.str(2)))};
-                                           fs::last_write_time(p, std::chrono::time_point_cast<fs::file_time_type::duration>(
-                                                                      std::chrono::clock_cast<fs::file_time_type::clock>(when)));
+                                           fs::last_write_time(p, fileem::file_time::to_file_clock(std::stoll(a.str(2))));
                                        });
 
 const fileem::bdd::Step files_step("the files:", [](World& w, const StepArgs& a) {

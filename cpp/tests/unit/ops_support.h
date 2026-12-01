@@ -16,6 +16,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/file_entry.h"
 #include "core/fs_util.h"
 #include "core/os.h"
 #include "ops/file_operation.h"
@@ -111,8 +112,13 @@ inline bool wait_for(const std::function<bool()>& condition, std::chrono::millis
 }
 
 inline void set_mtime(const fs::path& p, std::int64_t unix_ms) {
-    const auto sys = std::chrono::sys_time<std::chrono::milliseconds>(std::chrono::milliseconds(unix_ms));
-    fs::last_write_time(p, std::chrono::time_point_cast<fs::file_time_type::duration>(std::chrono::clock_cast<fs::file_time_type::clock>(sys)));  // clock_cast: MSVC's file clock has no from_sys
+    fs::last_write_time(p, fileem::file_time::to_file_clock(unix_ms));
+}
+
+/// A file's modification time in nanoseconds since its clock's epoch (Catch2 can't print libc++'s 128-bit one).
+inline long long mtime_ns(const fs::path& p) {
+    return static_cast<long long>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(fs::last_write_time(p).time_since_epoch()).count());
 }
 
 inline bool running_as_root() {

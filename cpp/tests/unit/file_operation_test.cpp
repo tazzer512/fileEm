@@ -71,8 +71,8 @@ TEST_CASE("copiesTreesByteForByteAndKeepsModificationTimes", "[ops][copy]") {
     CHECK(tree(f.dst) == "a.bin,empty,sub,sub/b.txt,sub/deep,sub/deep/big.bin");
     CHECK(read_file(f.dst / "a.bin") == small);
     CHECK(read_file(f.dst / "sub/deep/big.bin") == read_file(f.src / "sub/deep/big.bin"));
-    CHECK(fs::last_write_time(f.dst / "a.bin") == fs::last_write_time(f.src / "a.bin"));
-    CHECK(fs::last_write_time(f.dst / "sub/deep/big.bin") == fs::last_write_time(f.src / "sub/deep/big.bin"));
+    CHECK(mtime_ns(f.dst / "a.bin") == mtime_ns(f.src / "a.bin"));
+    CHECK(mtime_ns(f.dst / "sub/deep/big.bin") == mtime_ns(f.src / "sub/deep/big.bin"));
     CHECK(fs::exists(f.src / "sub/deep/big.bin"));  // copy keeps the source
     check_progress_complete(h);
     f.check_no_temp_files();
@@ -1223,8 +1223,8 @@ TEST_CASE("directoryTimesAreKeptByACopy", "[ops][copy]") {
     set_mtime(f.src / "d", 1'500'000'000'000LL);
     set_mtime(f.src / "d/inner", 1'500'000'000'000LL);
     f.run(Kind::Copy, {f.src / "d"}, f.dst);
-    CHECK(fs::last_write_time(f.dst / "d") == fs::last_write_time(f.src / "d"));
-    CHECK(fs::last_write_time(f.dst / "d/inner") == fs::last_write_time(f.src / "d/inner"));
+    CHECK(mtime_ns(f.dst / "d") == mtime_ns(f.src / "d"));
+    CHECK(mtime_ns(f.dst / "d/inner") == mtime_ns(f.src / "d/inner"));
 }
 
 TEST_CASE("extractReadsLegacyAndUtf8EntryNames", "[ops][archives]") {

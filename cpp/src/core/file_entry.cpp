@@ -173,6 +173,17 @@ std::string posix_owner(std::uint32_t uid) {
 
 namespace file_time {
 
+fs::file_time_type to_file_clock(std::int64_t unix_ms) {
+    const std::chrono::milliseconds ms(unix_ms);
+#if defined(_LIBCPP_VERSION)
+    return fs::file_time_type(std::chrono::duration_cast<fs::file_time_type::duration>(ms));
+#else
+    const std::chrono::sys_time<std::chrono::milliseconds> sys(ms);
+    return std::chrono::time_point_cast<fs::file_time_type::duration>(
+        std::chrono::clock_cast<fs::file_time_type::clock>(sys));
+#endif
+}
+
 FileTime from_unix(std::int64_t sec, std::int64_t nsec) {
     using ns = std::chrono::nanoseconds;
     constexpr std::int64_t kMax = std::numeric_limits<std::int64_t>::max();
