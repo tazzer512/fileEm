@@ -16,6 +16,7 @@
 #include "ui/dnd.h"
 #include "ui/qt_text.h"
 #include "ui/mdi.h"
+#include "ui/mac_keys.h"
 
 namespace fileem::ui {
 
@@ -612,6 +613,14 @@ void FileGrid::band_end() {
 // ---- keys ----
 
 void FileGrid::keyPressEvent(QKeyEvent* event) {
+    if (mac_keys::is_explorer_ctrl(*event)) {
+        // the Mac's physical Ctrl key: Explorer's Ctrl+arrows and Ctrl+Space (Cmd+arrows are Finder's)
+        QKeyEvent ctrl(event->type(), event->key(), mac_keys::as_explorer(event->modifiers()), event->text(),
+                       event->isAutoRepeat(), static_cast<ushort>(event->count()));
+        keyPressEvent(&ctrl);
+        event->setAccepted(ctrl.isAccepted());
+        return;
+    }
     const auto mods = event->modifiers();
     const int key = event->key();
     const QString typed = event->text();

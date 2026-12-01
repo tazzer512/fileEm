@@ -769,3 +769,28 @@ TEST_CASE("the macOS keys: Cmd+Down opens, Cmd+Up goes up, only on macOS", "[ui]
     f.key(Qt::Key_Up, Qt::ControlModifier);
     REQUIRE(wait_for([&] { return f.tab()->current_dir() == f.dir && !f.tab()->navigating(); }));
 }
+
+TEST_CASE("the macOS keys: the Ctrl key moves the focus and marks, as Ctrl does in Explorer", "[ui][qt][keys]") {
+    // Cmd+arrows are Finder's keys, so Explorer's Ctrl+arrows and Ctrl+Space are on the Mac's Ctrl key (Qt's Meta)
+    Fixture f;
+    write(f.dir / "a.txt");
+    write(f.dir / "b.txt");
+    write(f.dir / "c.txt");
+    f.start();
+    struct Reset {
+        ~Reset() { ui::MainWindow::set_mac_keys_for_tests(std::nullopt); }
+    } reset;
+    ui::MainWindow::set_mac_keys_for_tests(true);
+    f.tab()->focus_table();
+    f.type("a");
+    REQUIRE(f.selected() == Names{"a.txt"});
+    f.key(Qt::Key_Down, Qt::MetaModifier);
+    CHECK(f.selected() == Names{"a.txt"});  // only the focus moved
+    f.key(Qt::Key_Space, Qt::MetaModifier);
+    CHECK(f.selected() == Names{"a.txt", "b.txt"});
+
+    f.view(Mode::List);  // the grid too
+    f.key(Qt::Key_Down, Qt::MetaModifier);
+    f.key(Qt::Key_Space, Qt::MetaModifier);
+    CHECK(f.selected() == Names{"a.txt", "b.txt", "c.txt"});
+}

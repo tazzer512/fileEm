@@ -1,6 +1,5 @@
 #include "ui/main_window.h"
 
-#include <atomic>
 
 #include <QAbstractSpinBox>
 #include <QActionGroup>
@@ -45,6 +44,7 @@
 #include "ui/qt_text.h"
 #include "ui/themes.h"
 #include "ui/mdi.h"
+#include "ui/mac_keys.h"
 
 namespace fileem::ui {
 
@@ -604,17 +604,12 @@ std::string taken_message(const std::string& name) {
 
 }  // namespace
 
-namespace {
-std::atomic<int> g_mac_keys{-1};  // -1: the OS decides
-}  // namespace
-
 bool MainWindow::mac_keys() {
-    const int forced = g_mac_keys.load();
-    return forced >= 0 ? forced == 1 : os::is_mac();
+    return ui::mac_keys::on();
 }
 
 void MainWindow::set_mac_keys_for_tests(std::optional<bool> on) {
-    g_mac_keys = on ? (*on ? 1 : 0) : -1;
+    ui::mac_keys::set_for_tests(on);
 }
 
 void MainWindow::set_name_job_hook_for_tests(NameJobHook hook) {
@@ -1440,7 +1435,8 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
     } else if (!typing) {
         if (key == Qt::Key_Tab && !shortcut && !alt && !shift && dual_ && (in_list || in_tree)) {
             action = [this] { switch_side(); };
-        } else if (in_list && key == Qt::Key_Space && !shortcut && !alt && !shift && !tab()->table()->typing_ahead()) {
+        } else if (in_list && key == Qt::Key_Space && !shortcut && !alt && !shift && !(mac && (mods & Qt::MetaModifier)) &&
+                   !tab()->table()->typing_ahead()) {  // the Mac's Ctrl+Space is the list's own (mac_keys)
             action = [this] { tab()->toggle_focused(); };  // a space within a typed name goes to type-ahead
         } else if (shortcut && !alt && (key == Qt::Key_Equal || key == Qt::Key_Plus)) {
             action = [this] { tab()->resize_items(+1); };  // icon views and Tiles only; a no-op elsewhere

@@ -15,6 +15,7 @@
 #include "core/text.h"
 #include "ui/dnd.h"
 #include "ui/qt_text.h"
+#include "ui/mac_keys.h"
 
 namespace fileem::ui {
 
@@ -408,6 +409,14 @@ void FileTable::type_character(const QString& typed) {
 }
 
 void FileTable::keyPressEvent(QKeyEvent* event) {
+    if (mac_keys::is_explorer_ctrl(*event)) {
+        // the Mac's physical Ctrl key: Explorer's Ctrl+arrows and Ctrl+Space (Cmd+arrows are Finder's)
+        QKeyEvent ctrl(event->type(), event->key(), mac_keys::as_explorer(event->modifiers()), event->text(),
+                       event->isAutoRepeat(), static_cast<ushort>(event->count()));
+        keyPressEvent(&ctrl);
+        event->setAccepted(ctrl.isAccepted());
+        return;
+    }
     const QString typed = event->text();
     const auto mods = event->modifiers();
     if (event->key() == Qt::Key_Menu || (event->key() == Qt::Key_F10 && (mods & Qt::ShiftModifier))) {

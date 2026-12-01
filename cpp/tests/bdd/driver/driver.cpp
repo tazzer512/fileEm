@@ -4,6 +4,7 @@
 #include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMouseEvent>
@@ -25,6 +26,7 @@
 #include "core/text.h"
 #include "ops/trash.h"
 #include "platform/shell.h"
+#include "ui/mac_keys.h"
 #include "ui/dnd.h"
 #include "ui/file_grid.h"
 #include "ui/file_tab.h"
@@ -331,7 +333,17 @@ void Driver::press_in(QWidget& window, const std::string& keys) {
     if (w == nullptr) {
         throw std::runtime_error("the window is not on screen");
     }
-    QTest::keyClick(w, key_named(key), mods);
+    const Qt::Key code = key_named(key);
+    // The scenarios are written for Explorer's keyboard. On a Mac its Ctrl+arrows and Ctrl+Space are on the physical
+    // Ctrl key (Qt's Meta there), while Ctrl in shortcuts (Ctrl+A, Ctrl+C) is Cmd (Qt's Control): see ui/mac_keys.
+    if (fileem::ui::mac_keys::on() && (mods & Qt::ControlModifier)) {
+        const QKeyEvent probe(QEvent::KeyPress, code,
+                              (mods & ~Qt::KeyboardModifiers(Qt::ControlModifier)) | Qt::MetaModifier);
+        if (fileem::ui::mac_keys::is_explorer_ctrl(probe)) {
+            mods = probe.modifiers();
+        }
+    }
+    QTest::keyClick(w, code, mods);
     QCoreApplication::processEvents();
 }
 
