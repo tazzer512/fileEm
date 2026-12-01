@@ -9,6 +9,7 @@
 #include <string>
 
 #include "core/app_info.h"
+#include "core/os.h"
 #include "temp_dir.h"
 
 using fileem::testing::TempDir;
@@ -63,6 +64,9 @@ fs::path stand_in(const fs::path& dir, const std::string& says = "stand-in") {
 }  // namespace
 
 TEST_CASE("install.sh refuses without an app folder and installs nothing", "[packaging]") {
+    if (!fileem::os::is_linux()) {
+        SKIP("the Linux packaging scripts");
+    }
     TempDir tmp;
     const fs::path data = tmp.path() / "share";
     const Ran r = shell("XDG_DATA_HOME=" + quoted(data) + " FILEEM_DIST=" + quoted(tmp.path() / "missing") + " bash " +
@@ -73,6 +77,9 @@ TEST_CASE("install.sh refuses without an app folder and installs nothing", "[pac
 }
 
 TEST_CASE("installing again replaces the app folder and leaves no temp copy", "[packaging]") {
+    if (!fileem::os::is_linux()) {
+        SKIP("the Linux packaging scripts");
+    }
     TempDir tmp;
     const fs::path data = tmp.path() / "share";
     const std::string env = "XDG_DATA_HOME=" + quoted(data) + " FILEEM_DIST=" + quoted(tmp.path() / "dist") + " ";
@@ -91,6 +98,9 @@ TEST_CASE("installing again replaces the app folder and leaves no temp copy", "[
 }
 
 TEST_CASE("the .deb holds the app folder, the entry and the icons, owned by root, with the version", "[packaging]") {
+    if (!fileem::os::is_linux()) {
+        SKIP("the Linux packaging scripts");
+    }
     if (shell("command -v dpkg-deb").code != 0) {
         SKIP("no dpkg-deb here");
     }
@@ -120,6 +130,18 @@ TEST_CASE("the .deb holds the app folder, the entry and the icons, owned by root
     REQUIRE(shell("dpkg-deb -x " + quoted(deb) + " " + quoted(x)).code == 0);
     CHECK(read(x / "usr/share/applications" / (id + ".desktop")).find("Exec=/opt/fileem-qt/bin/fileem %f") !=
           std::string::npos);
+}
+
+TEST_CASE("the macOS bundle carries the app id and version", "[packaging]") {
+    // the Dock, Finder and the Rust app's bundle know fileEm by this id: Info.plist must not drift from app_id()
+    const std::string cmake = read(fs::path(FILEEM_REPO_ROOT) / "cpp" / "src" / "app" / "CMakeLists.txt");
+    CHECK(cmake.find("set(FILEEM_APP_ID \"" + std::string(fileem::app_info::app_id()) + "\")") != std::string::npos);
+    const std::string plist = read(fs::path(FILEEM_REPO_ROOT) / "cpp" / "src" / "app" / "macos" / "Info.plist.in");
+    CHECK(plist.find("<key>CFBundleIdentifier</key><string>@FILEEM_APP_ID@</string>") != std::string::npos);
+    CHECK(plist.find("<key>CFBundleShortVersionString</key><string>@PROJECT_VERSION@</string>") != std::string::npos);
+    CHECK(plist.find("<key>CFBundleExecutable</key><string>fileEm</string>") != std::string::npos);
+    CHECK(cmake.find("OUTPUT_NAME fileEm") != std::string::npos);
+    CHECK(fs::exists(fs::path(FILEEM_REPO_ROOT) / "src" / "packaging" / "fileem.icns"));
 }
 
 #endif

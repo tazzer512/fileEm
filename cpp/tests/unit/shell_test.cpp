@@ -117,6 +117,24 @@ TEST_CASE("linuxPassesTheFolderToKnownTerminals", "[platform][shell]") {
     CHECK(!Shell::terminal_command(kDir, "   ", only({}), Os::Linux));
 }
 
+TEST_CASE("macAlwaysHasTerminalApp", "[platform][shell]") {
+    // Java's ShellTest.macAndWindowsAlwaysHaveATerminal: Terminal.app through `open`, nothing to look up
+    CHECK(*Shell::terminal_command(kDir, "foot", only({}), Os::Mac) ==
+          std::vector<std::string>{"open", "-a", "Terminal", "/work/dir"});
+    CHECK(*Shell::terminal_command(kDir, "", only({}), Os::Windows) ==
+          std::vector<std::string>{"cmd.exe", "/c", "start", "cmd.exe"});
+}
+
+TEST_CASE("theFileManagerIsNamedPerSystem", "[platform][shell]") {
+    CHECK(Shell::file_manager_name(Os::Windows) == "Explorer");
+    CHECK(Shell::file_manager_name(Os::Mac) == "Finder");
+    CHECK(Shell::file_manager_name(Os::Linux) == "file manager");
+}
+
+TEST_CASE("finderRevealsTheItemAsOneArgument", "[platform][shell]") {
+    CHECK(Shell::reveal_mac_command("/Users/u/a b;c.txt") == std::vector<std::string>{"open", "-R", "/Users/u/a b;c.txt"});
+}
+
 TEST_CASE("semicolonsInAFolderForWindowsTerminalAreEscaped", "[platform][shell]") {
     CHECK(Shell::windows_terminal_escape("C:\\a;calc") == "C:\\a\\;calc");
     CHECK(Shell::windows_terminal_escape("C:\\Users\\me") == "C:\\Users\\me");
@@ -170,6 +188,12 @@ TEST_CASE("openAndRevealGoThroughArgumentLists", "[platform][shell]") {
         // Explorer selects the item itself, from its own command line
         CHECK(launcher.ran().empty());
         CHECK(launcher.started()[0] == std::vector<std::string>{Shell::reveal_command_line(odd)});
+        return;
+    }
+    if (os::is_mac()) {
+        // Finder selects the item itself: `open -R`, no D-Bus
+        CHECK(launcher.ran().empty());
+        CHECK(launcher.started()[0] == std::vector<std::string>{"open", "-R", "/tmp/a b&c;'q\".txt"});
         return;
     }
     const auto ran = launcher.ran();

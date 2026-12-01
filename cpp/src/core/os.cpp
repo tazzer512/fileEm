@@ -86,6 +86,9 @@ fs::path config_dir() {
         const std::string app_data = env("APPDATA");
         return (!app_data.empty() ? fs::path(app_data) : home()) / "fileEm";
     }
+    if (is_mac()) {
+        return home() / "Library" / "Application Support" / "fileEm";
+    }
     const std::string xdg = env("XDG_CONFIG_HOME");
     const fs::path base = !xdg.empty() ? fs::path(xdg) : home() / ".config";
     return base / "fileem";

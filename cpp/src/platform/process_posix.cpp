@@ -1,4 +1,4 @@
-// Starting programs on Linux: fork + exec with an argument vector. The program never goes through
+// Starting programs on Linux and macOS: fork + exec with an argument vector. The program never goes through
 // a shell. Only async-signal-safe calls run between fork and exec.
 #include <fcntl.h>
 #include <poll.h>
@@ -11,6 +11,7 @@
 #include <cstring>
 
 #include "core/fs_util.h"
+#include "core/posix_pipe.h"
 #include "platform/process.h"
 
 namespace fileem::platform {
@@ -67,7 +68,7 @@ public:
         auto args = c_args(argv);
         const std::string dir = cwd.empty() ? std::string() : cwd.string();
         int err_pipe[2];
-        if (::pipe2(err_pipe, O_CLOEXEC) != 0) {
+        if (posix::cloexec_pipe(err_pipe) != 0) {
             return exec_error(argv[0], errno);
         }
         const pid_t pid = ::fork();
@@ -107,11 +108,11 @@ public:
         auto args = c_args(argv);
         int out_pipe[2];
         int err_pipe[2];
-        if (::pipe2(out_pipe, O_CLOEXEC) != 0) {
+        if (posix::cloexec_pipe(out_pipe) != 0) {
             result.error = exec_error(argv[0], errno);
             return result;
         }
-        if (::pipe2(err_pipe, O_CLOEXEC) != 0) {
+        if (posix::cloexec_pipe(err_pipe) != 0) {
             result.error = exec_error(argv[0], errno);
             ::close(out_pipe[0]);
             ::close(out_pipe[1]);
@@ -189,7 +190,11 @@ public:
     }
 
     std::string open_file(const std::filesystem::path& p) override {
+#if defined(__APPLE__)
+        return start({"open", fs_util::to_utf8(p)}, {});  // LaunchServices: the default application
+#else
         return start({"xdg-open", fs_util::to_utf8(p)}, {});
+#endif
     }
 };
 

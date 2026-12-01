@@ -1,6 +1,7 @@
 // Port of VolumesTest, plus the poller, the size lookup with its timeout and the ejector.
 #include "platform/volumes.h"
 
+#include <algorithm>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <condition_variable>
@@ -100,6 +101,45 @@ TEST_CASE("linuxEjectUnmountsEveryPartitionThenPowersOffTheDisk", "[platform][vo
           Cmds{{"gio", "mount", "--eject", root.string()}});  // no device: gio
     CHECK(linux_eject_commands(root, devs, "/dev/sdb", installed({"umount"})) == Cmds{{"umount", root.string()}});
     CHECK(linux_eject_commands(root, devs, "/dev/sdb", installed({})).empty());
+}
+
+TEST_CASE("macVolumesNameTheSystemVolumeAfterTheBootEntryAndListTheOthersByName", "[platform][volumes]") {
+    // Java's Volumes.mac(): /Volumes' entries, the one that is "/" names the system volume
+    std::vector<fs::path> asked;
+    const auto info = [&](const fs::path& root) -> std::optional<StoreInfo> {
+        asked.push_back(root);
+        StoreInfo i;
+        i.free = 1;
+        i.total = 2;
+        return i;
+    };
+    const auto vols = mac_volumes({{"STICK", false, "msdos"},
+                                   {"Macintosh HD", true, "apfs"},
+                                   {".timemachine", false, "apfs"},
+                                   {"Share", false, "smbfs"}},
+                                  info);
+    REQUIRE(vols.size() == 3);
+    CHECK(vols[0].root == fs::path("/"));
+    CHECK(vols[0].label == "Macintosh HD");
+    CHECK(vols[0].kind == VolumeKind::System);
+    CHECK(!vols[0].ejectable);
+    CHECK(vols[1].root == fs::path("/Volumes/STICK"));
+    CHECK(vols[1].kind == VolumeKind::Removable);
+    CHECK(vols[1].ejectable);
+    CHECK(vols[1].total == 2);
+    CHECK(vols[2].root == fs::path("/Volumes/Share"));
+    CHECK(vols[2].kind == VolumeKind::Network);
+    CHECK(std::find(asked.begin(), asked.end(), fs::path("/Volumes/.timemachine")) == asked.end());
+    // no boot entry (no /Volumes): the root alone, with macOS's default name
+    const auto bare = mac_volumes({}, [](const fs::path&) { return std::optional<StoreInfo>(); });
+    REQUIRE(bare.size() == 1);
+    CHECK(bare[0].label == "Macintosh HD");
+    CHECK(bare[0].free == -1);
+}
+
+TEST_CASE("macEjectAsksDiskutilForTheWholeDisk", "[platform][volumes]") {
+    using Cmds = std::vector<std::vector<std::string>>;
+    CHECK(mac_eject_commands("/Volumes/MY STICK") == Cmds{{"diskutil", "eject", "/Volumes/MY STICK"}});
 }
 
 TEST_CASE("sameDriveFindsTheOtherMountedPartitionsOfTheDisk", "[platform][volumes]") {

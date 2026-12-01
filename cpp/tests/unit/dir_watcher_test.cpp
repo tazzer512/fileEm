@@ -1,6 +1,7 @@
 // Port of DirWatcherTest (real inotify / ReadDirectoryChangesW on temp folders) plus the dropped
 // events, reads-are-no-changes and close rules.
 #include "platform/dir_watcher.h"
+#include "platform/dir_watcher_backend.h"
 
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
@@ -422,4 +423,21 @@ TEST_CASE("aRegistrationUnderWayWhenTheWatcherIsDestroyedEndsSafely", "[platform
     stall.open();
     registering.join();
     handle.close();  // the last reference to the watcher's state goes here (ASan: nothing touched after its end)
+}
+
+TEST_CASE("fseventsCountOnlyTheFolderAndItsDirectChildren", "[platform][watcher]") {
+    // FSEvents (macOS) reports a whole tree; a watch is about one folder, like inotify's
+    using fileem::platform::fsevent_concerns;
+    using fileem::platform::fsevent_is_folder;
+    CHECK(fsevent_concerns("/Users/u/dir", "/Users/u/dir"));
+    CHECK(fsevent_concerns("/Users/u/dir", "/Users/u/dir/"));
+    CHECK(fsevent_concerns("/Users/u/dir", "/Users/u/dir/a.txt"));
+    CHECK(fsevent_concerns("/Users/u/dir/", "/Users/u/dir/sub/"));
+    CHECK(!fsevent_concerns("/Users/u/dir", "/Users/u/dir/sub/deeper.txt"));
+    CHECK(!fsevent_concerns("/Users/u/dir", "/Users/u/dirt/a.txt"));
+    CHECK(!fsevent_concerns("/Users/u/dir", "/Users/u"));
+    CHECK(fsevent_concerns("/", "/a.txt"));
+    CHECK(!fsevent_concerns("/", "/a/b.txt"));
+    CHECK(fsevent_is_folder("/Users/u/dir", "/Users/u/dir/"));
+    CHECK(!fsevent_is_folder("/Users/u/dir", "/Users/u/dir/a"));
 }

@@ -1,6 +1,7 @@
 #pragma once
 // The OS side of the watcher: one watch per real folder path, events reported to a sink. Linux:
-// inotify (dir_watcher_linux.cpp). Windows: ReadDirectoryChangesW (dir_watcher_win.cpp).
+// inotify (dir_watcher_linux.cpp). Windows: ReadDirectoryChangesW (dir_watcher_win.cpp). macOS: FSEvents
+// (dir_watcher_mac.cpp).
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -35,6 +36,12 @@ public:
     /// Stops the thread(s); called before the sink goes away.
     virtual void stop() = 0;
 };
+
+/// FSEvents (macOS) reports a whole tree: whether an event at `event_path` is about the watched folder
+/// `dir` itself or one of its direct children. Both are real paths; a trailing '/' is ignored.
+bool fsevent_concerns(const std::string& dir, const std::string& event_path);
+/// Whether `event_path` is the watched folder `dir` itself.
+bool fsevent_is_folder(const std::string& dir, const std::string& event_path);
 
 /// Starts the OS watch machinery on a job of `jobs`; nullptr when the OS offers none.
 std::unique_ptr<WatchBackend> make_watch_backend(Jobs& jobs, WatchSink& sink, JobHandle& job);

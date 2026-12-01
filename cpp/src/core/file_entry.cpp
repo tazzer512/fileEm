@@ -124,9 +124,15 @@ bool stat_path(const fs::path& p, bool follow, Stat& out) {
     out.mode = st.st_mode;
     out.uid = st.st_uid;
     out.size = static_cast<std::int64_t>(st.st_size);
+#if defined(__APPLE__)
+    out.modified = from_timespec(st.st_mtimespec.tv_sec, st.st_mtimespec.tv_nsec);
+    out.accessed = from_timespec(st.st_atimespec.tv_sec, st.st_atimespec.tv_nsec);
+    out.created = from_timespec(st.st_birthtimespec.tv_sec, st.st_birthtimespec.tv_nsec);
+#else
     out.modified = from_timespec(st.st_mtime, 0);
     out.accessed = from_timespec(st.st_atime, 0);
     out.created = out.modified;
+#endif
 #endif
     out.directory = S_ISDIR(out.mode);
     out.symlink = S_ISLNK(out.mode);

@@ -10,6 +10,9 @@
 #include "core/os.h"
 #include "ops/fs_ops.h"
 #include "ops/io_error.h"
+#ifndef _WIN32
+#include "core/posix_pipe.h"
+#endif
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -281,7 +284,7 @@ struct Ran {
 Ran run_program(const std::vector<std::string>& args, bool want_output) {
     Ran ran;
     int pipe_fds[2] = {-1, -1};
-    if (::pipe2(pipe_fds, O_CLOEXEC) != 0) {
+    if (posix::cloexec_pipe(pipe_fds) != 0) {
         return ran;
     }
     posix_spawn_file_actions_t actions;
@@ -321,6 +324,31 @@ Ran run_program(const std::vector<std::string>& args, bool want_output) {
     ran.exit = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
     return ran;
 }
+
+#if defined(__APPLE__)
+
+/// NSFileManager trashItemAtURL (trash_mac.mm); throws IoError.
+void mac_trash_item(const fs::path& p);
+
+class MacTrash final : public Backend {
+public:
+    bool supported() const override { return true; }
+
+    bool move_all(const std::vector<fs::path>& paths) override {
+        try {
+            for (const auto& p : paths) {
+                mac_trash_item(p);
+            }
+            return true;
+        } catch (const IoError&) {
+            return false;  // the caller retries what is left one by one, for the message
+        }
+    }
+
+    void move_one(const fs::path& p) override { mac_trash_item(p); }
+};
+
+#endif
 
 class LinuxTrash final : public Backend {
 public:
@@ -376,7 +404,11 @@ private:
 }  // namespace
 
 std::shared_ptr<Backend> system_backend() {
+#if defined(__APPLE__)
+    static const std::shared_ptr<Backend> backend = std::make_shared<MacTrash>();
+#else
     static const std::shared_ptr<Backend> backend = std::make_shared<LinuxTrash>();
+#endif
     return backend;
 }
 

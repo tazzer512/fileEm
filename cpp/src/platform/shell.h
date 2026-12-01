@@ -42,7 +42,7 @@ public:
     static std::vector<std::string> launched();
     static void clear_launched();
 
-    /// "Explorer" on Windows, "file manager" elsewhere.
+    /// "Explorer" on Windows, "Finder" on macOS, "file manager" elsewhere.
     static std::string file_manager_name(Os os = current_os());
 
     /// The command that opens a terminal in `dir`, or nullopt when none is installed.
@@ -64,6 +64,9 @@ public:
     /// command line (not by CommandLineToArgvW's rules): the path is quoted after the comma, so spaces and commas in
     /// it stay part of it. Windows names can't contain `"`. Pure, so it is tested on every OS.
     static std::string reveal_command_line(const std::filesystem::path& p);
+
+    /// The command that shows `p` selected in Finder: `open -R <path>` (an argument list).
+    static std::vector<std::string> reveal_mac_command(const std::filesystem::path& p);
 
 private:
     bool suppressed(const char* what, const std::filesystem::path& p) const;

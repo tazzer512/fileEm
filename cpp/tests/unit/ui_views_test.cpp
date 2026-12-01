@@ -8,6 +8,7 @@
 #include <QElapsedTimer>
 #include <QKeyEvent>
 #include <atomic>
+#include <optional>
 #include <thread>
 #include <QImage>
 #include <QMenu>
@@ -742,4 +743,29 @@ TEST_CASE("thumbnails are kept premultiplied, and the files without a picture ar
     CHECK(thumbs.failed_count() <= 3);
     CHECK(thumbs.failed_count() >= 1);
     thumbs.forget(&owner);
+}
+
+TEST_CASE("the macOS keys: Cmd+Down opens, Cmd+Up goes up, only on macOS", "[ui][qt][keys]") {
+    // Java's MainWindow.onKey (mac && shortcut && DOWN / UP); Qt's Control is the Cmd key on macOS
+    Fixture f;
+    write(f.dir / "sub" / "inner.txt");
+    f.start();
+    struct Reset {
+        ~Reset() { ui::MainWindow::set_mac_keys_for_tests(std::nullopt); }
+    } reset;
+
+    ui::MainWindow::set_mac_keys_for_tests(false);
+    f.tab()->focus_table();
+    f.type("s");
+    REQUIRE(f.selected() == Names{"sub"});
+    f.key(Qt::Key_Down, Qt::ControlModifier);
+    f.wait_idle();
+    CHECK(f.tab()->current_dir() == f.dir);  // elsewhere Ctrl+Down opens nothing
+
+    ui::MainWindow::set_mac_keys_for_tests(true);
+    f.key(Qt::Key_Down, Qt::ControlModifier);
+    REQUIRE(wait_for([&] { return f.tab()->current_dir() == f.dir / "sub" && !f.tab()->navigating(); }));
+    f.wait_idle();
+    f.key(Qt::Key_Up, Qt::ControlModifier);
+    REQUIRE(wait_for([&] { return f.tab()->current_dir() == f.dir && !f.tab()->navigating(); }));
 }

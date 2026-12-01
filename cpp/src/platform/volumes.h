@@ -139,6 +139,22 @@ std::vector<std::filesystem::path> same_drive_mounts(
 /// and sysfs: call it off the UI thread). Just `root` where that cannot be known.
 std::vector<std::filesystem::path> same_drive(const std::filesystem::path& root);
 
+// ---- macOS ----
+
+/// An entry of /Volumes: its name, whether it is the boot volume (resolves to "/") and its file
+/// system type (statfs's f_fstypename).
+struct MacVolumeEntry {
+    std::string name;
+    bool boot = false;
+    std::string fs_type;
+};
+
+/// macOS's volume list (Java's Volumes.mac()): "/" first, named after the boot volume's entry
+/// ("Macintosh HD" when none is found), then the other /Volumes entries by name, network types as
+/// network drives and the rest as removable (ejectable). Dot names are skipped. Sizes from `info`.
+std::vector<Volume> mac_volumes(std::vector<MacVolumeEntry> entries,
+                                const std::function<std::optional<StoreInfo>(const std::filesystem::path&)>& info);
+
 // ---- eject ----
 
 /// The commands that eject a drive on Linux, in order: udisks (unmount each of its `devices`, then
@@ -148,6 +164,9 @@ std::vector<std::vector<std::string>> linux_eject_commands(const std::filesystem
                                                            const std::vector<std::string>& devices,
                                                            const std::string& disk,
                                                            const std::function<bool(const std::string&)>& installed);
+
+/// The commands that eject the drive holding `root` on macOS: `diskutil eject <root>`.
+std::vector<std::vector<std::string>> mac_eject_commands(const std::filesystem::path& root);
 
 /// Turns a tool's error output into a message for people (busy drives are the common case).
 std::string eject_error(const std::string& output);
@@ -180,6 +199,15 @@ struct LinuxEjectorEnvironment {
 };
 std::unique_ptr<Ejector> make_linux_ejector(Launcher& launcher, LinuxEjectorEnvironment environment,
                                             std::chrono::milliseconds command_timeout = std::chrono::minutes(2));
+
+/// The macOS ejector (diskutil), commands through `launcher`.
+std::unique_ptr<Ejector> make_mac_ejector(Launcher& launcher,
+                                          std::chrono::milliseconds command_timeout = std::chrono::minutes(2));
+
+/// Runs eject commands in order; a failing step throws EjectError, except a failed power-off (the
+/// drive is unmounted by then, so the data is safe).
+void run_eject_steps(Launcher& launcher, const std::vector<std::vector<std::string>>& steps,
+                     std::chrono::milliseconds timeout);
 
 /// Polls the volume list: first at once, then every `interval` and whenever poll_now() asks, on a
 /// job of `jobs`. Changes arrive on the UI thread through the jobs' dispatcher. Destroy it on the

@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iterator>
 #include <sstream>
+#include <string_view>
 
 #include "core/fs_util.h"
 #include "core/os.h"
@@ -75,7 +76,9 @@ std::vector<Place> quick_access(const fs::path& home) {
     };
     for (const Wanted& w : wanted) {
         const auto it = xdg.find(w.key);
-        const fs::path dir = it != xdg.end() ? it->second : home / w.fallback;
+        // macOS calls the videos folder Movies (like Java's FolderTree)
+        const char* fallback = os::is_mac() && std::string_view(w.key) == "VIDEOS" ? "Movies" : w.fallback;
+        const fs::path dir = it != xdg.end() ? it->second : home / fallback;
         std::error_code ec;
         if (dir != home && fs::is_directory(dir, ec)) {
             out.push_back({dir, fs_util::display_name(dir), w.icon});

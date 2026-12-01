@@ -1,5 +1,7 @@
 #include "ui/main_window.h"
 
+#include <atomic>
+
 #include <QAbstractSpinBox>
 #include <QActionGroup>
 #include <QDialog>
@@ -601,6 +603,19 @@ std::string taken_message(const std::string& name) {
 }
 
 }  // namespace
+
+namespace {
+std::atomic<int> g_mac_keys{-1};  // -1: the OS decides
+}  // namespace
+
+bool MainWindow::mac_keys() {
+    const int forced = g_mac_keys.load();
+    return forced >= 0 ? forced == 1 : os::is_mac();
+}
+
+void MainWindow::set_mac_keys_for_tests(std::optional<bool> on) {
+    g_mac_keys = on ? (*on ? 1 : 0) : -1;
+}
 
 void MainWindow::set_name_job_hook_for_tests(NameJobHook hook) {
     const std::lock_guard lock(g_name_hook_mutex);
@@ -1392,6 +1407,7 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
     const bool shortcut = mods & Qt::ControlModifier;
     const bool alt = mods & Qt::AltModifier;
     const bool shift = mods & Qt::ShiftModifier;
+    const bool mac = mac_keys();  // Java's MainWindow.onKey: Finder's keys too
 
     std::function<void()> action;
     if (key == Qt::Key_F3 && !shortcut && !alt) {
@@ -1430,7 +1446,8 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
             action = [this] { tab()->resize_items(+1); };  // icon views and Tiles only; a no-op elsewhere
         } else if (shortcut && !alt && key == Qt::Key_Minus) {
             action = [this] { tab()->resize_items(-1); };
-        } else if (in_list && (key == Qt::Key_Return || key == Qt::Key_Enter) && !alt) {
+        } else if (in_list && (((key == Qt::Key_Return || key == Qt::Key_Enter) && !alt) ||
+                               (mac && shortcut && !alt && key == Qt::Key_Down))) {
             action = [this] { open_selection(); };
         } else if ((key == Qt::Key_Return || key == Qt::Key_Enter) && alt && !shortcut) {
             action = [this] { properties_selection(); };
@@ -1438,11 +1455,14 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
             action = [this] { tab()->back(); };
         } else if ((alt && key == Qt::Key_Right) || (shortcut && key == Qt::Key_BracketRight)) {
             action = [this] { tab()->forward(); };
-        } else if ((alt && key == Qt::Key_Up) || (in_list && key == Qt::Key_Backspace && !shortcut)) {
+        } else if ((alt && key == Qt::Key_Up) || (mac && shortcut && !alt && key == Qt::Key_Up) ||
+                   (in_list && key == Qt::Key_Backspace && !shortcut)) {
             action = [this] { tab()->up(); };
         } else if (in_list && shortcut && !alt && key == Qt::Key_A) {
             action = [this] { select_all(); };
-        } else if (in_list && !shortcut && !alt && (key == Qt::Key_Delete || key == Qt::Key_F8)) {
+        } else if (in_list && !alt &&
+                   ((!shortcut && (key == Qt::Key_Delete || key == Qt::Key_F8)) ||
+                    (mac && shortcut && key == Qt::Key_Backspace))) {
             action = [this, shift] { delete_selection(shift); };
         } else if (in_list && key == Qt::Key_F2 && !shortcut && !alt) {
             action = [this] { rename_selection(); };

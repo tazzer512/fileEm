@@ -40,7 +40,15 @@ void flush_file(const std::filesystem::path& p) {
     if (fd < 0) {
         throw_last_error();
     }
+#if defined(__APPLE__)
+    // fsync only reaches the drive's cache on macOS; F_FULLFSYNC flushes the drive (fsync where it can't)
+    int rc = ::fcntl(fd, F_FULLFSYNC);
+    if (rc != 0) {
+        rc = ::fsync(fd);
+    }
+#else
     const int rc = ::fsync(fd);
+#endif
     const auto e = last_error();
     ::close(fd);
     if (rc != 0) {

@@ -9,13 +9,16 @@
 
 namespace fileem::platform {
 
-/// Whose path syntax a string is in. The clipboard code runs for both on every OS so that the Windows
-/// formats can be tested on Linux.
-enum class Os { Linux, Windows };
+/// Which OS a string or command is for. The clipboard code runs for all of them on every OS so that the
+/// Windows formats can be tested on Linux. macOS paths have Linux's syntax; Mac differs in the programs
+/// the shell starts and in the clipboard formats it reads first (Finder offers no GNOME list).
+enum class Os { Linux, Windows, Mac };
 
 constexpr Os current_os() {
-#ifdef _WIN32
+#if defined(_WIN32)
     return Os::Windows;
+#elif defined(__APPLE__)
+    return Os::Mac;
 #else
     return Os::Linux;
 #endif

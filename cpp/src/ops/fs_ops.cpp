@@ -20,6 +20,9 @@
 #include <cstdio>
 #include <cstring>
 #endif
+#if defined(__APPLE__)
+#include <stdio.h>  // renamex_np
+#endif
 
 namespace fileem::ops::sys {
 
@@ -165,8 +168,13 @@ std::optional<Attr> try_stat_nofollow(const fs::path& p) {
     Attr a;
     a.type = type_of(st.st_mode);
     a.size = static_cast<std::uint64_t>(st.st_size);
+#if defined(__APPLE__)
+    a.mtime = stamp_of(st.st_mtimespec);
+    a.atime = stamp_of(st.st_atimespec);
+#else
     a.mtime = stamp_of(st.st_mtim);
     a.atime = stamp_of(st.st_atim);
+#endif
     a.mode = st.st_mode & 0777;
     return a;
 #endif
@@ -268,6 +276,17 @@ void rename_noreplace(const fs::path& from, const fs::path& to) {
     }
     const std::error_code e = last_error();
     // file systems without RENAME_NOREPLACE (some FUSE and network ones) fall back to check + rename
+    if (e != std::errc::invalid_argument && e != std::errc::function_not_supported &&
+        e != std::errc::operation_not_supported) {
+        throw_ec(e);
+    }
+#endif
+#if defined(__APPLE__)
+    if (::renamex_np(from.c_str(), to.c_str(), RENAME_EXCL) == 0) {
+        return;
+    }
+    const std::error_code e = last_error();
+    // file systems without RENAME_EXCL (some network and FAT ones) fall back to check + rename
     if (e != std::errc::invalid_argument && e != std::errc::function_not_supported &&
         e != std::errc::operation_not_supported) {
         throw_ec(e);
@@ -404,6 +423,7 @@ namespace {
 /// copy_file_range, or a read/write loop where the kernel or the file systems don't support it.
 /// Returns the bytes copied (0 at the end of the source).
 std::uint64_t copy_some(int in, int out, std::uint64_t len, bool& use_kernel, std::vector<char>& buffer) {
+#if defined(__linux__)
     if (use_kernel) {
         const ssize_t n = ::copy_file_range(in, nullptr, out, nullptr, static_cast<std::size_t>(len), 0);
         if (n >= 0) {
@@ -415,6 +435,9 @@ std::uint64_t copy_some(int in, int out, std::uint64_t len, bool& use_kernel, st
         }
         use_kernel = false;  // from now on read and write
     }
+#else
+    use_kernel = false;  // no copy_file_range: read and write
+#endif
     if (buffer.empty()) {
         buffer.resize(1 << 18);
     }

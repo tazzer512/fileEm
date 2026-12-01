@@ -17,6 +17,7 @@
 #include <string>
 
 #include "core/app_info.h"
+#include "core/os.h"
 #include "ui/app_setup.h"
 #include "ui_common.h"
 
@@ -100,6 +101,9 @@ const fs::path& package() {
 }
 
 fs::path packaged_app() {
+    if (fileem::os::is_mac()) {
+        return package() / "fileEm.app" / "Contents" / "MacOS" / "fileEm";
+    }
     return package() / "bin" / (windows() ? "fileem.exe" : "fileem");
 }
 
@@ -114,6 +118,9 @@ bool has_load_errors(const std::string& output) {
 QProcessEnvironment headless_env(bool isolated) {
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+    if (isolated && fileem::os::is_mac()) {
+        env.remove(QStringLiteral("QT_QPA_PLATFORM"));  // macdeployqt ships cocoa only (it starts without a window)
+    }
     if (isolated) {  // the package's own Qt, nothing from the environment
         for (const char* var : {"LD_LIBRARY_PATH", "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"}) {
             env.remove(QString::fromLatin1(var));
@@ -236,7 +243,9 @@ const fileem::bdd::Step starts_everywhere(
                "the packaged app: exit " + std::to_string(packaged.code) + "\n" + packaged.output);
         expect(packaged.output.find(fileem::app_info::version()) != std::string::npos,
                "the packaged app's --version says: " + packaged.output);
-        const fs::path dev = fs::path(FILEEM_BUILD_DIR) / "src" / "app" / (windows() ? "fileem.exe" : "fileem");
+        const fs::path dev = fileem::os::is_mac()
+                                 ? fs::path(FILEEM_BUILD_DIR) / "src" / "app" / "fileEm.app" / "Contents" / "MacOS" / "fileEm"
+                                 : fs::path(FILEEM_BUILD_DIR) / "src" / "app" / (windows() ? "fileem.exe" : "fileem");
         const RunResult development =
             run(QString::fromStdU16String(dev.u16string()), {QStringLiteral("--version")}, headless_env(false));
         expect(development.code == 0 && !has_load_errors(development.output),

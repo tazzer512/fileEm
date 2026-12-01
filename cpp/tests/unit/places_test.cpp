@@ -1,6 +1,8 @@
 // Tests of the Quick access folders (Java FolderTree.xdgUserDirs / quickAccess).
 #include "core/places.h"
 
+#include "core/os.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include "temp_dir.h"
@@ -32,12 +34,23 @@ TEST_CASE("quick access: home, then the user's folders that exist", "[places]") 
     for (const auto& p : found) {
         names.push_back(p.label);
     }
-#ifdef __linux__
+#if defined(__linux__)
     CHECK(names == std::vector<std::string>{"Home", "Desktop", "Dokumente", "Downloads"});
+#elif defined(__APPLE__)
+    CHECK(names == std::vector<std::string>{"Home", "Downloads"});  // no user-dirs.dirs on macOS
 #else
     CHECK(names.front() == "Home");
 #endif
     CHECK(found.front().path == home.path());
+}
+
+TEST_CASE("the videos folder is Movies on macOS and Videos elsewhere", "[places]") {
+    TempDir home;
+    fs::create_directories(home / "Movies");
+    fs::create_directories(home / "Videos");
+    const auto found = places::quick_access(home.path());
+    REQUIRE(found.size() == 2);
+    CHECK(found[1].label == (fileem::os::is_mac() ? "Movies" : "Videos"));
 }
 
 TEST_CASE("a user folder that is the home folder itself is not listed twice", "[places]") {

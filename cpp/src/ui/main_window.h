@@ -115,6 +115,10 @@ public:
     /// with the folder or item it is about; nullptr removes it.
     using NameJobHook = std::function<void(const std::filesystem::path&)>;
     static void set_name_job_hook_for_tests(NameJobHook hook);
+    /// Whether the macOS keys work (Cmd+Down opens, Cmd+Up goes up, Cmd+Backspace deletes; Qt's Control is
+    /// Cmd there): on macOS, or as tests set it (nullopt: back to the OS).
+    static bool mac_keys();
+    static void set_mac_keys_for_tests(std::optional<bool> on);
     /// Asks for a new name over `owner` (null: this window) and renames; `on_renamed` gets the old and the new path.
     void rename(const std::filesystem::path& src,
                 std::function<void(const std::filesystem::path&, const std::filesystem::path&)> on_renamed = nullptr,

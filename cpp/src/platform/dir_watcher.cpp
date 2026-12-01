@@ -7,6 +7,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -596,6 +597,34 @@ std::vector<fs::path> DirWatcher::watched_dirs() const {
 std::size_t DirWatcher::watched_folders() const {
     const std::lock_guard lock(impl_->mutex);
     return impl_->entries.size();
+}
+
+namespace {
+
+std::string_view without_trailing_slash(std::string_view p) {
+    while (p.size() > 1 && p.back() == '/') {
+        p.remove_suffix(1);
+    }
+    return p;
+}
+
+}  // namespace
+
+bool fsevent_is_folder(const std::string& dir, const std::string& event_path) {
+    return without_trailing_slash(dir) == without_trailing_slash(event_path);
+}
+
+bool fsevent_concerns(const std::string& dir, const std::string& event_path) {
+    const std::string_view d = without_trailing_slash(dir);
+    const std::string_view e = without_trailing_slash(event_path);
+    if (e == d) {
+        return true;
+    }
+    const std::size_t prefix = d == "/" ? 1 : d.size() + 1;  // "dir/"
+    if (e.size() <= prefix || e.substr(0, d.size()) != d || (d != "/" && e[d.size()] != '/')) {
+        return false;
+    }
+    return e.find('/', prefix) == std::string_view::npos;  // a child, not a grandchild
 }
 
 }  // namespace fileem::platform

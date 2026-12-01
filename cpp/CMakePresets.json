@@ -81,6 +81,30 @@
       "inherits": "windows-base",
       "displayName": "Windows MSVC Release (run from a Developer prompt)",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "macos-base",
+      "hidden": true,
+      "inherits": "base",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" },
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_OBJCXX_COMPILER": "clang++",
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "12.0"
+      }
+    },
+    {
+      "name": "macos-clang-debug",
+      "inherits": "macos-base",
+      "displayName": "macOS Clang Debug (Apple Silicon)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "macos-clang-release",
+      "inherits": "macos-base",
+      "displayName": "macOS Clang Release (Apple Silicon)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
     }
   ],
   "buildPresets": [
@@ -91,7 +115,9 @@
     { "name": "linux-clang-release", "configurePreset": "linux-clang-release" },
     { "name": "linux-asan", "configurePreset": "linux-asan" },
     { "name": "windows-msvc-debug", "configurePreset": "windows-msvc-debug" },
-    { "name": "windows-msvc-release", "configurePreset": "windows-msvc-release" }
+    { "name": "windows-msvc-release", "configurePreset": "windows-msvc-release" },
+    { "name": "macos-clang-debug", "configurePreset": "macos-clang-debug" },
+    { "name": "macos-clang-release", "configurePreset": "macos-clang-release" }
   ],
   "testPresets": [
     {
@@ -112,6 +138,8 @@
       "environment": { "QT_QPA_PLATFORM": "offscreen", "ASAN_OPTIONS": "detect_leaks=0", "UBSAN_OPTIONS": "print_stacktrace=1" }
     },
     { "name": "windows-msvc-debug", "inherits": "base", "configurePreset": "windows-msvc-debug" },
-    { "name": "windows-msvc-release", "inherits": "base", "configurePreset": "windows-msvc-release" }
+    { "name": "windows-msvc-release", "inherits": "base", "configurePreset": "windows-msvc-release" },
+    { "name": "macos-clang-debug", "inherits": "base", "configurePreset": "macos-clang-debug" },
+    { "name": "macos-clang-release", "inherits": "base", "configurePreset": "macos-clang-release" }
   ]
 }

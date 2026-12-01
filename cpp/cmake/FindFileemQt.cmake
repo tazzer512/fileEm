@@ -1,6 +1,6 @@
 # Qt 6.8+: from vcpkg (toolchain file) or an installed Qt. With FILEEM_SYSTEM_QT (default ON) the
 # search path is extended by, in order: CMAKE_PREFIX_PATH, $QT_ROOT, $QT_ROOT_DIR (install-qt-action),
-# and the newest ~/Qt/<version>/gcc_64 | msvc2022_64 (aqtinstall's default layout).
+# and the newest ~/Qt/<version>/gcc_64 | msvc2022_64 | macos (aqtinstall's default layout).
 option(FILEEM_SYSTEM_QT "Look for an installed Qt (aqtinstall, distro) instead of vcpkg's" ON)
 
 if(FILEEM_SYSTEM_QT AND NOT Qt6_DIR)
@@ -16,8 +16,8 @@ if(FILEEM_SYSTEM_QT AND NOT Qt6_DIR)
             set(_home "$ENV{USERPROFILE}")
         endif()
         # The CI version (6.8.x) first, so local and CI builds agree; then the newest other one.
-        file(GLOB _installs_68 "${_home}/Qt/6.8.*/gcc_64" "${_home}/Qt/6.8.*/msvc*_64")
-        file(GLOB _installs "${_home}/Qt/6.*/gcc_64" "${_home}/Qt/6.*/msvc*_64")
+        file(GLOB _installs_68 "${_home}/Qt/6.8.*/gcc_64" "${_home}/Qt/6.8.*/msvc*_64" "${_home}/Qt/6.8.*/macos")
+        file(GLOB _installs "${_home}/Qt/6.*/gcc_64" "${_home}/Qt/6.*/msvc*_64" "${_home}/Qt/6.*/macos")
         list(SORT _installs COMPARE NATURAL ORDER DESCENDING)
         list(SORT _installs_68 COMPARE NATURAL ORDER DESCENDING)
         list(APPEND _fileem_qt_hints ${_installs_68} ${_installs})

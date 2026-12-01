@@ -250,6 +250,34 @@ std::vector<fs::path> same_drive_mounts(const std::vector<std::string>& mount_li
     return out;
 }
 
+// ---- macOS ----
+
+std::vector<Volume> mac_volumes(std::vector<MacVolumeEntry> entries,
+                                const std::function<std::optional<StoreInfo>(const fs::path&)>& info) {
+    std::sort(entries.begin(), entries.end(),
+              [](const MacVolumeEntry& a, const MacVolumeEntry& b) { return a.name < b.name; });
+    std::string boot_name = "Macintosh HD";
+    std::vector<Volume> others;
+    for (const auto& e : entries) {
+        if (e.name.empty() || e.name[0] == '.') {
+            continue;
+        }
+        if (e.boot) {
+            boot_name = e.name;  // /Volumes/Macintosh HD -> /: shown once, as the system volume
+            continue;
+        }
+        const VolumeKind kind = network_types().count(e.fs_type) != 0 ? VolumeKind::Network : VolumeKind::Removable;
+        const fs::path root = fs::path("/Volumes") / fs_util::from_utf8(e.name);
+        const auto i = info(root);
+        others.emplace_back(root, e.name, kind, i ? i->free : -1, i ? i->total : -1);
+    }
+    std::vector<Volume> out;
+    const auto i = info(fs::path("/"));
+    out.emplace_back(fs::path("/"), boot_name, VolumeKind::System, i ? i->free : -1, i ? i->total : -1);
+    out.insert(out.end(), others.begin(), others.end());
+    return out;
+}
+
 // ---- eject ----
 
 std::vector<std::vector<std::string>> linux_eject_commands(const fs::path& root,
@@ -314,24 +342,7 @@ public:
         if (steps.empty()) {
             throw EjectError("No tool to eject drives was found (udisksctl, gio or umount).");
         }
-        for (const auto& step : steps) {
-            const auto result = launcher_.run(step, timeout_);
-            std::string failure;
-            if (!result.started) {
-                failure = result.error;
-            } else if (result.timed_out) {
-                failure = "The drive did not respond.";
-            } else if (result.exit_code != 0) {
-                failure = eject_error(result.output);
-            }
-            if (failure.empty()) {
-                continue;
-            }
-            if (std::find(step.begin(), step.end(), "power-off") == step.end()) {
-                throw EjectError(failure);
-            }
-            // everything is unmounted, so the data is safe; the drive just stays powered
-        }
+        run_eject_steps(launcher_, steps, timeout_);
     }
 
 private:
@@ -340,7 +351,51 @@ private:
     std::chrono::milliseconds timeout_;
 };
 
+/// macOS: diskutil ejects the whole disk the volume is on (Java's Volumes.eject).
+class MacEjector final : public Ejector {
+public:
+    MacEjector(Launcher& launcher, std::chrono::milliseconds timeout) : launcher_(launcher), timeout_(timeout) {}
+
+    void eject(const std::vector<fs::path>& roots) override {
+        run_eject_steps(launcher_, mac_eject_commands(roots.at(0)), timeout_);
+    }
+
+private:
+    Launcher& launcher_;
+    std::chrono::milliseconds timeout_;
+};
+
 }  // namespace
+
+void run_eject_steps(Launcher& launcher, const std::vector<std::vector<std::string>>& steps,
+                     std::chrono::milliseconds timeout) {
+    for (const auto& step : steps) {
+        const auto result = launcher.run(step, timeout);
+        std::string failure;
+        if (!result.started) {
+            failure = result.error;
+        } else if (result.timed_out) {
+            failure = "The drive did not respond.";
+        } else if (result.exit_code != 0) {
+            failure = eject_error(result.output);
+        }
+        if (failure.empty()) {
+            continue;
+        }
+        if (std::find(step.begin(), step.end(), "power-off") == step.end()) {
+            throw EjectError(failure);
+        }
+        // everything is unmounted, so the data is safe; the drive just stays powered
+    }
+}
+
+std::vector<std::vector<std::string>> mac_eject_commands(const fs::path& root) {
+    return {{"diskutil", "eject", fs_util::to_utf8(root)}};
+}
+
+std::unique_ptr<Ejector> make_mac_ejector(Launcher& launcher, std::chrono::milliseconds command_timeout) {
+    return std::make_unique<MacEjector>(launcher, command_timeout);
+}
 
 std::unique_ptr<Ejector> make_linux_ejector(Launcher& launcher, LinuxEjectorEnvironment environment,
                                             std::chrono::milliseconds command_timeout) {

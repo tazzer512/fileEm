@@ -173,14 +173,15 @@ const fileem::bdd::Step s_none("no known terminal is installed and $TERMINAL is 
 const fileem::bdd::Step s_term_is("the terminal command for {string} is {string}", [](World& w, const StepArgs& a) {
     auto& s = st(w);
     s.terminal = Shell::terminal_command(fileem::fs_util::from_utf8(a.str(0)), s.env_terminal,
-                                         installed_fn(s.installed_terminals));
+                                         installed_fn(s.installed_terminals), Os::Linux);  // @linux scenarios
     expect(s.terminal.has_value(), "no terminal command");
     expect(join(*s.terminal, " ") == a.str(1), "got \"" + join(*s.terminal, " ") + "\"");
 });
 
 const fileem::bdd::Step s_term_none("there is no terminal command", [](World& w, const StepArgs&) {
     auto& s = st(w);
-    const auto cmd = Shell::terminal_command("/home/u/dir", s.env_terminal, installed_fn(s.installed_terminals));
+    const auto cmd =
+        Shell::terminal_command("/home/u/dir", s.env_terminal, installed_fn(s.installed_terminals), Os::Linux);
     expect(!cmd.has_value(), "found \"" + (cmd ? join(*cmd, " ") : "") + "\"");
 });
 

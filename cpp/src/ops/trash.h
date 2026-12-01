@@ -24,7 +24,7 @@ public:
 };
 
 /// Linux: `gio trash` (an argument list, never a shell) with the freedesktop home trash as the
-/// fallback; Windows: IFileOperation with recycle-bin flags.
+/// fallback; Windows: IFileOperation with recycle-bin flags; macOS: NSFileManager trashItemAtURL.
 std::shared_ptr<Backend> system_backend();
 
 /// Minimal freedesktop.org trash of the home volume (the fallback when gio is not installed).

@@ -23,6 +23,14 @@ constexpr bool is_linux() {
 #endif
 }
 
+constexpr bool is_mac() {
+#if defined(__APPLE__)
+    return true;
+#else
+    return false;
+#endif
+}
+
 /// True where file attributes are POSIX modes (Linux): the "drwxr-xr-x  owner" attribute string.
 constexpr bool is_posix() {
     return !is_windows();
@@ -34,7 +42,7 @@ bool on_path(std::string_view program);
 std::filesystem::path home();
 
 /// Where the session and other settings live: `FILEEM_CONFIG_DIR` when set (tests), else
-/// `%APPDATA%\fileEm` on Windows and `$XDG_CONFIG_HOME/fileem` (default `~/.config/fileem`) elsewhere.
+/// `%APPDATA%\fileEm` on Windows, `~/Library/Application Support/fileEm` on macOS and `$XDG_CONFIG_HOME/fileem` (default `~/.config/fileem`) elsewhere.
 std::filesystem::path config_dir();
 
 /// An environment variable, empty when unset.
