@@ -5,6 +5,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <filesystem>
+#include <memory>
 #include <mutex>
 #include <regex>
 #include <set>
@@ -117,8 +118,9 @@ struct State {
     std::vector<std::string> mount_lines;
     std::function<std::optional<std::string>(const std::string&)> disk_of = strip_digits;
 
-    // the hung drive
-    Gate gate;
+    // the hung drive; shared with the lookup's thread, which StoreLookup leaves behind and which wakes after the
+    // scenario's state is gone (a destroyed mutex aborts on macOS)
+    std::shared_ptr<Gate> gate = std::make_shared<Gate>();
     std::atomic<long long> longest_poll_ms{0};
     std::unique_ptr<StoreLookup> lookup;
     std::unique_ptr<fileem::Jobs> jobs;
@@ -126,7 +128,7 @@ struct State {
 
     ~State() {
         monitor.reset();
-        gate.open();
+        gate->open();
         jobs.reset();
         if (launching_switched) {
             Shell::set_no_launch(std::nullopt);
@@ -432,9 +434,9 @@ const fileem::bdd::Step s_pc("the tree's drives section is called {string}", [](
 const fileem::bdd::Step s_hung("a drive whose free-space lookup hangs", [](World& w, const StepArgs&) {
     auto& s = st(w);
     s.lookup = std::make_unique<StoreLookup>(
-        [&s](const fs::path& root) -> StoreInfo {
+        [gate = s.gate](const fs::path& root) -> StoreInfo {
             if (root == fs::path("/hung")) {
-                s.gate.wait();
+                gate->wait();
             }
             return StoreInfo{"n", 1, 2, false};
         },

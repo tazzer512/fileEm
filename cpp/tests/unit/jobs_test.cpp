@@ -68,12 +68,13 @@ TEST_CASE("ioWorkRunsOnABackgroundThreadAndItsResultArrivesOnTheUiThread", "[bg]
 TEST_CASE("blockedIoJobsNeverDelayANewOne", "[bg]") {
     QueueDispatcher ui;
     Jobs jobs(ui);
-    Gate stuck;
+    // shared: the woken jobs still lock its mutex after the test body ends (macOS reports a destroyed one)
+    const auto stuck = std::make_shared<Gate>();
     std::vector<JobHandle> blocked;
     for (int i = 0; i < 1000; ++i) {
         blocked.push_back(jobs.io(
-            [&](std::stop_token token) {
-                stuck.wait(token);
+            [stuck](std::stop_token token) {
+                stuck->wait(token);
                 return 0;
             },
             [](int) {}));
@@ -81,7 +82,7 @@ TEST_CASE("blockedIoJobsNeverDelayANewOne", "[bg]") {
     std::string next;
     jobs.io([](std::stop_token) { return std::string("listed"); }, [&](std::string s) { next = std::move(s); });
     const bool arrived = ui.run_until([&] { return !next.empty(); }, 5s);
-    stuck.open();
+    stuck->open();
     for (auto& job : blocked) {
         job.cancel();
     }

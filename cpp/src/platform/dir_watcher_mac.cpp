@@ -5,13 +5,14 @@
 #include <CoreServices/CoreServices.h>
 #include <dispatch/dispatch.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #include <atomic>
 #include <cstdio>
 #include <map>
-#include <string>
 #include <mutex>
 #include <set>
+#include <string>
 
 #include "core/fs_util.h"
 #include "platform/dir_watcher_backend.h"
@@ -27,7 +28,12 @@ struct StreamInfo {
     FsEventsBackend* backend;
     int id;
     std::string dir;
+    timespec started;  // wall clock when the stream was made (events from before it are stale)
 };
+
+bool before(const timespec& a, const timespec& b) {
+    return a.tv_sec < b.tv_sec || (a.tv_sec == b.tv_sec && a.tv_nsec < b.tv_nsec);
+}
 
 class FsEventsBackend final : public WatchBackend {
 public:
@@ -61,7 +67,9 @@ public:
             }
         }
         const int id = next_id_++;
-        auto* info = new StreamInfo{this, id, path};
+        timespec now {};
+        ::clock_gettime(CLOCK_REALTIME, &now);
+        auto* info = new StreamInfo{this, id, path, now};
         FSEventStreamContext context{};
         context.info = info;
         context.release = [](const void* p) { delete static_cast<const StreamInfo*>(p); };
@@ -192,13 +200,29 @@ private:
                 sink_.gone(s.id);
                 return;
             }
-            if (fsevent_concerns(s.dir, path)) {
+            if (fsevent_concerns(s.dir, path) && !stale(s, path)) {
                 changed = true;
             }
         }
         if (changed) {
             sink_.changed(s.id);
         }
+    }
+
+    /// FSEvents also delivers changes made just before the stream started (the folder's own creation, a file
+    /// written right before). Every change after the start moves the item's status-change time (ctime) past it
+    /// (writes, renames, attributes, entries added or removed in a folder); reading never does. An item that is gone
+    /// can't be checked and always counts.
+    bool stale(const StreamInfo& s, const std::string& path) {
+        struct stat st {};
+        if (::lstat(path.c_str(), &st) != 0) {
+            return false;
+        }
+        if (!before(st.st_ctimespec, s.started)) {
+            return false;
+        }
+        sink_.note("fsevent " + std::to_string(s.id) + " stale " + path);
+        return true;
     }
 
     WatchSink& sink_;
