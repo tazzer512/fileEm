@@ -179,6 +179,11 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
             emit video_facts_changed();
         }
     });
+    connect(video_, &VideoView::save_frame_clicked, this, [this] {
+        if (content_ == Content::Video) {
+            emit save_frame_clicked();
+        }
+    });
     connect(video_, &VideoView::failed, this, [this](const QString& error) {
         if (content_ == Content::Video) {
             emit video_failed(error);

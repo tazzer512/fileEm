@@ -25,6 +25,7 @@
 #include <thread>
 
 #include "../fixtures/fixtures_qt.h"
+#include "core/fs_util.h"
 #include "core/preview_zoom.h"
 #include "core/session.h"
 #include "qt_app.h"
@@ -958,4 +959,49 @@ TEST_CASE("switching the preview off pauses its video", "[ui][qt][preview][video
     REQUIRE(wait_for([&] { return f.pane().video()->playing(); }));
     f.preview().set_enabled(false);
     REQUIRE(wait_for([&] { return !f.pane().video()->playing(); }));
+}
+
+TEST_CASE("a paused video's frame is saved as a picture next to it, never over another file", "[ui][qt][preview][video]") {
+    Fixture f;
+    write_bytes(f.dir / "clip.avi", rgb_video());
+    f.start();
+    f.on();
+    f.select("clip.avi");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Video && shows_colour(f.pane(), 0xff0000); }));
+    ui::VideoView* video = f.pane().video();
+    auto* snapshot = video->findChild<QToolButton*>(QStringLiteral("preview-video-snapshot"));
+    REQUIRE(snapshot != nullptr);
+    CHECK(snapshot->isEnabled());  // paused on the first frame
+    CHECK(snapshot->toolTip() == QStringLiteral("Save this frame as a picture"));
+
+    // while it plays there is no frame to keep
+    video->play();
+    REQUIRE(wait_for([&] { return video->playing(); }));
+    CHECK_FALSE(snapshot->isEnabled());
+    video->pause();
+    REQUIRE(wait_for([&] { return !video->playing(); }));
+
+    // paused on the blue second: the frame is saved as "clip frame 0-02.png", pixel for pixel what shows
+    video->seek(2500);
+    REQUIRE(wait_for([&] { return shows_colour(f.pane(), 0x0000ff) && snapshot->isEnabled(); }));
+    QTest::mouseClick(snapshot, Qt::LeftButton);
+    const fs::path saved = f.dir / "clip frame 0-02.png";
+    REQUIRE(wait_for([&] { return fs::exists(saved) && snapshot->isEnabled(); }));
+    const QImage picture(QString::fromStdString(fileem::fs_util::to_utf8(saved)), "PNG");
+    REQUIRE(!picture.isNull());
+    CHECK(picture.size() == QSize(64, 48));
+    CHECK(picture.convertToFormat(QImage::Format_RGB32) == f.pane().image().convertToFormat(QImage::Format_RGB32));
+    CHECK(video->note() == QStringLiteral("Saved as clip frame 0-02.png"));
+
+    // again at the same moment: a new name, the first picture untouched
+    const auto first_size = fs::file_size(saved);
+    QTest::mouseClick(snapshot, Qt::LeftButton);
+    REQUIRE(wait_for([&] { return fs::exists(f.dir / "clip frame 0-02 (2).png") && snapshot->isEnabled(); }));
+    CHECK(fs::file_size(saved) == first_size);
+    CHECK(video->note() == QStringLiteral("Saved as clip frame 0-02 (2).png"));
+    for (const auto& e : fs::directory_iterator(f.dir)) {
+        CHECK(e.path().filename().string().rfind(".fileem-", 0) != 0);  // no temp file left
+    }
+    CHECK(video->is_open());  // still paused on the same frame
+    CHECK_FALSE(video->playing());
 }

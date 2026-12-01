@@ -1,5 +1,6 @@
 #include "ui/preview_window.h"
 
+#include <QBuffer>
 #include <QCloseEvent>
 #include <QCoreApplication>
 #include <QKeyEvent>
@@ -18,6 +19,7 @@
 #include "img/decode.h"
 #include "img/info.h"
 #include "img/qt_rotate.h"
+#include "ops/io_error.h"
 #include "ops/rewrite.h"
 #include "ui/dialogs.h"
 #include "ui/keep_above.h"
@@ -110,6 +112,7 @@ PreviewWindow::PreviewWindow(Services& services, QWidget* owner, DockHost host)
     connect(pane_, &PreviewPane::close_clicked, this, [this] { set_enabled(false); });
     connect(pane_, &PreviewPane::save_clicked, this, &PreviewWindow::save_rotation);
     connect(pane_, &PreviewPane::video_facts_changed, this, &PreviewWindow::show_video_info);
+    connect(pane_, &PreviewPane::save_frame_clicked, this, &PreviewWindow::save_frame);
     connect(pane_, &PreviewPane::video_failed, this, [this](const QString& error) {
         if (shown_ && kind_ == preview::Kind::Video) {
             const FileEntry e = *shown_;
@@ -437,6 +440,45 @@ void PreviewWindow::save_rotation(int quarters) {
             saving_ = false;
             pane_->set_saving(false);
             dialogs::error(pane_->window(), "Save", "Could not save " + fs_util::to_utf8(path.filename()) + ":\n" + error);
+        });
+}
+
+// ---- saving a video's frame ----
+
+void PreviewWindow::save_frame() {
+    VideoView* video = pane_->video();
+    const QImage frame = video->current_frame();
+    if (!shown_ || kind_ != preview::Kind::Video || frame.isNull() || video->playing()) {
+        return;
+    }
+    const fs::path video_path = shown_->path();
+    const fs::path dir = video_path.parent_path();
+    // "holiday.mp4" paused at 1:05 -> "holiday frame 1-05.png" (no colon: Windows refuses it), "(2)" when taken
+    std::string when = img::info::clock(video->position());
+    std::replace(when.begin(), when.end(), ':', '-');
+    const std::string name = fs_util::to_utf8(shown_->path().stem()) + " frame " + when + ".png";
+    video->set_saving(true);
+    // the job copies the frame (QImage is shared, read only) and encodes it there; PNG keeps every pixel
+    save_frame_ = services_.jobs.io(
+        [frame, dir, name](std::stop_token) {
+            QByteArray png;
+            QBuffer buffer(&png);
+            buffer.open(QIODevice::WriteOnly);
+            if (!frame.save(&buffer, "PNG")) {
+                throw ops::IoError("The frame could not be encoded");
+            }
+            const auto* data = reinterpret_cast<const std::uint8_t*>(png.constData());
+            return ops::write_new_file(dir, name, std::span<const std::uint8_t>(data, static_cast<std::size_t>(png.size())));
+        },
+        [this, video_path](const fs::path& saved) {
+            pane_->video()->set_saving(false);
+            if (shown_ && shown_->path() == video_path) {
+                pane_->video()->show_note(qstr("Saved as " + fs_util::to_utf8(saved.filename())));
+            }
+        },
+        [this, name](const std::string& error) {
+            pane_->video()->set_saving(false);
+            dialogs::error(pane_->window(), "Save frame", "Could not save " + name + ":\n" + error);
         });
 }
 

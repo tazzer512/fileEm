@@ -52,12 +52,30 @@ VideoView::VideoView(QWidget* parent) : QWidget(parent) {
     time_->setObjectName(QStringLiteral("preview-video-time"));
     time_->setForegroundRole(QPalette::PlaceholderText);
     mute_ = tool(this, "mdi2v-volume-high", QStringLiteral("Mute"), QStringLiteral("preview-video-mute"));
+    snapshot_ = tool(this, "mdi2c-camera", QStringLiteral("Save this frame as a picture"),
+                     QStringLiteral("preview-video-snapshot"));
+    note_ = new QLabel(this);
+    note_->setObjectName(QStringLiteral("preview-video-note"));
+    note_->setForegroundRole(QPalette::PlaceholderText);
+    note_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);  // a long name never widens the pane
+    note_->hide();
+    note_timer_ = new QTimer(this);
+    note_timer_->setSingleShot(true);
+    note_timer_->setInterval(4000);
+    connect(note_timer_, &QTimer::timeout, note_, &QLabel::hide);
     row->addWidget(play_);
     row->addWidget(position_, 1);
+    row->addWidget(note_, 1);
     row->addWidget(time_);
+    row->addWidget(snapshot_);
     row->addWidget(mute_);
 
     connect(play_, &QToolButton::clicked, this, &VideoView::toggle_play);
+    connect(snapshot_, &QToolButton::clicked, this, [this] {
+        if (snapshot_->isEnabled()) {
+            emit save_frame_clicked();
+        }
+    });
     connect(mute_, &QToolButton::clicked, this, [this] { set_muted(!muted()); });
     // dragging the slider seeks as it goes; a click on the groove jumps there
     connect(position_, &QSlider::sliderMoved, this, [this](int ms) { seek(ms); });
@@ -95,11 +113,13 @@ VideoView::VideoView(QWidget* parent) : QWidget(parent) {
         if (image.isNull()) {
             return;
         }
-        const bool first = frame_size_.isEmpty();
+        const bool first = frame_.isNull();
         frame_size_ = image.size();
+        frame_ = image;
         emit frame(image);
         if (first) {
             emit facts_changed();  // the size, also when the file's metadata has none
+            update_controls();
         }
     });
     update_controls();
@@ -120,6 +140,9 @@ void VideoView::open(const QUrl& file) {
 void VideoView::close() {
     source_.clear();
     frame_size_ = QSize();
+    frame_ = QImage();
+    note_timer_->stop();
+    note_->hide();
     player_->stop();
     player_->setSource(QUrl());
     update_controls();
@@ -176,6 +199,22 @@ bool VideoView::muted() const {
     return audio_->isMuted();
 }
 
+void VideoView::set_saving(bool saving) {
+    saving_ = saving;
+    update_controls();
+}
+
+void VideoView::show_note(const QString& text) {
+    note_->setText(text);
+    note_->setToolTip(text);
+    note_->show();
+    note_timer_->start();
+}
+
+QString VideoView::note() const {
+    return note_->isVisible() ? note_->text() : QString();
+}
+
 img::info::VideoFacts VideoView::facts() const {
     img::info::VideoFacts f;
     const QMediaMetaData meta = player_->metaData();
@@ -213,6 +252,8 @@ void VideoView::update_controls() {
     }
     position_->setPageStep(static_cast<int>(std::max<qint64>(1000, length / 10)));
     time_->setText(open ? qstr(img::info::clock(player_->position()) + " / " + img::info::clock(length)) : QString());
+    // a frame is saved while paused: a playing video's frame is gone before the click lands
+    snapshot_->setEnabled(open && !on && !frame_.isNull() && !saving_);
     mute_->setEnabled(open);
     mute_->setIcon(muted() ? mdi::icon("mdi2v-volume-off") : mdi::icon("mdi2v-volume-high"));
     mute_->setToolTip(muted() ? QStringLiteral("Unmute") : QStringLiteral("Mute"));

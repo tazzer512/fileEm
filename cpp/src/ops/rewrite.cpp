@@ -7,6 +7,7 @@
 
 #include "core/fs_util.h"
 #include "ops/durable.h"
+#include "ops/fs_ops.h"
 #include "ops/io_error.h"
 
 namespace fs = std::filesystem;
@@ -29,6 +30,26 @@ void check(const std::error_code& ec) {
     if (ec) {
         throw IoError(ec);
     }
+}
+
+/// Writes `bytes` to the new file `temp`, checks its size and flushes it to the disk.
+void write_flushed(const fs::path& temp, std::span<const std::uint8_t> bytes) {
+    {
+        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            throw_last_error();
+        }
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        out.close();
+        if (!out) {
+            throw IoError("The new contents could not be written");
+        }
+    }
+    std::error_code ec;
+    if (fs::file_size(temp, ec) != bytes.size() || ec) {
+        throw IoError("The new contents could not be written completely");
+    }
+    durable::flush_file(temp);
 }
 
 }  // namespace
@@ -55,21 +76,7 @@ void rewrite_file(const fs::path& file, std::span<const std::uint8_t> bytes) {
     }
     const fs::path temp = temp_next_to(real);
     try {
-        {
-            std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-            if (!out) {
-                throw_last_error();
-            }
-            out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-            out.close();
-            if (!out) {
-                throw IoError("The new contents could not be written");
-            }
-        }
-        if (fs::file_size(temp, ec) != bytes.size() || ec) {
-            throw IoError("The new contents could not be written completely");
-        }
-        durable::flush_file(temp);
+        write_flushed(temp, bytes);
         fs::permissions(temp, st.permissions(), fs::perm_options::replace, ec);
         check(ec);
         if (auto* hook = g_hook.load()) {
@@ -78,6 +85,33 @@ void rewrite_file(const fs::path& file, std::span<const std::uint8_t> bytes) {
         fs::rename(temp, real, ec);  // atomic replace (MoveFileExW with REPLACE_EXISTING on Windows)
         check(ec);
     } catch (...) {
+        fs::remove(temp, ec);
+        throw;
+    }
+}
+
+fs::path write_new_file(const fs::path& dir, std::string_view wanted, std::span<const std::uint8_t> bytes) {
+    const fs::path temp = temp_next_to(dir / "x");
+    try {
+        write_flushed(temp, bytes);
+        if (auto* hook = g_hook.load()) {
+            hook(temp);
+        }
+        // another program may take the free name between the look and the rename: then the next free one
+        for (int attempt = 0;; ++attempt) {
+            const fs::path target = fs_util::unique_name(dir / fs_util::from_utf8(wanted), false);
+            try {
+                sys::rename_noreplace(temp, target);
+                return target;
+            } catch (const IoError&) {
+                std::error_code ec;
+                if (attempt >= 8 || !fs::exists(target, ec)) {
+                    throw;
+                }
+            }
+        }
+    } catch (...) {
+        std::error_code ec;
         fs::remove(temp, ec);
         throw;
     }

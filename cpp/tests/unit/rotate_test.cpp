@@ -430,6 +430,29 @@ TEST_CASE("a rewrite that fails before the swap leaves the original and no temp 
     CHECK(part_files(tmp.path()) == 0);
 }
 
+TEST_CASE("a new file takes a free name and appears complete or not at all", "[ops][rewrite]") {
+    TempDir tmp;
+    write_file(tmp.path() / "shot.png", Bytes{1});
+    const fs::path first = ops::write_new_file(tmp.path(), "shot.png", Bytes{5, 6, 7});
+    CHECK(first == tmp.path() / "shot (2).png");
+    CHECK(read_file(tmp.path() / "shot.png") == Bytes{1});  // never replaced
+    CHECK(read_file(first) == Bytes{5, 6, 7});
+    CHECK(ops::write_new_file(tmp.path(), "new.png", Bytes{8}) == tmp.path() / "new.png");
+    CHECK(read_file(tmp.path() / "new.png") == Bytes{8});
+    CHECK(part_files(tmp.path()) == 0);
+
+    // a failure before the file appears leaves no file and no temp file
+    ops::set_rewrite_hook_for_tests(&failing_hook);
+    struct Reset {
+        ~Reset() { ops::set_rewrite_hook_for_tests(nullptr); }
+    } reset;
+    CHECK_THROWS_AS(ops::write_new_file(tmp.path(), "late.png", Bytes{9}), ops::IoError);
+    CHECK_FALSE(fs::exists(tmp.path() / "late.png"));
+    CHECK(part_files(tmp.path()) == 0);
+    // a folder that isn't there: an error, nothing written
+    CHECK_THROWS_AS(ops::write_new_file(tmp.path() / "gone", "x.png", Bytes{1}), ops::IoError);
+}
+
 #ifndef _WIN32
 TEST_CASE("a read-only file is not rewritten; through a link the target changes and the link stays", "[ops][rewrite]") {
     TempDir tmp;

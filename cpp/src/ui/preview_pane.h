@@ -103,6 +103,8 @@ signals:
     void video_facts_changed();
     /// The shown video can't be played.
     void video_failed(const QString& error);
+    /// Save the paused video's frame as a picture.
+    void save_frame_clicked();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;

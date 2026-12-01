@@ -13,6 +13,7 @@
 {"mdi2b-bookmark-outline", 0xF00C3},
 {"mdi2b-bookmark-plus", 0xF00C5},
 {"mdi2b-bookmark-remove", 0xF00C6},
+{"mdi2c-camera", 0xF0100},
 {"mdi2c-clipboard-text-outline", 0xF0A38},
 {"mdi2c-close", 0xF0156},
 {"mdi2c-console", 0xF018D},

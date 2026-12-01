@@ -63,7 +63,7 @@ of memory, but slower drawing on big screens. Build, test, packaging and layout 
 
 A port to C++20 and Qt 6 Widgets for Windows 11 and Linux (`cpp/`), built against the same
 specification (`spec/features`). It has all the planned features, and a few of its own in the preview:
-videos play there, pictures turn and save turned, and an information popup shows the picture's or video's details; its release checklist (the
+videos play there (a paused frame saves as a picture), pictures turn and save turned, and an information popup shows the picture's or video's details; its release checklist (the
 manual checks on a real Windows 11 machine and Linux desktop) has not been run yet, and the
 Windows build is only built in CI. On Linux, per user from a checkout (Qt 6.8 with Qt Multimedia, CMake, Ninja):
 

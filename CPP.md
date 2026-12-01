@@ -517,7 +517,10 @@ Showing the window hands the activation back to the main window and keys pressed
   ("0:12 / 1:05") and Mute; a click on the picture plays or pauses. Another file, switching the preview off or hiding it
   stops or pauses it. The information button shows the dimensions, duration, frame rate, codecs, type, size, modified
   and folder (`img::info::describe_video`, filled in as the player learns them); a file the player can't open gives
-  "Cannot play this video: <reason>". Packaging: `multimedia/libffmpegmediaplugin.so` and the FFmpeg libraries it
+  "Cannot play this video: <reason>". While paused, the camera button (`preview-video-snapshot`) saves the frame on
+  screen as a PNG next to the video ("clip frame 1-05.png", "(2)" when taken) in an I/O job through
+  `ops::write_new_file` (temp sibling, flushed, renamed without replacing: nothing existing is ever overwritten); the
+  bar says "Saved as …" for a few seconds. Packaging: `multimedia/libffmpegmediaplugin.so` and the FFmpeg libraries it
   needs (it also pulls in Qt Quick and QML: the Linux dist folder grows to about 112 MB); windeployqt adds them on
   Windows. Tests play a Motion-JPEG AVI that `fixtures::mjpeg_avi` writes (one colour per frame), so no video files and
   no encoder are needed.

@@ -12,6 +12,7 @@ mdi2b-bookmark-multiple
 mdi2b-bookmark-outline
 mdi2b-bookmark-plus
 mdi2b-bookmark-remove
+mdi2c-camera
 mdi2c-clipboard-text-outline
 mdi2c-close
 mdi2c-console

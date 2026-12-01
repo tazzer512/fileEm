@@ -94,6 +94,7 @@ private:
     void save_rotation(int quarters);
     /// The shown video's information, from what its player knows so far.
     void show_video_info();
+    void save_frame();
     static bool same(const std::optional<FileEntry>& a, const std::optional<FileEntry>& b);
 
     Services& services_;
@@ -117,6 +118,7 @@ private:
     Generation generation_;
     JobHandle load_;
     JobHandle save_;
+    JobHandle save_frame_;
     std::vector<std::filesystem::path> loads_;
 };
 
