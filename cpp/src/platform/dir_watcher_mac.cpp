@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 
 #include <atomic>
+#include <cstdio>
 #include <map>
 #include <string>
 #include <mutex>
@@ -44,6 +45,10 @@ public:
     bool ok() const { return queue_ != nullptr; }
 
     std::optional<int> add(const std::filesystem::path& dir) override {
+        struct stat st {};
+        if (::stat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) {
+            return std::nullopt;  // FSEvents takes any path; folders only, like inotify's IN_ONLYDIR
+        }
         const std::string path = fs_util::to_utf8(dir);
         {
             const std::lock_guard lock(mutex_);
@@ -175,6 +180,9 @@ private:
                 continue;
             }
             const std::string path = paths[i];
+            char hex[16];
+            std::snprintf(hex, sizeof hex, "%x", static_cast<unsigned>(f));
+            sink_.note("fsevent " + std::to_string(s.id) + " " + hex + " " + path);
             if ((f & kFSEventStreamEventFlagRootChanged) != 0 ||
                 ((f & kFSEventStreamEventFlagItemRemoved) != 0 && fsevent_is_folder(s.dir, path) &&
                  identity(s.dir).empty())) {

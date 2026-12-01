@@ -14,8 +14,10 @@ elseif(APPLE)
     set(FILEEM_ICNS "${FILEEM_REPO_ROOT}/src/packaging/fileem.icns")
     set_source_files_properties("${FILEEM_ICNS}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     target_sources(fileem PRIVATE "${FILEEM_ICNS}")
+    # INSTALL_RPATH: the installed app finds the frameworks macdeployqt puts into the bundle
     set_target_properties(fileem PROPERTIES MACOSX_BUNDLE ON OUTPUT_NAME fileEm
-        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_BINARY_DIR}/Info.plist")
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_BINARY_DIR}/Info.plist"
+        INSTALL_RPATH "@executable_path/../Frameworks")
 endif()
 
 # A self-contained folder: `cmake --install <build> --component fileem --prefix <dist>` puts the app, the Qt libraries

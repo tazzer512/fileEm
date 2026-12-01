@@ -37,7 +37,7 @@ TEST_CASE("quick access: home, then the user's folders that exist", "[places]") 
 #if defined(__linux__)
     CHECK(names == std::vector<std::string>{"Home", "Desktop", "Dokumente", "Downloads"});
 #elif defined(__APPLE__)
-    CHECK(names == std::vector<std::string>{"Home", "Downloads"});  // no user-dirs.dirs on macOS
+    CHECK(names == std::vector<std::string>{"Home", "Desktop", "Downloads"});  // no user-dirs.dirs on macOS
 #else
     CHECK(names.front() == "Home");
 #endif

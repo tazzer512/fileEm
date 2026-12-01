@@ -288,7 +288,7 @@ struct DirWatcher::Impl final : WatchSink {
     // what happened to the OS watches, newest last (diagnostics: DirWatcher::events)
     std::mutex log_mutex;
     std::deque<std::string> log;
-    void note(const std::string& what) {
+    void note(const std::string& what) override {
         const std::lock_guard lock(log_mutex);
         log.push_back(what);
         if (log.size() > 200) {

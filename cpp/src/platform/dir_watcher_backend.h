@@ -21,6 +21,8 @@ public:
     virtual void gone(int id) = 0;
     /// The OS dropped events: any folder may have changed.
     virtual void dropped() = 0;
+    /// A line for the diagnostics log (DirWatcher::events).
+    virtual void note(const std::string& what) = 0;
 };
 
 class WatchBackend {

@@ -132,6 +132,10 @@ int run(const Options& options) {
             if (!why.empty()) {
                 r = {Outcome::Skipped, why};
             } else {
+                if (options.trace) {
+                    std::cout << "RUNNING " << scenario.file << ":" << scenario.line << " " << scenario.name
+                              << std::endl;
+                }
                 r = run_scenario(scenario, /*undefined_fails=*/options.select == Select::Finished);
             }
             switch (r.outcome) {

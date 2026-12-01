@@ -131,6 +131,11 @@ TEST_CASE("readingAFileIsNotAChange", "[platform][watcher]") {
         }
     }
     f.pump(500ms);
+    std::string log;  // what the OS reported (FSEvents' flags on macOS)
+    for (const auto& e : f.watcher.events()) {
+        log += e + "\n";
+    }
+    INFO(log);
     CHECK(calls == 0);
 }
 

@@ -41,10 +41,15 @@ int main(int argc, char* argv[]) {
             options.scenario_filter = value();
         } else if (a == "-v") {
             options.verbose = true;
+        } else if (a == "--trace") {
+            options.trace = true;
         } else {
             std::cerr << "unknown option " << a << "\n";
             return 2;
         }
+    }
+    if (!qEnvironmentVariableIsEmpty("FILEEM_BDD_TRACE")) {
+        options.trace = true;  // CI turns it on where a scenario may crash the runner
     }
     if (options.features.empty()) {
         std::cerr << "usage: fileem_bdd --features <dir> [--milestone n] [--select finished|open|all] "

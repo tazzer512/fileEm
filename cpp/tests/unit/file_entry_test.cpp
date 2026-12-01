@@ -101,8 +101,8 @@ TEST_CASE("the owner is looked up only when asked for", "[file_entry]") {
 }
 
 TEST_CASE("file names with raw bytes survive", "[file_entry]") {
-    if (!os::is_posix()) {
-        SKIP("Linux names are bytes");
+    if (!os::is_linux()) {
+        SKIP("Linux names are bytes (macOS file systems take UTF-8 names only)");
     }
     TempDir dir;
     const std::string raw =

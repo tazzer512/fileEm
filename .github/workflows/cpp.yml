@@ -91,6 +91,9 @@ jobs:
       - name: Unit and BDD tests
         working-directory: cpp
         timeout-minutes: 60
+        env:
+          # macOS: name each scenario before it runs, so a crash of the runner shows which one
+          FILEEM_BDD_TRACE: ${{ runner.os == 'macOS' && '1' || '' }}
         run: ctest --preset ${{ matrix.preset }}
 
       # The self-contained folder (the app, its Qt libraries and plugins) and the packages made from it.

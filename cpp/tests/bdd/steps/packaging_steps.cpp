@@ -212,11 +212,21 @@ const fileem::bdd::Step windows_plugins(
 const fileem::bdd::Step linux_plugins(
     "the Linux package holds the {string} and {string} platform plugins and the image format plugins",
     [](World&, const StepArgs& a) {
-        if (windows()) {
+        if (!fileem::os::is_linux()) {
             const std::string cmake = read(kCpp / "src/app/CMakeLists.txt");
             for (const std::string& p : {"platforms/libq" + a.str(0) + ".so", "platforms/libq" + a.str(1) + "-egl.so",
                                          std::string("imageformats/libqjpeg.so")}) {
                 expect(cmake.find(p) != std::string::npos, "the Linux build doesn't package " + p);
+            }
+            if (fileem::os::is_mac()) {
+                // and the package of this system, fileEm.app (macdeployqt: cocoa and the image formats in PlugIns)
+                const fs::path plugins = package() / "fileEm.app" / "Contents" / "PlugIns";
+                for (const char* f : {"platforms/libqcocoa.dylib", "imageformats/libqjpeg.dylib",
+                                      "imageformats/libqgif.dylib", "imageformats/libqico.dylib"}) {
+                    expect(fs::exists(plugins / f), std::string("no fileEm.app/Contents/PlugIns/") + f);
+                }
+                expect(fs::exists(package() / "fileEm.app" / "Contents" / "Frameworks" / "QtWidgets.framework"),
+                       "no QtWidgets.framework in fileEm.app");
             }
             return;
         }
