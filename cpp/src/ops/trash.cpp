@@ -271,6 +271,11 @@ std::shared_ptr<Backend> system_backend() {
 
 #else
 
+#if defined(__APPLE__)
+/// NSFileManager trashItemAtURL (trash_mac.mm); throws IoError.
+void mac_trash_item(const fs::path& p);
+#endif
+
 namespace {
 
 /// Result of running a program: its exit code (nullopt when it could not be started) and its output.
@@ -326,9 +331,6 @@ Ran run_program(const std::vector<std::string>& args, bool want_output) {
 }
 
 #if defined(__APPLE__)
-
-/// NSFileManager trashItemAtURL (trash_mac.mm); throws IoError.
-void mac_trash_item(const fs::path& p);
 
 class MacTrash final : public Backend {
 public:
