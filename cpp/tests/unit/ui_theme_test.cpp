@@ -18,9 +18,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "core/app_info.h"
+#include "core/os.h"
 #include "core/session.h"
 #include "qt_app.h"
 #include "temp_dir.h"
+#include "ui/bookmarks_window.h"
 #include "ui/dialogs.h"
 #include "ui/main_window.h"
 #include "ui/themes.h"
@@ -233,6 +235,18 @@ TEST_CASE("the app icon: 8 sizes, loaded once; windows and dialogs have it", "[t
     QDialog* d = ui::dialogs::info(nullptr, "Test", "No owner");
     CHECK(d->windowIcon().availableSizes().size() == 8);
     delete d;  // no owner takes it along, and no event loop runs its deleteLater after a close
+
+    // On macOS there is no application icon (it would replace the Dock's sharp bundle icon with a blurry one), so
+    // every window sets its own: none may lean on the application's.
+    CHECK(QApplication::windowIcon().isNull() == os::is_mac());
+    const QIcon app = QApplication::windowIcon();
+    QApplication::setWindowIcon(QIcon());
+    QWidget* bookmarks = w.manage_bookmarks();
+    QDialog* lone = ui::dialogs::info(nullptr, "Test", "No application icon");
+    CHECK(bookmarks->windowIcon().availableSizes().size() == 8);
+    CHECK(lone->windowIcon().availableSizes().size() == 8);
+    delete lone;
+    QApplication::setWindowIcon(app);
 }
 
 TEST_CASE("the info button: its tooltip has the version, the About box the rest", "[about][ui]") {

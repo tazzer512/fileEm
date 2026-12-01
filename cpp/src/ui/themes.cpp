@@ -5,6 +5,8 @@
 #include <QFile>
 #include <QStyle>
 
+#include "core/os.h"
+
 namespace fileem::ui::themes {
 
 namespace {
@@ -184,6 +186,12 @@ const QIcon& app_icon() {
         return i;
     }();
     return *icon;
+}
+
+void set_application_icon() {
+    if (!os::is_mac()) {
+        QApplication::setWindowIcon(app_icon());
+    }
 }
 
 int app_icon_loads() {

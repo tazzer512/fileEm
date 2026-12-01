@@ -45,6 +45,7 @@ BookmarksWindow::BookmarksWindow(MainWindow& main, Services& services, Bookmarks
     : QWidget(nullptr), main_(main), services_(services), bookmarks_(bookmarks) {
     setObjectName(QStringLiteral("bookmarks-window"));
     setWindowTitle(QStringLiteral("Manage bookmarks"));
+    setWindowIcon(main.windowIcon());
     setAttribute(Qt::WA_QuitOnClose, false);
     setAttribute(Qt::WA_DeleteOnClose);
     new KeepAbove(&main, this);

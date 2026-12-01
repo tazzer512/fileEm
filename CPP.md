@@ -593,6 +593,9 @@ Built like the other systems from `cpp/` (`cmake --preset macos-clang-release`, 
   (`shared_ptr`) with that thread. `FILEEM_BDD_TRACE=1` (on in the macOS CI job) names each scenario before it runs,
   so a crash shows which one.
 - Settings live in `~/Library/Application Support/fileEm`; the Videos place is `~/Movies`.
+- Icon: no application-wide icon on macOS (`themes::set_application_icon`): Qt would replace the Dock icon with one
+  drawn from the PNGs at a fixed size, blurry next to the bundle's `fileem.icns` (up to 1024 px). Every window sets
+  its own icon instead (`ui_theme_test` checks with the application icon removed).
 - Package: `fileEm.app` (bundle id `com.fileem.FileEm`, `src/app/macos/Info.plist.in`, `src/packaging/fileem.icns`).
   `cmake --install build/macos-clang-release --component fileem --prefix "$PWD/build/dist"` runs macdeployqt and signs
   the bundle ad hoc (Apple Silicon runs nothing unsigned; the executable's install rpath is

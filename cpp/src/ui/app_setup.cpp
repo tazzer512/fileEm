@@ -18,7 +18,7 @@ void setup_application() {
     QApplication::setApplicationName(QStringLiteral("fileEm"));
     QApplication::setApplicationVersion(qs(app_info::version()));
     QGuiApplication::setDesktopFileName(qs(app_info::app_id()));
-    QApplication::setWindowIcon(themes::app_icon());
+    themes::set_application_icon();
 }
 
 }  // namespace fileem::ui

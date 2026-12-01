@@ -114,7 +114,7 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
     show_hidden_ = s.get_bool("showHidden", false);
     // the theme the session remembers (Java's FileEmApp does this); every window and dialog gets the app icon
     themes::apply(theme::by_id(s.get("theme.name", "classic")), s.get_bool("theme.dark", false));
-    QApplication::setWindowIcon(themes::app_icon());
+    themes::set_application_icon();
     setWindowIcon(themes::app_icon());
     resize(std::max(400, static_cast<int>(s.get_double("window.w", 1100))),
            std::max(300, static_cast<int>(s.get_double("window.h", 700))));

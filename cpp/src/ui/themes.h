@@ -50,6 +50,10 @@ std::vector<std::string> applied_sheets();
 QPalette palette(theme::Family family, bool dark);
 
 /// The app icon in all its sizes (16 to 512 px), loaded once.
+/// Makes app_icon() the application's icon (dialogs and windows without their own take it), except on macOS:
+/// there Qt would also replace the Dock icon with one drawn from these PNGs at a fixed size, blurry next to the
+/// bundle's fileem.icns. Windows set their icon themselves, so they have it on every system.
+void set_application_icon();
 const QIcon& app_icon();
 /// How often app_icon() read the files (tests: once).
 int app_icon_loads();
