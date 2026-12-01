@@ -72,18 +72,23 @@ public:
             kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagWatchRoot);
         CFRelease(paths);
         if (stream == nullptr) {
-            return std::nullopt;  // the context was not retained: FSEvents never calls release
+            delete info;  // never retained: FSEvents won't call release
+            return std::nullopt;
+        }
+        {
+            const std::lock_guard lock(mutex_);  // live before it starts: its first events are delivered
+            streams_[id] = stream;
+            ids_[path] = id;
+            live_.insert(id);
         }
         FSEventStreamSetDispatchQueue(stream, queue_);
         if (!FSEventStreamStart(stream)) {
-            FSEventStreamInvalidate(stream);
-            FSEventStreamRelease(stream);
+            if (FSEventStreamRef taken = take(id)) {
+                FSEventStreamInvalidate(taken);
+                FSEventStreamRelease(taken);
+            }
             return std::nullopt;
         }
-        const std::lock_guard lock(mutex_);
-        streams_[id] = stream;
-        ids_[path] = id;
-        live_.insert(id);
         return id;
     }
 

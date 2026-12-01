@@ -784,6 +784,21 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
     draw no check mark next to an icon in every style: a checked item's icon (`QIcon::On`) is drawn in the accent colour.
     (5) The slower first paint exposed a race in a bookmark test (a click before the first drive list arrived).
 
+### macOS (after M16)
+
+- **Status**: in progress (2026-12-01). The plan targeted Windows 11 and Linux; macOS on Apple Silicon was added after
+  M16 on request. The POSIX code assumed Linux; macOS gets its own watcher (FSEvents), Trash (NSFileManager), drive
+  list (`/Volumes`) and eject (`diskutil`), `open`/`open -R`/Terminal.app, Java's Cmd keys, the settings folder in
+  `~/Library/Application Support`, and `fileEm.app` (macdeployqt, ad-hoc signature, dmg + zip). CI: `macos-15`. Details:
+  `CPP.md` → "macOS". The spec is unchanged: no scenario is macOS-only, and `@linux` scenarios run there too.
+- **Not done**: a Developer ID signature and notarization (needs an Apple account); Intel Macs; Finder's own
+  clipboard and drag formats beyond `text/uri-list` (Cut from Finder is not a thing; our Cut works between fileEm
+  windows).
+- **Manual checklist (macOS)**, not run yet: open the dmg's app (Gatekeeper: right-click → Open); drag and drop and
+  copy/paste with Finder; Move to Trash shows in the Dock's Trash with "Put Back"; a USB stick appears under
+  `/Volumes`, ejects, and leaves the tree; folder changes made in Finder show within a second; the themes in light
+  and dark; Retina sharpness.
+
 ---
 
 ### Lessons

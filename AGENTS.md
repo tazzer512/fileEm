@@ -117,7 +117,7 @@ remove or break it.
 
 ## C++ port (branch `cplus`)
 
-`CPP_MIGRATION.md` plans a C++/Qt 6 port for Windows 11 and Linux in milestones M0–M16; its
+`CPP_MIGRATION.md` plans a C++/Qt 6 port for Windows 11 and Linux in milestones M0–M16 (macOS on Apple Silicon was added after M16); its
 acceptance tests are the Gherkin features in `spec/features` (see `spec/README.md`), written from
 the Java app before any C++ code. When a Java test is added or renamed, trace it in a scenario
 (`@java:<Class>.<method>`) and run `python3 spec/check_coverage.py`.
@@ -197,6 +197,11 @@ C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → les
   (ANSI code page); never read a cursor in the same expression as a call that moves it (MSVC's evaluation order
   differs); a change to a folder (rename, move, delete, Trash) releases the watches below it
   (`DirWatcher::release_under`, `FileOperation::set_change_guard`); tests mark dot names hidden (`make_hidden`).
+- C++ on macOS (Apple Silicon, after M16): `#ifndef _WIN32` is not "Linux": Linux-only calls (statx, renameat2,
+  copy_file_range, pipe2, inotify, /proc, sysfs) go under `__linux__` with a macOS branch, and `os::is_mac()` /
+  `platform::Os::Mac` pick macOS behaviour (Java's `isMac` branches). The watcher is FSEvents (`dir_watcher_mac.cpp`),
+  the Trash `ops/trash_mac.mm`; `install(TARGETS ...)` needs `COMPONENT` after each kind (RUNTIME and BUNDLE). macOS
+  is verified in CI only (`CPP.md` → "macOS").
 - Regression tests must fail without the fix: check by reverting it once (a test that only
   passes by timing, like a row already gone, doesn't count). Click through the window system
   (`QTest::mouseClick(QWindow*, ...)`) when modality matters; widget clicks bypass it.

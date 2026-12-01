@@ -1,6 +1,6 @@
 # fileEm in C++ (branch `cplus`)
 
-A port of the app to C++20 and Qt 6 Widgets for Windows 11 and Linux. The Java app in `src/`
+A port of the app to C++20 and Qt 6 Widgets for Windows 11, Linux and macOS (Apple Silicon). The Java app in `src/`
 stays the reference (and the Rust app in `crates/` the second port). This file is the
 build/test/layout reference; the plan, the milestones and their status are in `CPP_MIGRATION.md`,
 the acceptance tests are the Gherkin features in `spec/features` (see `spec/README.md`).
@@ -10,7 +10,8 @@ tabs, the second side, menus, drag & drop, eight views and thumbnails, the previ
 themes and the About box, and the Linux and Windows packaging. Not done: the release checklist (the `@manual`
 scenarios) has not been run on a real Windows 11 machine or a real Linux desktop yet, the Windows build has only been
 built and tested in CI (green since 2026-11-29: unit tests, scenarios, zip and MSI), Windows 11 Mica and an AppImage
-(see `CPP_MIGRATION.md`, M16).
+(see `CPP_MIGRATION.md`, M16). The macOS build (after M16, see "macOS" below) is only built and tested in CI too, and
+not signed with a Developer ID.
 
 ## Prerequisites
 
@@ -26,6 +27,8 @@ built and tested in CI (green since 2026-11-29: unit tests, scenarios, zip and M
 - **vcpkg instead** (`-DFILEEM_SYSTEM_QT=OFF`, with `CMAKE_TOOLCHAIN_FILE` of vcpkg): `vcpkg.json`
   lists the planned dependencies (qtbase, catch2, minizip-ng, openjpeg, zlib-ng). Building qtbase
   from source takes long without a binary cache, so CI uses the official Qt binaries.
+- macOS (Apple Silicon, macOS 12+): Xcode's command line tools, `brew install cmake ninja`, and Qt through aqtinstall:
+  `aqt install-qt mac desktop 6.8.3 clang_64 -m qtmultimedia -O ~/Qt` (CMake finds `~/Qt/6.8.*/macos`).
 - Windows: configure from a "x64 Native Tools" / Developer prompt (the presets use `cl` + Ninja).
 - Linux, running the app: Qt's own libraries come with the aqtinstall download; the system needs
   `libxkbcommon`, `libfontconfig`, `libegl1`/`libgl1`.
@@ -42,7 +45,8 @@ build/linux-gcc-debug/src/app/fileem          # the app, with your own settings 
 ```
 
 - Presets: `linux-gcc-debug|release`, `linux-clang-debug|release`, `linux-asan` (GCC debug with
-  AddressSanitizer + UBSan; leak detection off), `windows-msvc-debug|release`. Test presets have
+  AddressSanitizer + UBSan; leak detection off), `windows-msvc-debug|release`, `macos-clang-debug|release` (arm64,
+  macOS 12+; the app is `build/<preset>/src/app/fileEm.app`). Test presets have
   the same names and set `QT_QPA_PLATFORM=offscreen`.
 - Warnings are errors for our targets only (`cmake/Warnings.cmake`: `-Wall -Wextra -Wpedantic
   -Werror`, MSVC `/W4 /WX /permissive- /utf-8`); third-party code from FetchContent is not
@@ -552,11 +556,37 @@ and the `QMenu` a real right click opened (`I choose ... in the menu of ...`; `D
 
 ## CI
 
-`.github/workflows/cpp.yml`: `ubuntu-24.04` (GCC) and `windows-2025` (MSVC), Release presets,
-warnings as errors, `ctest` (unit + bdd), plus `check_coverage.py`. Qt 6.8.3 comes from
+`.github/workflows/cpp.yml`: `ubuntu-24.04` (GCC), `windows-2025` (MSVC) and `macos-15` (Clang, Apple Silicon),
+Release presets, warnings as errors, `ctest` (unit + bdd), the packages (Linux folder + .deb, Windows zip + MSI,
+macOS dmg + zip), plus `check_coverage.py`. Qt 6.8.3 comes from
 `jurplel/install-qt-action` (official binaries; vcpkg would build qtbase from source on every run).
 It runs on pushes and pull requests that touch `cpp/**`, `spec/**`, `pom.xml`, `Cargo.toml` or the
 workflow. The Java and Rust workflows are unchanged.
+
+## macOS
+
+Built like the other systems from `cpp/` (`cmake --preset macos-clang-release`, `cmake --build --preset ...`,
+`ctest --preset ...`), only on Apple Silicon. What differs from Linux, following the Java app's macOS branches:
+
+- Folder watching: FSEvents (`platform/dir_watcher_mac.cpp`), one stream per watched folder with file events. FSEvents
+  reports a whole tree, so only events about the folder or a direct child count (`fsevent_concerns`, tested on every
+  OS). Streams are stopped on their dispatch queue, never on the caller's thread.
+- Trash: `NSFileManager trashItemAtURL` (`ops/trash_mac.mm`, the only Objective-C++ file; ARC on). Copies are flushed
+  with `F_FULLFSYNC` (fsync alone leaves them in the drive's cache); no batched syncfs, one flush per file.
+- Drives: the entries of `/Volumes` (`platform/volumes_mac.cpp` over the toolkit-free `volumes::mac_volumes`): the one
+  that is `/` names the system volume, network file systems are network drives, the rest removable; eject is
+  `diskutil eject <volume>` (the whole disk).
+- Shell: `open` (default application), `open -R` (show in Finder), `open -a Terminal <folder>`; "Finder" in menus.
+- Keys: Qt's Control is the Cmd key, so every Ctrl shortcut is Cmd; Cmd+Down opens, Cmd+Up goes up, Cmd+Backspace
+  deletes (`MainWindow::mac_keys`, switched on in a Linux test with `set_mac_keys_for_tests`).
+- Settings live in `~/Library/Application Support/fileEm`; the Videos place is `~/Movies`.
+- Package: `fileEm.app` (bundle id `com.fileem.FileEm`, `src/app/macos/Info.plist.in`, `src/packaging/fileem.icns`).
+  `cmake --install build/macos-clang-release --component fileem --prefix "$PWD/build/dist"` runs macdeployqt and signs
+  the bundle ad hoc (Apple Silicon runs nothing unsigned); `FILEEM_DIST="$PWD/build/dist" packaging/macos/make-dmg.sh`
+  writes `fileem-qt-<version>-macos-arm64.dmg` and `.zip`. Not notarized: the first start needs right-click → Open
+  (or `xattr -dr com.apple.quarantine fileEm.app`).
+- Tests: `@linux` scenarios run on macOS too (most are POSIX, or pure functions with Linux input); the ones about Linux
+  programs pin `Os::Linux` or skip outside Linux.
 
 ## rtk
 
