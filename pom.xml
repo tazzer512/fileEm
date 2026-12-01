@@ -36,6 +36,15 @@
         <!-- jdeps finds base, desktop, logging; charsets: IBM437 zip names; localedata: number formats per locale -->
         <dist.modules>java.base,java.desktop,java.logging,jdk.unsupported,jdk.charsets,jdk.localedata,javafx.controls</dist.modules>
     </properties>
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.assertj</groupId>
+                <artifactId>assertj-core</artifactId>
+                <version>3.27.7</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <dependency>
