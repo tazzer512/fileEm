@@ -8,6 +8,7 @@
 #include <QByteArray>
 #include <QImage>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPoint>
 #include <QPointer>
@@ -99,6 +100,21 @@ public:
     double text_point_size() const;
     /// Whether the text wraps its lines at the pane's width (the wrap button, off by default).
     bool text_wraps() const { return text_->lineWrapMode() != QPlainTextEdit::NoWrap; }
+
+    // ---- finding in text (the magnifier button: a find bar under the text) ----
+    /// Opens the find bar with its field focused (closes it when `open` is false: the marks go).
+    void set_find_open(bool open);
+    bool find_open() const;
+    /// Marks every match of `term` (ignoring case) and selects the first one at or after the cursor.
+    void find(const QString& term);
+    /// The next match (or the previous one), round the end.
+    void find_next(bool backward = false);
+    /// How many matches the term has, and which one is selected (1-based; 0: none).
+    int find_matches() const { return static_cast<int>(matches_.size()); }
+    int find_current() const { return current_match_ + 1; }
+    QLineEdit* find_field() const { return find_field_; }
+    /// The text's selection (the current match).
+    QString selected_text() const;
     QString title() const { return title_->text(); }
     /// The header and zoom buttons by object name ("preview-zoom-in", "preview-dock", ...).
     QToolButton* button(const QString& id) const;
@@ -153,6 +169,17 @@ private:
     std::vector<QToolButton*> image_tools_;  // turning: pictures only
     QToolButton* save_ = nullptr;
     QToolButton* wrap_ = nullptr;  // text only: word wrap on or off
+    QToolButton* find_button_ = nullptr;  // text only: opens the find bar
+    QWidget* find_bar_ = nullptr;
+    QLineEdit* find_field_ = nullptr;
+    QLabel* find_count_ = nullptr;
+    bool find_wanted_ = false;  // the find bar is on: it shows again with the next text, until closed
+    std::vector<std::pair<int, int>> matches_;  // positions and lengths in the text
+    int current_match_ = -1;
+    void mark_matches();
+    /// Shows or hides the bar for what the pane shows now, without touching find_wanted_ or the focus.
+    void show_find_bar(bool show);
+    void select_match(int index);
     QToolButton* info_ = nullptr;
     QLabel* summary_ = nullptr;
     QPointer<QWidget> info_popup_;

@@ -1,6 +1,9 @@
 #include "ui/preview_pane.h"
 
 #include <QApplication>
+#include <QTextCursor>
+#include <QSignalBlocker>
+#include <QKeyEvent>
 #include <QBuffer>
 #include <QLocale>
 #include <QDateTime>
@@ -272,6 +275,9 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
     wrap_ = make_button("mdi2w-wrap", QStringLiteral("Word wrap"), QStringLiteral("preview-wrap"));
     wrap_->setCheckable(true);  // off by default: lines run on, as in the file
     row->addWidget(wrap_);
+    find_button_ = make_button("mdi2m-magnify", QStringLiteral("Find in the text"), QStringLiteral("preview-find"));
+    find_button_->setCheckable(true);
+    row->addWidget(find_button_);
     save_ = make_button("mdi2c-content-save", QStringLiteral("Save the turned picture"), QStringLiteral("preview-save"));
     row->addWidget(save_);
     info_ = make_button("mdi2i-information-outline", QStringLiteral("Image information"), QStringLiteral("preview-info"));
@@ -283,6 +289,37 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
     row->addSpacing(8);
     row->addWidget(info_);
     row->addWidget(summary_, 1);
+    // the find bar (text only), between the text and the tools
+    find_bar_ = new QWidget(this);
+    find_bar_->setObjectName(QStringLiteral("preview-find-bar"));
+    auto* find_row = new QHBoxLayout(find_bar_);
+    find_row->setContentsMargins(6, 4, 6, 0);
+    find_row->setSpacing(2);
+    find_field_ = new QLineEdit(find_bar_);
+    find_field_->setObjectName(QStringLiteral("preview-find-field"));
+    find_field_->setPlaceholderText(QStringLiteral("Find"));
+    find_field_->setClearButtonEnabled(true);
+    find_field_->installEventFilter(this);  // Enter, Shift+Enter, Escape
+    find_count_ = new QLabel(find_bar_);
+    find_count_->setObjectName(QStringLiteral("preview-find-count"));
+    find_count_->setForegroundRole(QPalette::PlaceholderText);
+    QToolButton* previous = make_button("mdi2a-arrow-up", QStringLiteral("Previous match (Shift+Enter)"),
+                                        QStringLiteral("preview-find-previous"));
+    QToolButton* next = make_button("mdi2a-arrow-down", QStringLiteral("Next match (Enter)"), QStringLiteral("preview-find-next"));
+    QToolButton* close_find = make_button("mdi2c-close", QStringLiteral("Close the find bar (Escape)"),
+                                          QStringLiteral("preview-find-close"));
+    find_row->addWidget(find_field_, 1);
+    find_row->addWidget(find_count_);
+    find_row->addWidget(previous);
+    find_row->addWidget(next);
+    find_row->addWidget(close_find);
+    find_bar_->hide();
+    column->addWidget(find_bar_);
+    connect(find_field_, &QLineEdit::textChanged, this, [this](const QString& term) { find(term); });
+    connect(previous, &QToolButton::clicked, this, [this] { find_next(true); });
+    connect(next, &QToolButton::clicked, this, [this] { find_next(false); });
+    connect(close_find, &QToolButton::clicked, this, [this] { set_find_open(false); });
+    connect(find_button_, &QToolButton::toggled, this, [this](bool on) { set_find_open(on); });
     column->addWidget(tools);
 
     connect(button(QStringLiteral("preview-zoom-in")), &QToolButton::clicked, this, [this] { zoom_by(pv::ZOOM_STEP); });
@@ -343,6 +380,8 @@ void PreviewPane::set_tools_enabled(bool on) {
 void PreviewPane::update_image_tools() {
     const bool picture = content_ == Content::Image;
     wrap_->setVisible(content_ == Content::Text);
+    find_button_->setVisible(content_ == Content::Text);
+    show_find_bar(find_wanted_ && content_ == Content::Text);
     for (QToolButton* b : image_tools_) {
         b->setEnabled(picture && !saving_);
     }
@@ -481,6 +520,7 @@ void PreviewPane::show_text(const QString& text) {
     rotation_ = 0;
     set_info({}, {});
     set_tools_enabled(true);
+    show_find_bar(find_wanted_);  // the same term in the new text; the focus stays where it is
     fitting_ = false;
     set_zoom(1);
     text_->horizontalScrollBar()->setValue(0);
@@ -502,6 +542,117 @@ void PreviewPane::show_video(const QUrl& file) {
     fitting_ = true;
     video_->show();
     video_->open(file);
+}
+
+bool PreviewPane::find_open() const {
+    return !find_bar_->isHidden();
+}
+
+void PreviewPane::set_find_open(bool open) {
+    open = open && content_ == Content::Text;
+    find_wanted_ = open;
+    const bool had_focus = find_field_->hasFocus();
+    show_find_bar(open);
+    if (open) {
+        // the floating preview hands the activation back to the main window: typing needs it here
+        find_field_->window()->activateWindow();
+        find_field_->setFocus(Qt::ShortcutFocusReason);
+        find_field_->selectAll();
+    } else if (had_focus) {
+        text_->setFocus(Qt::OtherFocusReason);
+    }
+}
+
+void PreviewPane::show_find_bar(bool show) {
+    {
+        const QSignalBlocker quiet(find_button_);
+        find_button_->setChecked(show);
+    }
+    if (show == find_open() && !show) {
+        return;
+    }
+    find_bar_->setVisible(show);
+    if (show) {
+        find(find_field_->text());
+    } else {
+        matches_.clear();
+        current_match_ = -1;
+        text_->setExtraSelections({});
+    }
+}
+
+void PreviewPane::find(const QString& term) {
+    matches_.clear();
+    current_match_ = -1;
+    if (content_ == Content::Text && !term.isEmpty()) {
+        constexpr std::size_t MAX_MATCHES = 10000;
+        const QString all = text_->toPlainText();
+        for (qsizetype at = all.indexOf(term, 0, Qt::CaseInsensitive); at >= 0 && matches_.size() < MAX_MATCHES;
+             at = all.indexOf(term, at + term.size(), Qt::CaseInsensitive)) {
+            matches_.emplace_back(static_cast<int>(at), static_cast<int>(term.size()));
+        }
+    }
+    mark_matches();
+    if (!matches_.empty()) {
+        // the first match at or after the cursor's start, else the first one
+        const int from = text_->textCursor().selectionStart();
+        int index = 0;
+        for (std::size_t i = 0; i < matches_.size(); ++i) {
+            if (matches_[i].first >= from) {
+                index = static_cast<int>(i);
+                break;
+            }
+        }
+        select_match(index);
+    } else {
+        QTextCursor c = text_->textCursor();
+        c.clearSelection();
+        text_->setTextCursor(c);
+        select_match(-1);
+    }
+}
+
+void PreviewPane::find_next(bool backward) {
+    if (matches_.empty()) {
+        return;
+    }
+    const int n = static_cast<int>(matches_.size());
+    select_match(((current_match_ + (backward ? -1 : 1)) % n + n) % n);
+}
+
+void PreviewPane::mark_matches() {
+    QList<QTextEdit::ExtraSelection> marks;
+    QColor colour = palette().color(QPalette::Highlight);
+    colour.setAlpha(90);
+    for (const auto& [at, length] : matches_) {
+        QTextEdit::ExtraSelection mark;
+        mark.cursor = QTextCursor(text_->document());
+        mark.cursor.setPosition(at);
+        mark.cursor.setPosition(at + length, QTextCursor::KeepAnchor);
+        mark.format.setBackground(colour);
+        marks.append(mark);
+    }
+    text_->setExtraSelections(marks);
+}
+
+void PreviewPane::select_match(int index) {
+    current_match_ = index;
+    if (index >= 0) {
+        QTextCursor c(text_->document());
+        c.setPosition(matches_[static_cast<std::size_t>(index)].first);
+        c.setPosition(matches_[static_cast<std::size_t>(index)].first + matches_[static_cast<std::size_t>(index)].second,
+                      QTextCursor::KeepAnchor);
+        text_->setTextCursor(c);
+        text_->ensureCursorVisible();
+    }
+    const bool term = !find_field_->text().isEmpty();
+    find_count_->setText(!term ? QString()
+                         : matches_.empty() ? QStringLiteral("No matches")
+                                            : QStringLiteral("%1 of %2").arg(current_match_ + 1).arg(matches_.size()));
+}
+
+QString PreviewPane::selected_text() const {
+    return text_->textCursor().selectedText();
 }
 
 void PreviewPane::release_pdf() {
@@ -640,6 +791,16 @@ bool PreviewPane::eventFilter(QObject* watched, QEvent* event) {
                 zoom_by(w->angleDelta().y() > 0 ? pv::ZOOM_STEP : 1 / pv::ZOOM_STEP);
                 return true;
             }
+        }
+    } else if (watched == find_field_ && event->type() == QEvent::KeyPress) {
+        auto* k = static_cast<QKeyEvent*>(event);
+        if (k->key() == Qt::Key_Return || k->key() == Qt::Key_Enter) {
+            find_next(k->modifiers() & Qt::ShiftModifier);
+            return true;
+        }
+        if (k->key() == Qt::Key_Escape && k->modifiers() == Qt::NoModifier) {
+            set_find_open(false);
+            return true;
         }
     } else if (watched == pdf_view_->viewport()) {
         if (event->type() == QEvent::Resize && fitting_ && content_ == Content::Pdf) {

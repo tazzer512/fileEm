@@ -1101,3 +1101,67 @@ TEST_CASE("an Outlook message previews as text: its header lines and body; a dam
     f.select("broken.msg");
     REQUIRE(wait_for([&] { return f.pane().message().contains(QStringLiteral("Cannot read this Outlook message.")); }));
 }
+
+TEST_CASE("the text preview finds: every match marked, Enter and Shift+Enter step round, Escape closes",
+          "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "a.txt", "Apple pie\nno fruit here\napple juice\nAPPLE tart\n");
+    write(f.dir / "b.txt", "one apple only");
+    f.start();
+    f.on();
+    f.select("a.txt");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text; }));
+    QToolButton* find = f.pane().button(QStringLiteral("preview-find"));
+    REQUIRE(find != nullptr);
+    CHECK(find->isVisibleTo(&f.pane()));
+    CHECK_FALSE(f.pane().find_open());
+    find->click();
+    REQUIRE(f.pane().find_open());
+    QLineEdit* field = f.pane().find_field();
+    REQUIRE(wait_for([&] { return field->hasFocus(); }));
+
+    QTest::keyClicks(field, QStringLiteral("apple"));  // through the window's key filter, like typing
+    CHECK(f.pane().find_matches() == 3);  // case does not matter
+    CHECK(f.pane().find_current() == 1);
+    CHECK(f.pane().selected_text() == QStringLiteral("Apple"));
+    auto* count = f.pane().findChild<QLabel*>(QStringLiteral("preview-find-count"));
+    CHECK(count->text() == QStringLiteral("1 of 3"));
+    QTest::keyClick(field, Qt::Key_Return);
+    CHECK(f.pane().find_current() == 2);
+    CHECK(f.pane().selected_text() == QStringLiteral("apple"));
+    QTest::keyClick(field, Qt::Key_Return);
+    QTest::keyClick(field, Qt::Key_Return);  // round the end
+    CHECK(f.pane().find_current() == 1);
+    QTest::keyClick(field, Qt::Key_Return, Qt::ShiftModifier);  // and back round the start
+    CHECK(f.pane().find_current() == 3);
+    CHECK(f.pane().selected_text() == QStringLiteral("APPLE"));
+    f.pane().button(QStringLiteral("preview-find-previous"))->click();
+    CHECK(f.pane().find_current() == 2);
+
+    QTest::keyClicks(field, QStringLiteral("x"));
+    CHECK(f.pane().find_matches() == 0);
+    CHECK(count->text() == QStringLiteral("No matches"));
+    QTest::keyClick(field, Qt::Key_Backspace);
+    CHECK(f.pane().find_matches() == 3);
+
+    // another text file: the same term is looked for in it
+    f.select("b.txt");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("one apple only"); }));
+    CHECK(f.pane().find_open());
+    CHECK(f.pane().find_matches() == 1);
+
+    QTest::keyClick(field, Qt::Key_Escape);
+    CHECK_FALSE(f.pane().find_open());
+    CHECK_FALSE(find->isChecked());
+    CHECK(f.pane().find_matches() == 0);
+    CHECK(f.pane().content() == PreviewPane::Content::Text);  // Escape closed only the find bar
+
+    find->click();
+    CHECK(f.pane().find_matches() == 1);  // the term is kept
+    f.pane().show_image(QImage(8, 8, QImage::Format_RGB32));
+    CHECK_FALSE(f.pane().find_open());
+    CHECK_FALSE(find->isVisibleTo(&f.pane()));
+    f.pane().show_text(QStringLiteral("apple again"));  // on until closed: back with the next text
+    CHECK(f.pane().find_open());
+    CHECK(f.pane().find_matches() == 1);
+}
