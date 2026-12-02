@@ -493,10 +493,14 @@ void FileTable::mousePressEvent(QMouseEvent* event) {
         marking_ = false;  // a click makes the selection another way: arrows select again
         press_pos_ = pos;
         mouse_pos_ = pos;
-        if (hit.isValid() && hit.column() == name_column() && pos.x() <= name_content_right(hit.row()) + 4) {
-            drag_armed_ = true;  // a press on a row's icon or name drags the files
+        const bool on_name =
+            hit.isValid() && hit.column() == name_column() && pos.x() <= name_content_right(hit.row()) + 4;
+        const bool on_selected = hit.isValid() && !(event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) &&
+                                 selectionModel()->isRowSelected(hit.row(), QModelIndex());
+        if (on_name || on_selected) {
+            drag_armed_ = true;  // a press on a row's icon or name, or anywhere on a selected row, drags the files
         } else {
-            // anywhere else (empty space, the other columns) starts the box
+            // anywhere else (empty space, other columns of rows not selected) starts the box
             marquee_armed_ = true;
             marquee_toggle_ = event->modifiers() & Qt::ControlModifier;
             const bool add = (event->modifiers() & Qt::ShiftModifier) && !marquee_toggle_;

@@ -319,13 +319,62 @@ TEST_CASE("a press on a name drags, a press anywhere else draws the box", "[qt][
     CHECK(drags == 1);
     f.mouse(vp, QEvent::MouseButtonRelease, name + QPoint(0, 60), Qt::NoButton);
 
-    // to the right of the name's text is not the name any more
-    const QPoint right_of_text = QPoint(f.table().visualRect(f.table().list_model().index(0, 0)).right() - 5,
-                                        name.y());
+    // to the right of the name's text is not the name any more (on a row that is not selected)
+    f.table().restore_selection({f.tmp.path() / "a.txt"}, false);
+    const int b = f.row("b.txt");
+    REQUIRE_FALSE(f.table().selectionModel()->isRowSelected(b, QModelIndex()));
+    const QPoint right_of_text = QPoint(f.table().visualRect(f.table().list_model().index(b, 0)).right() - 5,
+                                        f.table().name_point(b).y());
     f.mouse(vp, QEvent::MouseButtonPress, right_of_text, Qt::LeftButton);
     f.mouse(vp, QEvent::MouseMove, right_of_text + QPoint(0, 60), Qt::LeftButton);
     CHECK(f.table().marquee_active());
     f.mouse(vp, QEvent::MouseButtonRelease, right_of_text + QPoint(0, 60), Qt::NoButton);
+    ui::drag::set_executor(nullptr);
+}
+
+TEST_CASE("a press anywhere on a selected row drags the whole selection; with Ctrl it draws the box",
+          "[qt][dnd]") {
+    fileem::testing::qt_app();
+    Fixture f;
+    for (const char* n : {"a.txt", "b.txt", "c.txt", "d.txt"}) {
+        f.file(n);
+    }
+    f.start();
+    QWidget* vp = f.table().viewport();
+    f.table().restore_selection({f.tmp.path() / "a.txt", f.tmp.path() / "b.txt"}, false);
+
+    std::vector<fs::path> dragged;
+    int drags = 0;
+    ui::drag::set_executor([&](QDrag* d) {
+        ++drags;
+        dragged = ui::drag::files(d->mimeData());
+    });
+    for (const auto column : {columns::Column::Size, columns::Column::Modified}) {
+        const QPoint cell = f.table().cell_point(f.row("b.txt"), column);
+        f.mouse(vp, QEvent::MouseButtonPress, cell, Qt::LeftButton);
+        f.mouse(vp, QEvent::MouseMove, cell + QPoint(0, 60), Qt::LeftButton);
+        CHECK_FALSE(f.table().marquee_active());
+        f.mouse(vp, QEvent::MouseButtonRelease, cell + QPoint(0, 60), Qt::NoButton);
+    }
+    const QPoint right_of_text =
+        QPoint(f.table().visualRect(f.table().list_model().index(f.row("a.txt"), 0)).right() - 5,
+               f.table().name_point(f.row("a.txt")).y());
+    f.mouse(vp, QEvent::MouseButtonPress, right_of_text, Qt::LeftButton);
+    f.mouse(vp, QEvent::MouseMove, right_of_text + QPoint(30, 0), Qt::LeftButton);
+    f.mouse(vp, QEvent::MouseButtonRelease, right_of_text + QPoint(30, 0), Qt::NoButton);
+    CHECK(drags == 3);
+    CHECK(dragged == std::vector<fs::path>{f.tmp.path() / "a.txt", f.tmp.path() / "b.txt"});
+
+    // Ctrl on a selected row's Size cell: the box, which toggles
+    const QPoint size_b = f.table().cell_point(f.row("b.txt"), columns::Column::Size);
+    const QPoint size_c = f.table().cell_point(f.row("c.txt"), columns::Column::Size);
+    f.mouse(vp, QEvent::MouseButtonPress, size_b, Qt::LeftButton, Qt::ControlModifier);
+    f.mouse(vp, QEvent::MouseMove, size_c, Qt::LeftButton, Qt::ControlModifier);
+    CHECK(f.table().marquee_active());
+    f.mouse(vp, QEvent::MouseButtonRelease, size_c, Qt::NoButton, Qt::ControlModifier);
+    CHECK(drags == 3);
+    CHECK(f.selected() == std::vector<std::string>{"a.txt", "c.txt"});
+    ui::drag::set_executor(nullptr);
 }
 
 TEST_CASE("dragging a selected name keeps the whole selection; the box with Ctrl toggles, with Shift adds",
