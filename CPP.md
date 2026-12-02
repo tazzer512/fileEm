@@ -528,6 +528,22 @@ Showing the window hands the activation back to the main window and keys pressed
   needs (it also pulls in Qt Quick and QML: the Linux dist folder grows to about 112 MB); windeployqt adds them on
   Windows. Tests play a Motion-JPEG AVI that `fixtures::mjpeg_avi` writes (one colour per frame), so no video files and
   no encoder are needed.
+- **Text tools (C++ only)**: a word wrap button (`preview-wrap`, off by default, kept for the next file) and a find
+  bar (`preview-find`: every match marked, Enter / Shift+Enter step round, Escape closes; it stays on for the next text
+  file without taking the focus from the list).
+- **PDF (C++ only)**: `preview::Kind::Pdf`; the load job reads the file (up to `MAX_PDF_BYTES`, 256 MB) and the pane
+  hands the bytes to a `QPdfDocument` in a `QPdfView` (Qt Pdf: `aqt ... -m qtpdf`; its libraries are deployed like the
+  others, it has no plugins): pages one below the other, fitted to the width, the zoom buttons and Ctrl+wheel, the page
+  count and the document's facts in the information popup. Tests use `fixtures::pdf`.
+- **Outlook .msg (C++ only)**: `preview::Kind::Mail`, shown as text: `core/cfb` reads the OLE compound file and
+  `core/outlook_msg` its MAPI properties (from, to, cc, date, subject, attachments, the plain body or the HTML one as
+  text). Both are bounded for hostile files (every chain, size and loop checked against the file); tests build files with
+  `fixtures::outlook_msg` and cut and flip them.
+- **3MF (C++ only)**: `preview::Kind::Model3d`; `core/model3mf` reads the package's model parts through
+  `ops::zip_entries` (start part from `_rels/.rels`, components in other parts as Bambu Studio and PrusaSlicer write
+  them, build transforms, units) and draws a shaded view (z-buffer, 2x supersampling, `MODEL_SIDE` 1600 px) shown as a
+  picture; the information popup has objects, triangles, size in mm and the metadata. A model it can't draw falls back
+  to the package's own `Metadata/*.png`. Tests use `fixtures::threemf` (stored ZIP, boxes).
 - **Tests**: `preview_pane_test` (`[preview]`, `[video]`), the 14 scenarios of `ui/preview` (`steps/ui_preview_steps.cpp`);
   `rotate_test` (`[rotate]`, `[exif]`, `[info]`, `[rewrite]`: all eight orientations against `img::oriented`, crafted
   Exif blocks in both byte orders, hostile offsets, failed and read-only rewrites).

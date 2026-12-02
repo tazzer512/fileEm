@@ -17,6 +17,8 @@ inline constexpr int SETTLE_MS = 120;
 /// Netpbm at 2048 (a 6000 px JPEG 2000 then decodes its 3000 px level, not all of it).
 inline constexpr int MAX_IMAGE_SIDE = 4096;
 inline constexpr int MAX_REDUCED_SIDE = 2048;
+/// 3D models (3MF) are drawn this big.
+inline constexpr int MODEL_SIDE = 1600;
 
 /// The longer side the decoder gets for a kind of file.
 int decode_side(preview::Kind kind);

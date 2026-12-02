@@ -25,6 +25,7 @@ TEST_CASE("PreviewTest.kindsByName", "[preview]") {
     CHECK(preview::kind_of("jp2", false) == Kind::ImageIo);
     CHECK(preview::kind_of("pdf", false) == Kind::Pdf);  // C++ only: Qt Pdf draws the pages
     CHECK(preview::kind_of("msg", false) == Kind::Mail);  // C++ only: an Outlook message as text
+    CHECK(preview::kind_of("3mf", false) == Kind::Model3d);  // C++ only: a shaded view of the model
 }
 
 TEST_CASE("PreviewTest.readsTextAndRefusesBinary", "[preview]") {

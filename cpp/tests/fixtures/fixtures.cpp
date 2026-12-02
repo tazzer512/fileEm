@@ -643,5 +643,152 @@ Bytes outlook_msg(const MsgSpec& spec) {
     return compound_file(streams);
 }
 
+namespace {
+
+std::uint32_t crc32(const Bytes& data) {
+    std::uint32_t crc = 0xFFFFFFFFu;
+    for (const std::uint8_t b : data) {
+        crc ^= b;
+        for (int k = 0; k < 8; ++k) {
+            crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+        }
+    }
+    return ~crc;
+}
+
+std::string num(double v) {
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%g", v);
+    std::string s = buf;
+    for (char& c : s) {
+        if (c == ',') {
+            c = '.';  // whatever the C locale says
+        }
+    }
+    return s;
+}
+
+/// A box's mesh as 3MF XML: 8 vertices, 12 triangles.
+std::string box_mesh(const Box& b) {
+    std::string m = "<mesh><vertices>";
+    for (int i = 0; i < 8; ++i) {
+        m += "<vertex x=\"" + num(i & 1 ? b.x : 0) + "\" y=\"" + num(i & 2 ? b.y : 0) + "\" z=\"" + num(i & 4 ? b.z : 0) +
+             "\"/>";
+    }
+    m += "</vertices><triangles>";
+    static const int faces[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4},
+                                     {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+    for (const auto& f : faces) {
+        m += "<triangle v1=\"" + std::to_string(f[0]) + "\" v2=\"" + std::to_string(f[1]) + "\" v3=\"" +
+             std::to_string(f[2]) + "\"/>";
+    }
+    return m + "</triangles></mesh>";
+}
+
+}  // namespace
+
+Bytes zip_store(const std::vector<std::pair<std::string, Bytes>>& entries) {
+    Bytes out;
+    Bytes central;
+    for (const auto& [name, data] : entries) {
+        const std::uint32_t offset = static_cast<std::uint32_t>(out.size());
+        const std::uint32_t crc = crc32(data);
+        const auto header = [&](Bytes& b, bool central_entry) {
+            le32(b, central_entry ? 0x02014b50 : 0x04034b50);
+            if (central_entry) {
+                le16(b, 20);  // made by
+            }
+            le16(b, 20);  // needed
+            le16(b, 0);   // flags
+            le16(b, 0);   // stored
+            le16(b, 0);   // time
+            le16(b, 0x21);  // date 1980-01-01
+            le32(b, crc);
+            le32(b, static_cast<std::uint32_t>(data.size()));
+            le32(b, static_cast<std::uint32_t>(data.size()));
+            le16(b, static_cast<std::uint16_t>(name.size()));
+            le16(b, 0);  // extra
+            if (central_entry) {
+                le16(b, 0);  // comment
+                le16(b, 0);  // disk
+                le16(b, 0);  // internal attributes
+                le32(b, 0);  // external attributes
+                le32(b, offset);
+            }
+            b.insert(b.end(), name.begin(), name.end());
+        };
+        header(out, false);
+        out.insert(out.end(), data.begin(), data.end());
+        header(central, true);
+    }
+    const std::uint32_t central_at = static_cast<std::uint32_t>(out.size());
+    out.insert(out.end(), central.begin(), central.end());
+    le32(out, 0x06054b50);
+    le16(out, 0);
+    le16(out, 0);
+    le16(out, static_cast<std::uint16_t>(entries.size()));
+    le16(out, static_cast<std::uint16_t>(entries.size()));
+    le32(out, static_cast<std::uint32_t>(central.size()));
+    le32(out, central_at);
+    le16(out, 0);
+    return out;
+}
+
+std::vector<std::pair<std::string, Bytes>> threemf_parts(const ThreeMfSpec& spec) {
+    const std::string ns = "xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\"";
+    const std::string pns = " xmlns:p=\"http://schemas.microsoft.com/3dmanufacturing/production/2015/06\"";
+    std::string model = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<model unit=\"" + spec.unit + "\" " + ns +
+                        (spec.component_part.empty() ? "" : pns) + ">";
+    if (!spec.title.empty()) {
+        model += "<metadata name=\"Title\">" + spec.title + "</metadata>";
+    }
+    model += "<resources>";
+    std::string objects_part = "<?xml version=\"1.0\"?>\n<model unit=\"" + spec.unit + "\" " + ns + "><resources>";
+    std::string build = "<build>";
+    for (std::size_t i = 0; i < spec.boxes.size(); ++i) {
+        const Box& b = spec.boxes[i];
+        const std::string id = std::to_string(i + 1);
+        if (spec.component_part.empty()) {
+            model += "<object id=\"" + id + "\" type=\"model\">" + box_mesh(b) + "</object>";
+        } else {
+            objects_part += "<object id=\"" + id + "\" type=\"model\">" + box_mesh(b) + "</object>";
+            const std::string wrapper = std::to_string(100 + i);
+            model += "<object id=\"" + wrapper + "\" type=\"model\"><components><component p:path=\"/" + spec.component_part +
+                     "\" objectid=\"" + id + "\" transform=\"1 0 0 0 1 0 0 0 1 0 0 0\"/></components></object>";
+        }
+        const std::string target = spec.component_part.empty() ? id : std::to_string(100 + i);
+        build += "<item objectid=\"" + target + "\" transform=\"1 0 0 0 1 0 0 0 1 " + num(b.at_x) + " " + num(b.at_y) +
+                 " " + num(b.at_z) + "\"/>";
+    }
+    model += "</resources>" + build + "</build></model>";
+    objects_part += "</resources><build/></model>";
+    if (!spec.model_override.empty()) {
+        model = spec.model_override;
+    }
+    std::vector<std::pair<std::string, Bytes>> parts;
+    parts.emplace_back("[Content_Types].xml",
+                       text("<?xml version=\"1.0\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+                            "<Default Extension=\"model\" ContentType=\"application/vnd.ms-package.3dmanufacturing-3dmodel+xml\"/>"
+                            "</Types>"));
+    if (spec.with_rels) {
+        parts.emplace_back("_rels/.rels",
+                           text("<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                                "<Relationship Target=\"/3D/3dmodel.model\" Id=\"rel0\" "
+                                "Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\"/></Relationships>"));
+    }
+    parts.emplace_back("3D/3dmodel.model", text(model));
+    if (!spec.component_part.empty()) {
+        parts.emplace_back(spec.component_part, text(objects_part));
+    }
+    if (!spec.thumbnail.empty()) {
+        parts.emplace_back("Metadata/thumbnail.png", spec.thumbnail);
+    }
+    return parts;
+}
+
+Bytes threemf(const ThreeMfSpec& spec) {
+    return zip_store(threemf_parts(spec));
+}
+
 }  // namespace fileem::fixtures
 

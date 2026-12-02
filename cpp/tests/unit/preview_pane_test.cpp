@@ -1165,3 +1165,42 @@ TEST_CASE("the text preview finds: every match marked, Enter and Shift+Enter ste
     CHECK(f.pane().find_open());
     CHECK(f.pane().find_matches() == 1);
 }
+
+TEST_CASE("a 3MF model previews as a shaded picture with its facts; else its own thumbnail; a damaged one says why",
+          "[ui][qt][preview]") {
+    Fixture f;
+    fixtures::ThreeMfSpec model;
+    model.boxes = {{10, 20, 30, 0, 0, 0}, {10, 10, 10, 40, 0, 0}};
+    model.title = "Two blocks";
+    write_bytes(f.dir / "blocks.3mf", fixtures::threemf(model));
+    fixtures::ThreeMfSpec only_thumb;
+    only_thumb.model_override = "<model><resources/></model>";
+    only_thumb.thumbnail = fixtures::png(64, 48, 200, 10, 10);
+    write_bytes(f.dir / "thumb.3mf", fixtures::threemf(only_thumb));
+    write_bytes(f.dir / "broken.3mf", fixtures::text("not a zip"));
+    f.start();
+    f.on();
+
+    f.select("blocks.3mf");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Image; }));
+    const QImage& img = f.pane().image();
+    CHECK(std::max(img.width(), img.height()) == pv::MODEL_SIDE);
+    CHECK(qAlpha(img.pixel(0, 0)) == 0);  // a clear background
+    CHECK(f.pane().info_summary() == QStringLiteral("2 objects · 50.0 × 20.0 × 30.0 mm"));
+    bool titled = false;
+    for (const auto& [label, value] : f.pane().info_rows()) {
+        titled = titled || (label == QStringLiteral("Title") && value == QStringLiteral("Two blocks"));
+    }
+    CHECK(titled);
+    CHECK_FALSE(f.pane().button(QStringLiteral("preview-save"))->isEnabled());
+    f.pane().button(QStringLiteral("preview-rotate-right"))->click();  // the view turns like a picture
+    CHECK(f.pane().rotation() == 1);
+
+    f.select("thumb.3mf");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Image && f.pane().image().width() == 64; }));
+    CHECK(f.pane().image().height() == 48);
+    CHECK(f.pane().info_summary() == QStringLiteral("The file's own preview picture"));
+
+    f.select("broken.3mf");
+    REQUIRE(wait_for([&] { return f.pane().message().contains(QStringLiteral("not a readable ZIP package")); }));
+}

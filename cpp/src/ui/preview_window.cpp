@@ -19,8 +19,13 @@
 #include <fstream>
 #include <mutex>
 
+#include "core/formats.h"
+#include <charconv>
 #include "core/fs_util.h"
+#include "core/model3mf.h"
 #include "core/outlook_msg.h"
+#include "core/text.h"
+#include "ops/zip_entries.h"
 #include "core/preview_zoom.h"
 #include "img/decode.h"
 #include "img/info.h"
@@ -49,6 +54,7 @@ struct Loaded {
     std::optional<preview::Text> text;
     img::info::Info info;  // pictures: the summary and the popup's rows
     QByteArray pdf;        // a PDF's bytes
+    std::string why_not;   // a 3D model that can't be shown: why
     bool too_big = false;  // a PDF over preview::MAX_PDF_BYTES
 };
 
@@ -92,6 +98,84 @@ std::vector<std::pair<QString, QString>> qt_rows(const img::info::Info& info) {
         rows.emplace_back(QString::fromStdString(r.label), QString::fromStdString(r.value));
     }
     return rows;
+}
+
+/// The summary and the popup's rows for a 3D model: placed objects, triangles, size, and its metadata.
+img::info::Info model_info(const model3mf::Model& m) {
+    img::info::Info info;
+    const std::size_t objects = m.instances.size();
+    const std::string count = formats::count(static_cast<std::int64_t>(objects)) + (objects == 1 ? " object" : " objects");
+    const std::string triangles = formats::count(static_cast<std::int64_t>(m.triangles())) + " triangles";
+    info.rows.push_back({"Objects", formats::count(static_cast<std::int64_t>(objects))});
+    info.rows.push_back({"Triangles", formats::count(static_cast<std::int64_t>(m.triangles()))});
+    std::string size_text;
+    if (const auto size = m.size_mm()) {
+        const auto mm = [](double v) {
+            char buf[32];
+            const auto r = std::to_chars(buf, buf + sizeof buf, v, std::chars_format::fixed, 1);
+            return std::string(buf, r.ptr);
+        };
+        size_text = mm((*size)[0]) + " \xC3\x97 " + mm((*size)[1]) + " \xC3\x97 " + mm((*size)[2]) + " mm";
+        info.rows.push_back({"Size", size_text});
+    }
+    if (m.unit != "millimeter") {
+        info.rows.push_back({"Unit", m.unit});
+    }
+    for (const char* key : {"Title", "Designer", "Description", "Copyright", "LicenseTerms", "CreationDate", "Application"}) {
+        const auto it = m.metadata.find(key);
+        if (it != m.metadata.end() && !text::is_blank(it->second)) {
+            info.rows.push_back({key, std::string(text::trim(it->second))});
+        }
+    }
+    info.summary = size_text.empty() ? count + " \xC2\xB7 " + triangles : count + " \xC2\xB7 " + size_text;
+    return info;
+}
+
+/// A 3MF package's model drawn shaded, with its facts; else the package's own thumbnail; else `why_not` says why.
+void load_model3d(const fs::path& path, const std::stop_token& stop, Loaded& out) {
+    const model3mf::ReadPart read_part = [&path](const std::string& name) {
+        return ops::zip_entries::read(path, name, model3mf::MAX_PART_BYTES);
+    };
+    try {
+        if (const auto model = model3mf::read(read_part, stop)) {
+            const auto pic = model3mf::render(*model, pv::MODEL_SIDE, stop);
+            if (pic.width > 0 && pic.height > 0) {
+                const QImage view(pic.rgba.data(), pic.width, pic.height, pic.width * 4, QImage::Format_RGBA8888);
+                out.image = view.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+                out.info = model_info(*model);
+                return;
+            }
+        }
+        out.why_not = "There is no 3D model in this file.";
+    } catch (const std::runtime_error& e) {
+        out.why_not = std::string("Cannot show this 3D model: ") + e.what() + ".";
+    }
+    if (stop.stop_requested()) {
+        return;
+    }
+    // the slicer's picture of it (Metadata/thumbnail.png, Bambu's Metadata/plate_1.png)
+    const auto names = ops::zip_entries::names(path);
+    if (!names) {
+        out.why_not = "This 3MF file is damaged (it is not a readable ZIP package).";
+        return;
+    }
+    std::string best;
+    for (const std::string& n : *names) {
+        const std::string lower = text::to_lower(n);
+        const bool picture = lower.ends_with(".png") || lower.ends_with(".jpg") || lower.ends_with(".jpeg");
+        if (picture && lower.starts_with("metadata/") && (best.empty() || lower.find("thumbnail") != std::string::npos)) {
+            best = n;
+        }
+    }
+    if (!best.empty()) {
+        if (const auto bytes = ops::zip_entries::read(path, best, 32 * 1024 * 1024)) {
+            QImage thumb;
+            if (thumb.loadFromData(bytes->data(), static_cast<int>(bytes->size()))) {
+                out.image = thumb.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+                out.info.summary = "The file's own preview picture";
+            }
+        }
+    }
 }
 
 bool is_picture(preview::Kind kind) {
@@ -387,14 +471,17 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
     const bool picture = is_picture(kind);
     const bool pdf = kind == preview::Kind::Pdf;
     const bool mail = kind == preview::Kind::Mail;
+    const bool model3d = kind == preview::Kind::Model3d;
     const int side = pv::decode_side(kind);
     load_ = services_.jobs.io(
-        [path, picture, pdf, mail, side, e, hook = std::move(hook)](std::stop_token stop) -> Loaded {
+        [path, picture, pdf, mail, model3d, side, e, hook = std::move(hook)](std::stop_token stop) -> Loaded {
             if (hook) {
                 hook(path, stop);
             }
             Loaded out;
-            if (mail) {
+            if (model3d) {
+                load_model3d(path, stop, out);
+            } else if (mail) {
                 const auto file = read_whole(path, outlook_msg::MAX_FILE_BYTES, stop);
                 out.too_big = !file;
                 if (file) {
@@ -423,12 +510,20 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
             }
             return out;
         },
-        [this, gen, e, kind, picture, pdf, mail](Loaded loaded) {
+        [this, gen, e, kind, picture, pdf, mail, model3d](Loaded loaded) {
             if (!generation_.is_current(gen)) {
                 return;
             }
             loading_ = false;
-            if (mail && !loaded.text) {
+            if (model3d) {
+                if (loaded.image.isNull()) {
+                    show_info(e, loaded.why_not.empty() ? "Cannot show this 3D model." : loaded.why_not);
+                } else {
+                    pane_->show_image(loaded.image);
+                    pane_->set_info(qstr(loaded.info.summary), qt_rows(loaded.info));
+                    pane_->set_save_possible(false, QStringLiteral("A view of a 3D model can't be saved turned"));
+                }
+            } else if (mail && !loaded.text) {
                 show_info(e, loaded.too_big ? "Too large to preview." : "Cannot read this Outlook message.");
             } else if (pdf) {
                 if (loaded.too_big) {

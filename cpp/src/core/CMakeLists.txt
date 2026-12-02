@@ -22,6 +22,7 @@ add_library(fileem_core STATIC
     list_status.cpp
     listing.cpp
     marquee.cpp
+    model3mf.cpp
     measure.cpp
     nav_history.cpp
     natural_order.cpp

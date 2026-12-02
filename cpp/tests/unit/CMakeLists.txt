@@ -25,6 +25,7 @@ add_executable(fileem_unit_tests
     listing_test.cpp
     nav_history_test.cpp
     names_test.cpp
+    model3mf_test.cpp
     natural_order_test.cpp
     outlook_msg_test.cpp
     packaging_test.cpp

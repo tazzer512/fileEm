@@ -10,7 +10,7 @@
 
 namespace fileem::preview {
 
-enum class Kind { Image, Psd, Raw, ImageIo, Video, Pdf, Mail, Text, Folder, Other };
+enum class Kind { Image, Psd, Raw, ImageIo, Video, Pdf, Mail, Model3d, Text, Folder, Other };
 
 /// PDFs are read whole into memory for the preview up to this size; bigger ones only get their facts.
 inline constexpr std::size_t MAX_PDF_BYTES = 256 * 1024 * 1024;

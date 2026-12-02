@@ -55,6 +55,8 @@ Kind kind_of(std::string_view e, bool directory) {
         return Kind::Pdf;  // pages drawn by Qt Pdf (C++ only)
     if (e == "msg")
         return Kind::Mail;  // an Outlook message, shown as text (C++ only)
+    if (e == "3mf")
+        return Kind::Model3d;  // a 3D printing model, drawn shaded (C++ only)
     return text_extensions().count(e) != 0 ? Kind::Text : Kind::Other;
 }
 

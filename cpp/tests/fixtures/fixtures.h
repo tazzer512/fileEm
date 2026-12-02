@@ -33,6 +33,29 @@ struct MsgSpec {
 };
 Bytes outlook_msg(const MsgSpec& spec);
 
+/// A ZIP file holding `entries` (name, bytes) stored without compression.
+Bytes zip_store(const std::vector<std::pair<std::string, Bytes>>& entries);
+
+/// The model XML of a 3MF part: boxes (an object each: size x, y, z), placed by build items at their offsets.
+/// With `component_part` set, the boxes' meshes go into that part and the start part's objects only refer to them
+/// (Bambu Studio / PrusaSlicer files); `parts` then gets that part's XML.
+struct Box {
+    double x = 10, y = 10, z = 10;
+    double at_x = 0, at_y = 0, at_z = 0;
+};
+struct ThreeMfSpec {
+    std::vector<Box> boxes{Box{}};
+    std::string unit = "millimeter";
+    std::string title;
+    std::string component_part;  // e.g. "3D/Objects/object_1.model"
+    Bytes thumbnail;             // Metadata/thumbnail.png when not empty
+    bool with_rels = true;       // _rels/.rels naming the start part
+    std::string model_override;  // when not empty: the start part's XML as given
+};
+Bytes threemf(const ThreeMfSpec& spec);
+/// The parts of `threemf(spec)` by name, for readers that take parts directly.
+std::vector<std::pair<std::string, Bytes>> threemf_parts(const ThreeMfSpec& spec);
+
 /// A valid PDF of `pages` pages (US Letter, each with its number as text), with `title` in its information.
 Bytes pdf(int pages, const std::string& title = "Fixture");
 /// A BMP header promising w x h 24-bit pixels, followed by almost none.

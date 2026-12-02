@@ -8,7 +8,8 @@ add_library(fileem_ops STATIC
     io_error.cpp
     names.cpp
     rewrite.cpp
-    trash.cpp)
+    trash.cpp
+    zip_entries.cpp)
 target_include_directories(fileem_ops PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_link_libraries(fileem_ops PUBLIC fileem_core PRIVATE MINIZIP::minizip-ng)
 if(WIN32)
