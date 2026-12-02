@@ -19,16 +19,16 @@ not signed with a Developer ID.
 - Qt 6.8 or newer (Core, Widgets, Multimedia with its FFmpeg plugin, for video in the preview). Catch2 v3, minizip-ng, zlib-ng and OpenJPEG are fetched by CMake at pinned
   tags (needs network and git on the first configure; no system zlib or minizip headers are used).
 - **Qt without sudo** (Linux and Windows): `pip install aqtinstall`, then
-  `aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtmultimedia -O ~/Qt` (Windows:
-  `aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtmultimedia -O %USERPROFILE%\Qt`; to add the module to
-  an existing install: `-m qtmultimedia --noarchives`). CMake finds
+  `aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtmultimedia qtpdf -O ~/Qt` (Windows:
+  `aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtmultimedia qtpdf -O %USERPROFILE%\Qt`; to add the module to
+  an existing install: `-m qtmultimedia qtpdf --noarchives`). CMake finds
   `~/Qt/6.8.*/gcc_64` (or `msvc*_64`) by itself; otherwise set `QT_ROOT` (or `QT_ROOT_DIR`, which
   `install-qt-action` sets) or `CMAKE_PREFIX_PATH`.
 - **vcpkg instead** (`-DFILEEM_SYSTEM_QT=OFF`, with `CMAKE_TOOLCHAIN_FILE` of vcpkg): `vcpkg.json`
   lists the planned dependencies (qtbase, catch2, minizip-ng, openjpeg, zlib-ng). Building qtbase
   from source takes long without a binary cache, so CI uses the official Qt binaries.
 - macOS (Apple Silicon, macOS 13.3+: floating-point `std::to_chars` needs it): Xcode's command line tools, `brew install cmake ninja`, and Qt through aqtinstall:
-  `aqt install-qt mac desktop 6.8.3 clang_64 -m qtmultimedia -O ~/Qt` (CMake finds `~/Qt/6.8.*/macos`).
+  `aqt install-qt mac desktop 6.8.3 clang_64 -m qtmultimedia qtpdf -O ~/Qt` (CMake finds `~/Qt/6.8.*/macos`).
 - Windows: configure from a "x64 Native Tools" / Developer prompt (the presets use `cl` + Ninja).
 - Linux, running the app: Qt's own libraries come with the aqtinstall download; the system needs
   `libxkbcommon`, `libfontconfig`, `libegl1`/`libgl1`.

@@ -30,7 +30,7 @@ add_library(fileem_ui STATIC
     thumbnails.cpp
     tree_model.cpp)
 target_include_directories(fileem_ui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
-target_link_libraries(fileem_ui PUBLIC fileem_platform fileem_img_qt fileem_img fileem_ops fileem_core Qt6::Widgets Qt6::Multimedia)
+target_link_libraries(fileem_ui PUBLIC fileem_platform fileem_img_qt fileem_img fileem_ops fileem_core Qt6::Widgets Qt6::Multimedia Qt6::PdfWidgets)
 fileem_warnings(fileem_ui)
 
 # The theme sheets and the app icon (the Java app's PNGs, drawn by tools/make-icon.py) as resources.

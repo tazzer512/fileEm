@@ -1,6 +1,11 @@
 #include "ui/preview_pane.h"
 
 #include <QApplication>
+#include <QBuffer>
+#include <QLocale>
+#include <QDateTime>
+#include <QPdfDocument>
+#include <QPdfView>
 #include <QFontDatabase>
 #include <QFormLayout>
 #include <QScreen>
@@ -159,6 +164,53 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
     stack_->addWidget(message_);
     stack_->addWidget(scroll_);
     stack_->addWidget(text_);
+    pdf_ = new QPdfDocument(this);
+    pdf_view_ = new QPdfView(stack_);
+    pdf_view_->setObjectName(QStringLiteral("preview-pdf"));
+    pdf_view_->setFrameShape(QFrame::NoFrame);
+    pdf_view_->setPageMode(QPdfView::PageMode::MultiPage);
+    pdf_view_->setZoomMode(QPdfView::ZoomMode::Custom);
+    pdf_view_->setDocument(pdf_);
+    stack_->addWidget(pdf_view_);
+    connect(pdf_, &QPdfDocument::statusChanged, this, [this](QPdfDocument::Status status) {
+        if (content_ != Content::Pdf) {
+            return;
+        }
+        if (status == QPdfDocument::Status::Ready) {
+            const int pages = pdf_->pageCount();
+            std::vector<std::pair<QString, QString>> rows{{QStringLiteral("Pages"), QString::number(pages)}};
+            const std::pair<QPdfDocument::MetaDataField, const char*> fields[] = {
+                {QPdfDocument::MetaDataField::Title, "Title"},     {QPdfDocument::MetaDataField::Author, "Author"},
+                {QPdfDocument::MetaDataField::Subject, "Subject"}, {QPdfDocument::MetaDataField::Creator, "Creator"},
+                {QPdfDocument::MetaDataField::Producer, "Producer"},
+            };
+            for (const auto& [field, label] : fields) {
+                const QString value = pdf_->metaData(field).toString().trimmed();
+                if (!value.isEmpty()) {
+                    rows.emplace_back(QString::fromLatin1(label), value);
+                }
+            }
+            const QDateTime created = pdf_->metaData(QPdfDocument::MetaDataField::CreationDate).toDateTime();
+            if (created.isValid()) {
+                rows.emplace_back(QStringLiteral("Created"), QLocale().toString(created, QLocale::ShortFormat));
+            }
+            set_info(pages == 1 ? QStringLiteral("1 page") : QStringLiteral("%1 pages").arg(pages), std::move(rows));
+            apply_zoom();
+        } else if (status == QPdfDocument::Status::Error) {
+            const bool password = pdf_->error() == QPdfDocument::Error::IncorrectPassword;
+            const QString message = password ? QStringLiteral("This PDF is protected by a password.")
+                                             : QStringLiteral("Cannot show this PDF.");
+            // not inside the document's own signal: the message closes the document
+            QMetaObject::invokeMethod(
+                this,
+                [this, message, data = QPointer<QBuffer>(pdf_data_)] {
+                    if (content_ == Content::Pdf && data && data == pdf_data_) {
+                        show_message(message);
+                    }
+                },
+                Qt::QueuedConnection);
+        }
+    });
     column->addWidget(stack_, 1);
     video_ = new VideoView(this);
     video_->hide();
@@ -255,6 +307,7 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
     // Ctrl + wheel zooms like the file views; a drag on the picture pans; a resized pane refits
     scroll_->viewport()->installEventFilter(this);
     canvas_->installEventFilter(this);
+    pdf_view_->viewport()->installEventFilter(this);
     text_->viewport()->installEventFilter(this);  // a read-only QPlainTextEdit zooms its own font on Ctrl+wheel otherwise
     set_docked(false);
     show_message(QStringLiteral("Select a file to preview it."));
@@ -389,6 +442,7 @@ void PreviewPane::show_info_popup() {
 
 void PreviewPane::show_message(const QString& message) {
     stop_video();
+    release_pdf();
     content_ = Content::Message;
     image_ = QImage();
     canvas_->set_image(QImage());
@@ -403,6 +457,7 @@ void PreviewPane::show_message(const QString& message) {
 
 void PreviewPane::show_image(const QImage& image) {
     stop_video();
+    release_pdf();
     content_ = Content::Image;
     image_ = image;
     original_ = image;
@@ -416,6 +471,7 @@ void PreviewPane::show_image(const QImage& image) {
 
 void PreviewPane::show_text(const QString& text) {
     stop_video();
+    release_pdf();
     content_ = Content::Text;
     image_ = QImage();
     canvas_->set_image(QImage());
@@ -433,6 +489,7 @@ void PreviewPane::show_text(const QString& text) {
 
 void PreviewPane::show_video(const QUrl& file) {
     stop_video();
+    release_pdf();
     content_ = Content::Video;
     image_ = QImage();
     original_ = QImage();
@@ -445,6 +502,48 @@ void PreviewPane::show_video(const QUrl& file) {
     fitting_ = true;
     video_->show();
     video_->open(file);
+}
+
+void PreviewPane::release_pdf() {
+    if (pdf_data_ == nullptr) {
+        return;
+    }
+    pdf_->close();
+    delete pdf_data_;
+    pdf_data_ = nullptr;
+}
+
+int PreviewPane::pdf_pages() const {
+    return content_ == Content::Pdf && pdf_->status() == QPdfDocument::Status::Ready ? pdf_->pageCount() : 0;
+}
+
+double PreviewPane::pdf_fit_zoom() const {
+    if (pdf_->status() != QPdfDocument::Status::Ready || pdf_->pageCount() == 0) {
+        return 1;
+    }
+    const double page_px = pdf_->pagePointSize(0).width() * pdf_view_->logicalDpiX() / 72.0;
+    const QMargins m = pdf_view_->documentMargins();
+    const int room = pdf_view_->viewport()->width() - m.left() - m.right();
+    return page_px > 0 && room > 0 ? pv::clamp_zoom(room / page_px) : 1;
+}
+
+void PreviewPane::show_pdf(const QByteArray& data) {
+    stop_video();
+    release_pdf();
+    content_ = Content::Pdf;
+    image_ = QImage();
+    canvas_->set_image(QImage());
+    text_->clear();
+    original_ = QImage();
+    rotation_ = 0;
+    set_info({}, {});
+    stack_->setCurrentWidget(pdf_view_);
+    set_tools_enabled(true);
+    fitting_ = true;
+    pdf_data_ = new QBuffer(this);
+    pdf_data_->setData(data);
+    pdf_data_->open(QIODevice::ReadOnly);
+    pdf_->load(pdf_data_);  // statusChanged: Ready fills in the facts and fits, Error shows a message
 }
 
 void PreviewPane::stop_video() {
@@ -472,10 +571,16 @@ double PreviewPane::text_point_size() const {
 }
 
 QScrollBar* PreviewPane::h_bar() const {
+    if (content_ == Content::Pdf) {
+        return pdf_view_->horizontalScrollBar();
+    }
     return content_ == Content::Text ? text_->horizontalScrollBar() : scroll_->horizontalScrollBar();
 }
 
 QScrollBar* PreviewPane::v_bar() const {
+    if (content_ == Content::Pdf) {
+        return pdf_view_->verticalScrollBar();
+    }
     return content_ == Content::Text ? text_->verticalScrollBar() : scroll_->verticalScrollBar();
 }
 
@@ -513,6 +618,11 @@ void PreviewPane::apply_zoom() {
             zoom_ = pv::fit_zoom(image_.width(), image_.height(), vp.width(), vp.height());
         }
         canvas_->set_zoom(zoom_, fitting_);
+    } else if (content_ == Content::Pdf) {
+        if (fitting_) {
+            zoom_ = pdf_fit_zoom();
+        }
+        pdf_view_->setZoomFactor(zoom_);
     } else if (content_ == Content::Text) {
         QFont f = text_->font();
         f.setPointSizeF(pv::TEXT_POINTS * zoom_);
@@ -523,6 +633,16 @@ void PreviewPane::apply_zoom() {
 bool PreviewPane::eventFilter(QObject* watched, QEvent* event) {
     if (watched == scroll_->viewport()) {
         if (event->type() == QEvent::Resize && fitting_ && shows_picture()) {
+            apply_zoom();
+        } else if (event->type() == QEvent::Wheel) {
+            auto* w = static_cast<QWheelEvent*>(event);
+            if ((w->modifiers() & Qt::ControlModifier) && w->angleDelta().y() != 0) {
+                zoom_by(w->angleDelta().y() > 0 ? pv::ZOOM_STEP : 1 / pv::ZOOM_STEP);
+                return true;
+            }
+        }
+    } else if (watched == pdf_view_->viewport()) {
+        if (event->type() == QEvent::Resize && fitting_ && content_ == Content::Pdf) {
             apply_zoom();
         } else if (event->type() == QEvent::Wheel) {
             auto* w = static_cast<QWheelEvent*>(event);

@@ -51,6 +51,8 @@ Kind kind_of(std::string_view e, bool directory) {
         return Kind::ImageIo;
     if (file_types::category(e, false) == file_types::Category::Video)
         return Kind::Video;  // played by the pane (C++ only)
+    if (e == "pdf")
+        return Kind::Pdf;  // pages drawn by Qt Pdf (C++ only)
     return text_extensions().count(e) != 0 ? Kind::Text : Kind::Other;
 }
 

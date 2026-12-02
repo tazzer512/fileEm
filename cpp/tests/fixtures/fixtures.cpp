@@ -1,6 +1,7 @@
 #include "fixtures.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <map>
 
@@ -378,6 +379,41 @@ Bytes psd_jpeg_thumbnail(const Bytes& data) {
 
 Bytes netpbm(const std::string& header, const Bytes& pixels) {
     return concat(text(header), pixels);
+}
+
+Bytes pdf(int pages, const std::string& title) {
+    // objects: 1 catalog, 2 page tree, 3 font, 4 info, then a page and its content stream per page
+    std::vector<std::string> objects;
+    std::string kids;
+    for (int i = 0; i < pages; ++i) {
+        kids += std::to_string(5 + 2 * i) + " 0 R ";
+    }
+    objects.push_back("<< /Type /Catalog /Pages 2 0 R >>");
+    objects.push_back("<< /Type /Pages /Kids [" + kids + "] /Count " + std::to_string(pages) + " >>");
+    objects.push_back("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+    objects.push_back("<< /Title (" + title + ") /Producer (fileEm tests) >>");
+    for (int i = 0; i < pages; ++i) {
+        objects.push_back("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> "
+                          "/Contents " + std::to_string(6 + 2 * i) + " 0 R >>");
+        const std::string stream = "BT /F1 48 Tf 72 700 Td (Page " + std::to_string(i + 1) + ") Tj ET";
+        objects.push_back("<< /Length " + std::to_string(stream.size()) + " >>\nstream\n" + stream + "\nendstream");
+    }
+    std::string out = "%PDF-1.4\n";
+    std::vector<std::size_t> offsets;
+    for (std::size_t i = 0; i < objects.size(); ++i) {
+        offsets.push_back(out.size());
+        out += std::to_string(i + 1) + " 0 obj\n" + objects[i] + "\nendobj\n";
+    }
+    const std::size_t xref = out.size();
+    out += "xref\n0 " + std::to_string(objects.size() + 1) + "\n0000000000 65535 f \n";
+    for (const std::size_t o : offsets) {
+        char line[24];
+        std::snprintf(line, sizeof line, "%010zu 00000 n \n", o);
+        out += line;
+    }
+    out += "trailer\n<< /Size " + std::to_string(objects.size() + 1) + " /Root 1 0 R /Info 4 0 R >>\nstartxref\n" +
+           std::to_string(xref) + "\n%%EOF\n";
+    return Bytes(out.begin(), out.end());
 }
 
 }  // namespace fileem::fixtures

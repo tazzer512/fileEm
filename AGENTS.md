@@ -171,7 +171,7 @@ C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → les
   through `ops::rewrite_file` (temp sibling, flush, rename), in an I/O job. Videos (C++ only) play through `ui/video_view`
   (`QMediaPlayer` into a `QVideoSink`, frames drawn on the picture canvas, never `QVideoWidget`); a paused frame is saved with `ops::write_new_file` (never
   replaces a file); tests use
-  `fixtures::mjpeg_avi`, never video files. Qt Multimedia (FFmpeg plugin) is required: `aqt ... -m qtmultimedia`.
+  `fixtures::mjpeg_avi`, never video files. Qt Multimedia (FFmpeg plugin) and Qt Pdf (PDF previews: `QPdfView` over a `QPdfDocument` read from bytes the load job read, never from a path on the UI thread) are required: `aqt ... -m qtmultimedia qtpdf`.
 - C++ search: `core/search_results` (texts, columns, order) + `ui/search_window` (one job per search whose listener
   queues results and posts one drain at a time; the window drops the run on stop, restart and destruction). Result
   commands call `MainWindow`'s owner-taking `rename` / `delete_paths` / `show_properties`. Tests hold a walk with

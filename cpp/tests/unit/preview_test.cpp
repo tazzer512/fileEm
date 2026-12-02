@@ -23,6 +23,7 @@ TEST_CASE("PreviewTest.kindsByName", "[preview]") {
     CHECK(preview::kind_of("", false) == Kind::Other);
     CHECK(preview::kind_of("cr2", false) == Kind::Raw);
     CHECK(preview::kind_of("jp2", false) == Kind::ImageIo);
+    CHECK(preview::kind_of("pdf", false) == Kind::Pdf);  // C++ only: Qt Pdf draws the pages
 }
 
 TEST_CASE("PreviewTest.readsTextAndRefusesBinary", "[preview]") {

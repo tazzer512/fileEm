@@ -12,6 +12,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMouseEvent>
+#include <QPdfView>
 #include <QPlainTextEdit>
 #include <QWheelEvent>
 #include <QTest>
@@ -1034,4 +1035,44 @@ TEST_CASE("text has a word wrap button, off by default, kept for the next text a
 
     f.pane().show_image(QImage(8, 8, QImage::Format_RGB32));
     CHECK_FALSE(wrap->isVisibleTo(&f.pane()));
+}
+
+TEST_CASE("a PDF shows its pages fitted to the width, zooms, and gives its facts; a damaged one says so",
+          "[ui][qt][preview]") {
+    Fixture f;
+    write_bytes(f.dir / "doc.pdf", fixtures::pdf(3, "Quarterly report"));
+    write_bytes(f.dir / "broken.pdf", fixtures::text("%PDF-1.4\nnot really a pdf"));
+    write(f.dir / "a.txt", "text");
+    f.start();
+    f.on();
+    f.select("doc.pdf");
+    REQUIRE(wait_for([&] { return f.pane().pdf_pages() == 3; }));
+    CHECK(f.pane().content() == PreviewPane::Content::Pdf);
+    CHECK(f.pane().info_summary() == QStringLiteral("3 pages"));
+    bool titled = false;
+    for (const auto& [label, value] : f.pane().info_rows()) {
+        titled = titled || (label == QStringLiteral("Title") && value == QStringLiteral("Quarterly report"));
+    }
+    CHECK(titled);
+    // fitted: the page fills the width, so nothing scrolls sideways; the pages run on below
+    QCoreApplication::processEvents();
+    CHECK(f.pane().h_bar()->maximum() == 0);
+    CHECK(f.pane().v_bar()->maximum() > 0);
+    const double fit = f.pane().zoom();
+    f.pane().button(QStringLiteral("preview-zoom-in"))->click();
+    CHECK(f.pane().zoom() == Catch::Approx(fit * pv::ZOOM_STEP));
+    CHECK(f.pane().pdf_view()->zoomFactor() == Catch::Approx(fit * pv::ZOOM_STEP));
+    f.pane().button(QStringLiteral("preview-fit"))->click();
+    CHECK(f.pane().zoom() == Catch::Approx(fit));
+
+    f.select("broken.pdf");
+    REQUIRE(wait_for([&] { return f.pane().message() == QStringLiteral("Cannot show this PDF."); }));
+    CHECK(f.pane().pdf_pages() == 0);
+
+    f.select("doc.pdf");
+    REQUIRE(wait_for([&] { return f.pane().pdf_pages() == 3; }));
+    f.select("a.txt");  // another kind lets the document go
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text; }));
+    CHECK(f.pane().pdf_pages() == 0);
+    CHECK(f.pane().info_summary().isEmpty());
 }

@@ -1,4 +1,8 @@
 #include "ui/preview_window.h"
+#include <QByteArray>
+#include <system_error>
+#include <cerrno>
+#include <stdexcept>
 
 #include <QBuffer>
 #include <QCloseEvent>
@@ -42,7 +46,34 @@ struct Loaded {
     QImage image;
     std::optional<preview::Text> text;
     img::info::Info info;  // pictures: the summary and the popup's rows
+    QByteArray pdf;        // a PDF's bytes
+    bool too_big = false;  // a PDF over preview::MAX_PDF_BYTES
 };
+
+/// A whole file, up to `limit` bytes; nullopt when it is bigger. Throws when it can't be read.
+std::optional<QByteArray> read_whole(const fs::path& path, std::size_t limit, const std::stop_token& stop) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        throw std::runtime_error(std::error_code(errno, std::generic_category()).message());
+    }
+    QByteArray data;
+    char chunk[1 << 16];
+    while (in && !stop.stop_requested()) {
+        in.read(chunk, sizeof chunk);
+        const auto got = in.gcount();
+        if (got <= 0) {
+            break;
+        }
+        if (static_cast<std::size_t>(data.size()) + static_cast<std::size_t>(got) > limit) {
+            return std::nullopt;
+        }
+        data.append(chunk, static_cast<qsizetype>(got));
+    }
+    if (in.bad()) {
+        throw std::runtime_error("read error");
+    }
+    return data;
+}
 
 /// The start of the file, for its EXIF (empty when it can't be read: the information just has less in it).
 std::vector<std::uint8_t> head_of(const fs::path& path) {
@@ -352,14 +383,21 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
     // The job copies what it needs: it never reads this window (a late decode must not touch a closed one).
     const fs::path path = e.path();
     const bool picture = is_picture(kind);
+    const bool pdf = kind == preview::Kind::Pdf;
     const int side = pv::decode_side(kind);
     load_ = services_.jobs.io(
-        [path, picture, side, e, hook = std::move(hook)](std::stop_token stop) -> Loaded {
+        [path, picture, pdf, side, e, hook = std::move(hook)](std::stop_token stop) -> Loaded {
             if (hook) {
                 hook(path, stop);
             }
             Loaded out;
-            if (picture) {
+            if (pdf) {
+                auto data = read_whole(path, preview::MAX_PDF_BYTES, stop);
+                out.too_big = !data;
+                if (data) {
+                    out.pdf = std::move(*data);
+                }
+            } else if (picture) {
                 const auto decoded = img::decode(path, side, stop);
                 if (decoded && decoded->width > 0 && decoded->height > 0) {
                     const QImage view(decoded->rgba.data(), decoded->width, decoded->height, decoded->width * 4,
@@ -372,12 +410,18 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
             }
             return out;
         },
-        [this, gen, e, kind, picture](Loaded loaded) {
+        [this, gen, e, kind, picture, pdf](Loaded loaded) {
             if (!generation_.is_current(gen)) {
                 return;
             }
             loading_ = false;
-            if (picture) {
+            if (pdf) {
+                if (loaded.too_big) {
+                    show_info(e, "Too large to preview.");
+                } else {
+                    pane_->show_pdf(loaded.pdf);
+                }
+            } else if (picture) {
                 if (loaded.image.isNull()) {
                     show_info(e, pv::no_picture_reason(kind));
                 } else {

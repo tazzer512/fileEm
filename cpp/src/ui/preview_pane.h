@@ -5,6 +5,7 @@
 // (zoom, turning, saving, the image information; dragging the picture pans it). It knows nothing about loading: PreviewWindow shows what it loaded here. The same widget lives in
 // the preview window and, docked, in the main window's splitter.
 
+#include <QByteArray>
 #include <QImage>
 #include <QLabel>
 #include <QPlainTextEdit>
@@ -25,12 +26,19 @@ namespace fileem::ui {
 
 class ImageCanvas;
 class VideoView;
+}  // namespace fileem::ui
+
+class QBuffer;
+class QPdfDocument;
+class QPdfView;
+
+namespace fileem::ui {
 
 class PreviewPane : public QWidget {
     Q_OBJECT
 
 public:
-    enum class Content { Message, Image, Video, Text };
+    enum class Content { Message, Image, Video, Pdf, Text };
 
     explicit PreviewPane(QWidget* parent = nullptr);
 
@@ -46,6 +54,8 @@ public:
     void show_text(const QString& text);
     /// Plays a video file on the picture canvas (its first frame shows, paused), with the player's bar under it.
     void show_video(const QUrl& file);
+    /// A PDF's bytes (read off the UI thread): its pages one below the other, fitted to the width.
+    void show_pdf(const QByteArray& data);
     /// The player (also for tests).
     VideoView* video() const { return video_; }
 
@@ -79,6 +89,9 @@ public:
 
     // ---- what it shows (also for tests) ----
     Content content() const { return content_; }
+    /// The shown PDF's page count (0 while it loads or when none shows).
+    int pdf_pages() const;
+    QPdfView* pdf_view() const { return pdf_view_; }
     const QImage& image() const { return image_; }
     QString text() const;
     /// The message while one shows, else empty.
@@ -116,6 +129,9 @@ private:
     /// A picture or a video's frame shows on the canvas.
     bool shows_picture() const { return content_ == Content::Image || content_ == Content::Video; }
     void stop_video();
+    void release_pdf();
+    /// The zoom at which the PDF's first page fills the view's width.
+    double pdf_fit_zoom() const;
     void apply_zoom();
     void set_tools_enabled(bool on);
     void update_image_tools();
@@ -130,6 +146,9 @@ private:
     ImageCanvas* canvas_ = nullptr;
     QPlainTextEdit* text_ = nullptr;
     VideoView* video_ = nullptr;
+    QPdfDocument* pdf_ = nullptr;
+    QPdfView* pdf_view_ = nullptr;
+    QBuffer* pdf_data_ = nullptr;  // what pdf_ reads; replaced per file
     std::vector<QToolButton*> tools_;
     std::vector<QToolButton*> image_tools_;  // turning: pictures only
     QToolButton* save_ = nullptr;

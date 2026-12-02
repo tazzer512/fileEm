@@ -18,6 +18,9 @@ Bytes concat(const Bytes& a, const Bytes& b);
 /// A valid PNG whose header promises w x h pixels but holds only a few bytes of image data: a
 /// decoder that trusts the header would allocate gigabytes for it.
 Bytes png_claiming(std::uint32_t w, std::uint32_t h);
+
+/// A valid PDF of `pages` pages (US Letter, each with its number as text), with `title` in its information.
+Bytes pdf(int pages, const std::string& title = "Fixture");
 /// A BMP header promising w x h 24-bit pixels, followed by almost none.
 Bytes bmp_claiming(std::int32_t w, std::int32_t h);
 /// The start of a lossless JPEG (SOF3), like the raw sensor data in CR2/DNG: not viewable.
