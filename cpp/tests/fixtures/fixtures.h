@@ -6,6 +6,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace fileem::fixtures {
@@ -18,6 +19,19 @@ Bytes concat(const Bytes& a, const Bytes& b);
 /// A valid PNG whose header promises w x h pixels but holds only a few bytes of image data: a
 /// decoder that trusts the header would allocate gigabytes for it.
 Bytes png_claiming(std::uint32_t w, std::uint32_t h);
+
+/// An OLE compound file (version 3, 512-byte sectors) holding `streams`, named by path ("storage/stream"; storages
+/// are made for the folders). Streams under 4096 bytes go in the mini stream, like real files.
+Bytes compound_file(const std::vector<std::pair<std::string, Bytes>>& streams);
+
+/// An Outlook .msg with these properties (Unicode strings), a client submit time (FILETIME) and attachments
+/// (name, size). An empty `html` writes no HTML body; an empty `body` no plain one.
+struct MsgSpec {
+    std::string subject, from_name, from_address, to, cc, body, html;
+    std::uint64_t filetime = 0;
+    std::vector<std::pair<std::string, std::uint32_t>> attachments;
+};
+Bytes outlook_msg(const MsgSpec& spec);
 
 /// A valid PDF of `pages` pages (US Letter, each with its number as text), with `title` in its information.
 Bytes pdf(int pages, const std::string& title = "Fixture");

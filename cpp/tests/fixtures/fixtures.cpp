@@ -416,4 +416,232 @@ Bytes pdf(int pages, const std::string& title) {
     return Bytes(out.begin(), out.end());
 }
 
+namespace {
+
+void le16(Bytes& b, std::uint16_t v) {
+    b.push_back(static_cast<std::uint8_t>(v));
+    b.push_back(static_cast<std::uint8_t>(v >> 8));
+}
+void le32(Bytes& b, std::uint32_t v) {
+    le16(b, static_cast<std::uint16_t>(v));
+    le16(b, static_cast<std::uint16_t>(v >> 16));
+}
+void le64(Bytes& b, std::uint64_t v) {
+    le32(b, static_cast<std::uint32_t>(v));
+    le32(b, static_cast<std::uint32_t>(v >> 32));
+}
+
+Bytes utf16le(const std::string& ascii_or_utf8) {
+    // the tests' strings: ASCII plus a few Latin-1 letters written as UTF-8
+    Bytes out;
+    for (std::size_t i = 0; i < ascii_or_utf8.size(); ++i) {
+        unsigned c = static_cast<unsigned char>(ascii_or_utf8[i]);
+        if ((c & 0xE0) == 0xC0 && i + 1 < ascii_or_utf8.size()) {
+            c = ((c & 0x1F) << 6) | (static_cast<unsigned char>(ascii_or_utf8[++i]) & 0x3F);
+        }
+        le16(out, static_cast<std::uint16_t>(c));
+    }
+    return out;
+}
+
+}  // namespace
+
+Bytes compound_file(const std::vector<std::pair<std::string, Bytes>>& streams) {
+    constexpr std::uint32_t SECTOR = 512, MINI = 64, CUTOFF = 4096;
+    constexpr std::uint32_t END = 0xFFFFFFFE, FREE = 0xFFFFFFFF, FATSECT = 0xFFFFFFFD, NONE = 0xFFFFFFFF;
+    struct Node {
+        std::string name;
+        bool storage;
+        int parent;
+        const Bytes* data = nullptr;
+        std::vector<int> kids;
+        std::uint32_t start = END;
+    };
+    std::vector<Node> nodes{{"Root Entry", true, -1, nullptr, {}, END}};
+    const auto find_or_add = [&](int parent, const std::string& name, bool storage) {
+        for (int k : nodes[static_cast<std::size_t>(parent)].kids) {
+            if (nodes[static_cast<std::size_t>(k)].name == name) {
+                return k;
+            }
+        }
+        nodes.push_back({name, storage, parent, nullptr, {}, END});
+        const int id = static_cast<int>(nodes.size()) - 1;
+        nodes[static_cast<std::size_t>(parent)].kids.push_back(id);
+        return id;
+    };
+    for (const auto& [path, data] : streams) {
+        int parent = 0;
+        std::size_t from = 0;
+        for (std::size_t slash; (slash = path.find('/', from)) != std::string::npos; from = slash + 1) {
+            parent = find_or_add(parent, path.substr(from, slash - from), true);
+        }
+        nodes[static_cast<std::size_t>(find_or_add(parent, path.substr(from), false))].data = &data;
+    }
+    // the mini stream and the big streams' sectors
+    Bytes mini_stream;
+    std::vector<std::uint32_t> mini_fat;
+    std::vector<const Bytes*> big;
+    std::vector<int> big_nodes;
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        Node& n = nodes[i];
+        if (n.storage || n.data == nullptr || n.data->empty()) {
+            continue;
+        }
+        if (n.data->size() < CUTOFF) {
+            n.start = static_cast<std::uint32_t>(mini_fat.size());
+            const std::size_t count = (n.data->size() + MINI - 1) / MINI;
+            for (std::size_t k = 0; k < count; ++k) {
+                mini_fat.push_back(k + 1 < count ? n.start + static_cast<std::uint32_t>(k) + 1 : END);
+            }
+            mini_stream.insert(mini_stream.end(), n.data->begin(), n.data->end());
+            mini_stream.resize(mini_fat.size() * MINI, 0);
+        } else {
+            big.push_back(n.data);
+            big_nodes.push_back(static_cast<int>(i));
+        }
+    }
+    const auto sectors_for = [&](std::size_t bytes) { return static_cast<std::uint32_t>((bytes + SECTOR - 1) / SECTOR); };
+    const std::uint32_t dir_sectors = sectors_for(nodes.size() * 128);
+    const std::uint32_t minifat_sectors = sectors_for(mini_fat.size() * 4);
+    const std::uint32_t ministream_sectors = sectors_for(mini_stream.size());
+    std::uint32_t big_sectors = 0;
+    for (const Bytes* b : big) {
+        big_sectors += sectors_for(b->size());
+    }
+    std::uint32_t fat_sectors = 1;
+    while (fat_sectors * (SECTOR / 4) < fat_sectors + dir_sectors + minifat_sectors + ministream_sectors + big_sectors) {
+        ++fat_sectors;
+    }
+    std::vector<std::uint32_t> fat;
+    for (std::uint32_t i = 0; i < fat_sectors; ++i) {
+        fat.push_back(FATSECT);
+    }
+    const auto run = [&](std::uint32_t count) {
+        const std::uint32_t start = static_cast<std::uint32_t>(fat.size());
+        for (std::uint32_t k = 0; k < count; ++k) {
+            fat.push_back(k + 1 < count ? start + k + 1 : END);
+        }
+        return count == 0 ? END : start;
+    };
+    const std::uint32_t dir_start = run(dir_sectors);
+    const std::uint32_t minifat_start = run(minifat_sectors);
+    const std::uint32_t ministream_start = run(ministream_sectors);
+    for (std::size_t i = 0; i < big.size(); ++i) {
+        nodes[static_cast<std::size_t>(big_nodes[i])].start = run(sectors_for(big[i]->size()));
+    }
+    fat.resize(fat_sectors * (SECTOR / 4), FREE);
+    nodes[0].start = ministream_start;
+
+    Bytes out;
+    // header
+    for (const std::uint8_t m : {0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}) {
+        out.push_back(m);
+    }
+    out.resize(24, 0);
+    le16(out, 0x3E);
+    le16(out, 3);
+    le16(out, 0xFFFE);
+    le16(out, 9);
+    le16(out, 6);
+    out.resize(44, 0);
+    le32(out, fat_sectors);
+    le32(out, dir_start);
+    le32(out, 0);
+    le32(out, CUTOFF);
+    le32(out, minifat_start);
+    le32(out, minifat_sectors);
+    le32(out, END);
+    le32(out, 0);
+    for (std::uint32_t i = 0; i < 109; ++i) {
+        le32(out, i < fat_sectors ? i : FREE);
+    }
+    for (const std::uint32_t v : fat) {
+        le32(out, v);
+    }
+    // directory: each storage's children as a chain of right siblings
+    Bytes dir;
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        const Node& n = nodes[i];
+        Bytes name = utf16le(n.name);
+        name.resize(std::min<std::size_t>(name.size(), 62));
+        const std::size_t name_bytes = name.size() + 2;
+        name.resize(64, 0);
+        dir.insert(dir.end(), name.begin(), name.end());
+        le16(dir, static_cast<std::uint16_t>(name_bytes));
+        dir.push_back(i == 0 ? 5 : n.storage ? 1 : 2);
+        dir.push_back(1);  // black
+        std::uint32_t right = NONE;
+        if (n.parent >= 0) {
+            const auto& sibs = nodes[static_cast<std::size_t>(n.parent)].kids;
+            const auto at = std::find(sibs.begin(), sibs.end(), static_cast<int>(i));
+            if (at + 1 != sibs.end()) {
+                right = static_cast<std::uint32_t>(*(at + 1));
+            }
+        }
+        le32(dir, NONE);
+        le32(dir, right);
+        le32(dir, n.kids.empty() ? NONE : static_cast<std::uint32_t>(n.kids.front()));
+        dir.resize(dir.size() + 16 + 4 + 16, 0);  // clsid, state, times
+        const std::uint64_t size = i == 0 ? mini_stream.size() : n.data != nullptr ? n.data->size() : 0;
+        le32(dir, n.storage && i != 0 ? 0 : (size == 0 ? END : n.start));
+        le64(dir, size);
+    }
+    dir.resize(dir_sectors * SECTOR, 0);
+    out.insert(out.end(), dir.begin(), dir.end());
+    Bytes mf;
+    for (const std::uint32_t v : mini_fat) {
+        le32(mf, v);
+    }
+    mf.resize(minifat_sectors * SECTOR, 0xFF);
+    out.insert(out.end(), mf.begin(), mf.end());
+    Bytes ms = mini_stream;
+    ms.resize(ministream_sectors * SECTOR, 0);
+    out.insert(out.end(), ms.begin(), ms.end());
+    for (const Bytes* b : big) {
+        Bytes padded = *b;
+        padded.resize(sectors_for(b->size()) * SECTOR, 0);
+        out.insert(out.end(), padded.begin(), padded.end());
+    }
+    return out;
+}
+
+Bytes outlook_msg(const MsgSpec& spec) {
+    std::vector<std::pair<std::string, Bytes>> streams;
+    const auto text_prop = [&](const std::string& prefix, std::uint16_t id, const std::string& value) {
+        if (!value.empty()) {
+            char name[40];
+            std::snprintf(name, sizeof name, "__substg1.0_%04X001F", id);
+            streams.emplace_back(prefix + name, utf16le(value));
+        }
+    };
+    Bytes props(32, 0);  // the top-level header
+    if (spec.filetime != 0) {
+        le32(props, 0x00390040);  // PR_CLIENT_SUBMIT_TIME, PT_SYSTIME
+        le32(props, 6);
+        le64(props, spec.filetime);
+    }
+    streams.emplace_back("__properties_version1.0", props);
+    text_prop("", 0x0037, spec.subject);
+    text_prop("", 0x0C1A, spec.from_name);
+    text_prop("", 0x5D01, spec.from_address);
+    text_prop("", 0x0E04, spec.to);
+    text_prop("", 0x0E03, spec.cc);
+    text_prop("", 0x1000, spec.body);
+    if (!spec.html.empty()) {
+        streams.emplace_back("__substg1.0_10130102", Bytes(spec.html.begin(), spec.html.end()));
+    }
+    for (std::size_t i = 0; i < spec.attachments.size(); ++i) {
+        char storage[48];
+        std::snprintf(storage, sizeof storage, "__attach_version1.0_#%08zX/", i);
+        Bytes aprops(8, 0);
+        le32(aprops, 0x0E200003);  // PR_ATTACH_SIZE, PT_LONG
+        le32(aprops, 6);
+        le64(aprops, spec.attachments[i].second);
+        streams.emplace_back(std::string(storage) + "__properties_version1.0", aprops);
+        text_prop(storage, 0x3707, spec.attachments[i].first);
+    }
+    return compound_file(streams);
+}
+
 }  // namespace fileem::fixtures
+

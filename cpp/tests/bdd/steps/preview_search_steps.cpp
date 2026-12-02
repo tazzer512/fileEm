@@ -100,6 +100,8 @@ const Step kind_step("a {word} with extension {string} previews as {string}", []
                 return "video";
             case preview::Kind::Pdf:
                 return "pdf";
+            case preview::Kind::Mail:
+                return "mail";
             case preview::Kind::Text:
                 return "text";
             case preview::Kind::Other:

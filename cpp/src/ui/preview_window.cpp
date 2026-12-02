@@ -1,4 +1,5 @@
 #include "ui/preview_window.h"
+#include <span>
 #include <QByteArray>
 #include <system_error>
 #include <cerrno>
@@ -19,6 +20,7 @@
 #include <mutex>
 
 #include "core/fs_util.h"
+#include "core/outlook_msg.h"
 #include "core/preview_zoom.h"
 #include "img/decode.h"
 #include "img/info.h"
@@ -384,14 +386,25 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
     const fs::path path = e.path();
     const bool picture = is_picture(kind);
     const bool pdf = kind == preview::Kind::Pdf;
+    const bool mail = kind == preview::Kind::Mail;
     const int side = pv::decode_side(kind);
     load_ = services_.jobs.io(
-        [path, picture, pdf, side, e, hook = std::move(hook)](std::stop_token stop) -> Loaded {
+        [path, picture, pdf, mail, side, e, hook = std::move(hook)](std::stop_token stop) -> Loaded {
             if (hook) {
                 hook(path, stop);
             }
             Loaded out;
-            if (pdf) {
+            if (mail) {
+                const auto data = read_whole(path, outlook_msg::MAX_FILE_BYTES, stop);
+                out.too_big = !data;
+                if (data) {
+                    const auto bytes = std::span(reinterpret_cast<const std::uint8_t*>(data->constData()),
+                                                 static_cast<std::size_t>(data->size()));
+                    if (const auto message = outlook_msg::read(bytes)) {
+                        out.text = preview::Text{outlook_msg::to_text(*message), false};
+                    }
+                }
+            } else if (pdf) {
                 auto data = read_whole(path, preview::MAX_PDF_BYTES, stop);
                 out.too_big = !data;
                 if (data) {
@@ -410,12 +423,14 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
             }
             return out;
         },
-        [this, gen, e, kind, picture, pdf](Loaded loaded) {
+        [this, gen, e, kind, picture, pdf, mail](Loaded loaded) {
             if (!generation_.is_current(gen)) {
                 return;
             }
             loading_ = false;
-            if (pdf) {
+            if (mail && !loaded.text) {
+                show_info(e, loaded.too_big ? "Too large to preview." : "Cannot read this Outlook message.");
+            } else if (pdf) {
                 if (loaded.too_big) {
                     show_info(e, "Too large to preview.");
                 } else {

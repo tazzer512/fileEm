@@ -1076,3 +1076,28 @@ TEST_CASE("a PDF shows its pages fitted to the width, zooms, and gives its facts
     CHECK(f.pane().pdf_pages() == 0);
     CHECK(f.pane().info_summary().isEmpty());
 }
+
+TEST_CASE("an Outlook message previews as text: its header lines and body; a damaged one says so", "[ui][qt][preview]") {
+    Fixture f;
+    fixtures::MsgSpec m;
+    m.subject = "Lunch";
+    m.from_name = "Ann";
+    m.from_address = "ann@example.com";
+    m.to = "Bob";
+    m.body = "See you at noon.";
+    m.attachments = {{"menu.pdf", 100}};
+    write_bytes(f.dir / "lunch.msg", fixtures::outlook_msg(m));
+    write_bytes(f.dir / "broken.msg", fixtures::text("not a message"));
+    f.start();
+    f.on();
+    f.select("lunch.msg");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text; }));
+    const QString text = f.pane().text();
+    CHECK(text.startsWith(QStringLiteral("From: Ann <ann@example.com>\nTo: Bob\nSubject: Lunch\n")));
+    CHECK(text.contains(QStringLiteral("Attachments: menu.pdf (100 bytes)")));
+    CHECK(text.endsWith(QStringLiteral("See you at noon.")));
+    CHECK(f.pane().button(QStringLiteral("preview-wrap"))->isVisibleTo(&f.pane()));  // long lines can wrap
+
+    f.select("broken.msg");
+    REQUIRE(wait_for([&] { return f.pane().message().contains(QStringLiteral("Cannot read this Outlook message.")); }));
+}

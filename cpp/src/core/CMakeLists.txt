@@ -6,6 +6,7 @@ add_library(fileem_core STATIC
     app_info.cpp
     autosave.cpp
     bookmarks.cpp
+    cfb.cpp
     chars.cpp
     columns.cpp
     grid_layout.cpp
@@ -25,6 +26,7 @@ add_library(fileem_core STATIC
     nav_history.cpp
     natural_order.cpp
     os.cpp
+    outlook_msg.cpp
     places.cpp
     preview_text.cpp
     preview_zoom.cpp

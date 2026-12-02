@@ -53,6 +53,8 @@ Kind kind_of(std::string_view e, bool directory) {
         return Kind::Video;  // played by the pane (C++ only)
     if (e == "pdf")
         return Kind::Pdf;  // pages drawn by Qt Pdf (C++ only)
+    if (e == "msg")
+        return Kind::Mail;  // an Outlook message, shown as text (C++ only)
     return text_extensions().count(e) != 0 ? Kind::Text : Kind::Other;
 }
 
