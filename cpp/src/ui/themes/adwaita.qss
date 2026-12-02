@@ -247,6 +247,49 @@ QSplitter::handle:horizontal {
 QSplitter::handle:vertical {
     height: 1px;
 }
-QScrollBar {
+/* Scroll bars: a slim rounded handle on a clear track, no arrow buttons. Every part is styled: a scroll bar styled only
+   in part (its background alone) is drawn by the style sheet without a handle or arrows. */
+QScrollBar:vertical {
+    background: transparent;
+    border: none;
+    width: 12px;
+    margin: 0;
+}
+QScrollBar:horizontal {
+    background: transparent;
+    border: none;
+    height: 12px;
+    margin: 0;
+}
+QScrollBar::handle:vertical {
+    background: @subtle;
+    border-radius: 3px;
+    min-height: 32px;
+    margin: 2px 3px;
+}
+QScrollBar::handle:horizontal {
+    background: @subtle;
+    border-radius: 3px;
+    min-width: 32px;
+    margin: 3px 2px;
+}
+QScrollBar::handle:hover, QScrollBar::handle:pressed {
+    background: @muted;
+}
+QScrollBar::add-line, QScrollBar::sub-line {
+    background: none;
+    border: none;
+    width: 0;
+    height: 0;
+}
+QScrollBar::add-page, QScrollBar::sub-page {
+    background: none;
+}
+QScrollBar::up-arrow, QScrollBar::down-arrow, QScrollBar::left-arrow, QScrollBar::right-arrow {
+    background: none;
+    width: 0;
+    height: 0;
+}
+QAbstractScrollArea::corner {
     background: transparent;
 }

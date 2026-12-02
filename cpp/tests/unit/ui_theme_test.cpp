@@ -11,6 +11,8 @@
 #include <QMainWindow>
 #include <QMenu>
 #include <QPushButton>
+#include <QCursor>
+#include <QScrollBar>
 #include <QTabWidget>
 #include <QTableView>
 #include <QToolBar>
@@ -144,6 +146,43 @@ TEST_CASE("Qt parses every theme sheet without a warning", "[theme][ui]") {
             }
         }
     }
+}
+
+TEST_CASE("every theme draws its scroll bars' handle in its own colour, on a clear track", "[theme][ui]") {
+    testing::qt_app();
+    for (theme::Family f : theme::kFamilies) {
+        if (f == theme::Family::Classic) {
+            continue;  // the platform style's own scroll bars
+        }
+        for (const bool dark : {false, true}) {
+            INFO(std::string(theme::id(f)) + (dark ? " dark" : " light"));
+            ui::themes::apply(f, dark);
+            const QColor handle(QString::fromStdString(ui::themes::current_colors().at("subtle")));
+            QWidget host;
+            host.resize(40, 220);
+            auto* bar = new QScrollBar(Qt::Vertical, &host);
+            bar->setGeometry(0, 0, 12, 200);
+            bar->setRange(0, 100);
+            bar->setPageStep(20);  // the handle takes a sixth of the bar, at the top
+            bar->setValue(0);
+            QCursor::setPos(0, 0);
+            host.move(400, 300);  // away from the cursor: a handle under it is drawn in the hover colour
+            host.show();
+            QCoreApplication::processEvents();
+            REQUIRE_FALSE(bar->underMouse());
+            const QImage img = bar->grab().toImage();
+            const qreal dpr = img.devicePixelRatio();
+            const auto at = [&](int x, int y) { return img.pixelColor(QPoint(int(x * dpr), int(y * dpr))).rgb(); };
+            CHECK(at(6, 15) == handle.rgb());  // the handle
+            CHECK(at(6, 150) != handle.rgb());  // the track below it
+            CHECK(bar->sizeHint().width() == 12);
+            bar->setValue(100);
+            QCoreApplication::processEvents();
+            const QImage end = bar->grab().toImage();
+            CHECK(end.pixelColor(QPoint(int(6 * dpr), int(185 * dpr))).rgb() == handle.rgb());  // it moves down
+        }
+    }
+    ui::themes::apply(theme::Family::Classic, false);
 }
 
 TEST_CASE("the palette button and the light/dark button restyle the open windows and go into the session",
