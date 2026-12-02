@@ -395,20 +395,20 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
             }
             Loaded out;
             if (mail) {
-                const auto data = read_whole(path, outlook_msg::MAX_FILE_BYTES, stop);
-                out.too_big = !data;
-                if (data) {
-                    const auto bytes = std::span(reinterpret_cast<const std::uint8_t*>(data->constData()),
-                                                 static_cast<std::size_t>(data->size()));
+                const auto file = read_whole(path, outlook_msg::MAX_FILE_BYTES, stop);
+                out.too_big = !file;
+                if (file) {
+                    const auto bytes = std::span(reinterpret_cast<const std::uint8_t*>(file->constData()),
+                                                 static_cast<std::size_t>(file->size()));
                     if (const auto message = outlook_msg::read(bytes)) {
                         out.text = preview::Text{outlook_msg::to_text(*message), false};
                     }
                 }
             } else if (pdf) {
-                auto data = read_whole(path, preview::MAX_PDF_BYTES, stop);
-                out.too_big = !data;
-                if (data) {
-                    out.pdf = std::move(*data);
+                auto file = read_whole(path, preview::MAX_PDF_BYTES, stop);
+                out.too_big = !file;
+                if (file) {
+                    out.pdf = std::move(*file);
                 }
             } else if (picture) {
                 const auto decoded = img::decode(path, side, stop);

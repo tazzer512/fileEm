@@ -56,7 +56,7 @@ public:
     /// Plays a video file on the picture canvas (its first frame shows, paused), with the player's bar under it.
     void show_video(const QUrl& file);
     /// A PDF's bytes (read off the UI thread): its pages one below the other, fitted to the width.
-    void show_pdf(const QByteArray& data);
+    void show_pdf(const QByteArray& bytes);
     /// The player (also for tests).
     VideoView* video() const { return video_; }
 

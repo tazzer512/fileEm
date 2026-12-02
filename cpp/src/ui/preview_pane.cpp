@@ -206,8 +206,8 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
             // not inside the document's own signal: the message closes the document
             QMetaObject::invokeMethod(
                 this,
-                [this, message, data = QPointer<QBuffer>(pdf_data_)] {
-                    if (content_ == Content::Pdf && data && data == pdf_data_) {
+                [this, message, buffer = QPointer<QBuffer>(pdf_data_)] {
+                    if (content_ == Content::Pdf && buffer && buffer == pdf_data_) {
                         show_message(message);
                     }
                 },
@@ -678,7 +678,7 @@ double PreviewPane::pdf_fit_zoom() const {
     return page_px > 0 && room > 0 ? pv::clamp_zoom(room / page_px) : 1;
 }
 
-void PreviewPane::show_pdf(const QByteArray& data) {
+void PreviewPane::show_pdf(const QByteArray& bytes) {
     stop_video();
     release_pdf();
     content_ = Content::Pdf;
@@ -692,7 +692,7 @@ void PreviewPane::show_pdf(const QByteArray& data) {
     set_tools_enabled(true);
     fitting_ = true;
     pdf_data_ = new QBuffer(this);
-    pdf_data_->setData(data);
+    pdf_data_->setData(bytes);
     pdf_data_->open(QIODevice::ReadOnly);
     pdf_->load(pdf_data_);  // statusChanged: Ready fills in the facts and fits, Error shows a message
 }
