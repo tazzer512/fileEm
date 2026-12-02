@@ -544,14 +544,12 @@ Picture render(const Model& model, int side, std::stop_token stop) {
     std::vector<float> zbuf(static_cast<std::size_t>(W) * H, -std::numeric_limits<float>::infinity());
     std::vector<std::uint8_t> shade(static_cast<std::size_t>(W) * H, 0);
 
-    std::size_t done = 0;
     for (std::size_t i = 0; i < model.instances.size(); ++i) {
         const Instance& in = model.instances[i];
         const auto& tri = model.meshes[in.mesh].triangles;
         const auto& v = model.meshes[in.mesh].vertices;
         const auto& sp = screen[i];
         for (std::size_t t = 0; t + 2 < tri.size(); t += 3) {
-            ++done;
             if (stop.stop_requested()) {  // every triangle: a hostile one may cover the whole picture
                 return {};
             }

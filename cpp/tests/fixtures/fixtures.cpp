@@ -534,9 +534,8 @@ Bytes compound_file(const std::vector<std::pair<std::string, Bytes>>& streams) {
 
     Bytes out;
     // header
-    for (const std::uint8_t m : {0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}) {
-        out.push_back(m);
-    }
+    static constexpr std::uint8_t magic[] = {0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1};
+    out.insert(out.end(), std::begin(magic), std::end(magic));
     out.resize(24, 0);
     le16(out, 0x3E);
     le16(out, 3);
