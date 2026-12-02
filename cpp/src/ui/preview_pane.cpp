@@ -217,6 +217,9 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
         row->addWidget(b);
         (d.turn ? image_tools_ : tools_).push_back(b);
     }
+    wrap_ = make_button("mdi2w-wrap", QStringLiteral("Word wrap"), QStringLiteral("preview-wrap"));
+    wrap_->setCheckable(true);  // off by default: lines run on, as in the file
+    row->addWidget(wrap_);
     save_ = make_button("mdi2c-content-save", QStringLiteral("Save the turned picture"), QStringLiteral("preview-save"));
     row->addWidget(save_);
     info_ = make_button("mdi2i-information-outline", QStringLiteral("Image information"), QStringLiteral("preview-info"));
@@ -241,6 +244,9 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
         if (rotation_ != 0 && save_possible_ && !saving_) {
             emit save_clicked(rotation_);
         }
+    });
+    connect(wrap_, &QToolButton::toggled, this, [this](bool on) {
+        text_->setLineWrapMode(on ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
     });
     connect(info_, &QToolButton::clicked, this, &PreviewPane::show_info_popup);
     connect(dock_, &QToolButton::clicked, this, &PreviewPane::dock_clicked);
@@ -283,6 +289,7 @@ void PreviewPane::set_tools_enabled(bool on) {
 
 void PreviewPane::update_image_tools() {
     const bool picture = content_ == Content::Image;
+    wrap_->setVisible(content_ == Content::Text);
     for (QToolButton* b : image_tools_) {
         b->setEnabled(picture && !saving_);
     }

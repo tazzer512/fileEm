@@ -97,4 +97,5 @@
 {"mdi2v-view-stream-outline", 0xF1490},
 {"mdi2v-volume-high", 0xF057E},
 {"mdi2v-volume-off", 0xF0581},
+{"mdi2w-wrap", 0xF05B6},
 {"mdi2z-zip-box", 0xF05C4},

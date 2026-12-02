@@ -97,3 +97,4 @@ mdi2v-view-stream-outline
 mdi2v-volume-high
 mdi2v-volume-off
 mdi2z-zip-box
+mdi2w-wrap

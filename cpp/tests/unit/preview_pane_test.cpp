@@ -1005,3 +1005,33 @@ TEST_CASE("a paused video's frame is saved as a picture next to it, never over a
     CHECK(video->is_open());  // still paused on the same frame
     CHECK_FALSE(video->playing());
 }
+
+TEST_CASE("text has a word wrap button, off by default, kept for the next text and hidden for pictures",
+          "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "a.txt", std::string(400, 'x') + " " + std::string(400, 'y'));
+    write(f.dir / "b.txt", "more text");
+    f.start();
+    f.on();
+    f.select("a.txt");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text; }));
+    QToolButton* wrap = f.pane().button(QStringLiteral("preview-wrap"));
+    REQUIRE(wrap != nullptr);
+    CHECK(wrap->isVisibleTo(&f.pane()));
+    CHECK_FALSE(wrap->isChecked());
+    CHECK_FALSE(f.pane().text_wraps());
+    QCoreApplication::processEvents();
+    CHECK(f.pane().h_bar()->maximum() > 0);  // a long line runs on
+
+    wrap->click();
+    CHECK(wrap->isChecked());
+    CHECK(f.pane().text_wraps());
+    REQUIRE(wait_for([&] { return f.pane().h_bar()->maximum() == 0; }));  // nothing to scroll sideways
+
+    f.select("b.txt");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("more text"); }));
+    CHECK(f.pane().text_wraps());  // the choice stays for the next file
+
+    f.pane().show_image(QImage(8, 8, QImage::Format_RGB32));
+    CHECK_FALSE(wrap->isVisibleTo(&f.pane()));
+}

@@ -84,6 +84,8 @@ public:
     /// The message while one shows, else empty.
     QString message() const;
     double text_point_size() const;
+    /// Whether the text wraps its lines at the pane's width (the wrap button, off by default).
+    bool text_wraps() const { return text_->lineWrapMode() != QPlainTextEdit::NoWrap; }
     QString title() const { return title_->text(); }
     /// The header and zoom buttons by object name ("preview-zoom-in", "preview-dock", ...).
     QToolButton* button(const QString& id) const;
@@ -131,6 +133,7 @@ private:
     std::vector<QToolButton*> tools_;
     std::vector<QToolButton*> image_tools_;  // turning: pictures only
     QToolButton* save_ = nullptr;
+    QToolButton* wrap_ = nullptr;  // text only: word wrap on or off
     QToolButton* info_ = nullptr;
     QLabel* summary_ = nullptr;
     QPointer<QWidget> info_popup_;
