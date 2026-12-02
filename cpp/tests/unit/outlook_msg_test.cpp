@@ -84,7 +84,7 @@ TEST_CASE("files that are not Outlook messages, and damaged ones, give nothing a
     }
     // every byte of the header and the FAT and directory sectors flipped in turn
     for (std::size_t at = 0; at < std::min<std::size_t>(good.size(), 512 * 4); ++at) {
-        for (const std::uint8_t v : {0x00, 0xFF, 0x7F}) {
+        for (const std::uint8_t v : {std::uint8_t{0x00}, std::uint8_t{0xFF}, std::uint8_t{0x7F}}) {
             auto bad = good;
             bad[at] = v;
             (void)outlook_msg::read(bad);
