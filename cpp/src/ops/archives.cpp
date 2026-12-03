@@ -1,4 +1,4 @@
-// ZIP compress and extract (minizip-ng). Archives are written to a temp file and renamed into place;
+// ZIP compress and extract (minizip-ng); 7z and RAR extract (libarchive, C++ only). Archives are written to a temp file and renamed into place;
 // extraction unpacks into a temp folder and renames it into place; entries that would land outside
 // the target, have invalid names or grow past their declared size are skipped or stop the archive.
 
@@ -8,6 +8,16 @@
 #include <cstring>
 #include <fstream>
 #include <limits>
+
+#include <archive.h>
+#include <archive_entry.h>
+#ifndef _WIN32
+#include <langinfo.h>
+#include <locale.h>
+#ifdef __APPLE__
+#include <xlocale.h>
+#endif
+#endif
 
 extern "C" {
 #include "mz.h"
@@ -20,6 +30,7 @@ extern "C" {
 #include "core/fs_util.h"
 #include "core/os.h"
 #include "core/text.h"
+#include "ops/archive_formats.h"
 #include "ops/operation_impl.h"
 
 namespace fileem::ops {
@@ -299,12 +310,154 @@ void Impl::add_to_zip(void* writer, const fs::path& p, const std::string& entry_
 
 // ---- extract ----
 
-std::optional<ZipSize> Impl::zip_size(const fs::path& zip) {
+namespace {
+
+/// libarchive converts entry names through the thread's character set (no iconv here): in the "C" locale every 7z
+/// name fails to convert and comes back empty. An app started from the macOS Finder, or anywhere LANG is unset, runs
+/// in "C". So while libarchive reads, the job's thread uses a UTF-8 character set of its own (uselocale, this thread
+/// only); Windows keeps names as wide strings and needs none.
+class Utf8Names {
+public:
+    Utf8Names() {
+#ifndef _WIN32
+        const char* codeset = nl_langinfo(CODESET);
+        if (codeset != nullptr && (std::strcmp(codeset, "UTF-8") == 0 || std::strcmp(codeset, "utf8") == 0)) {
+            return;
+        }
+        for (const char* name : {"C.UTF-8", "C.utf8", "en_US.UTF-8", "UTF-8"}) {
+            locale_ = newlocale(LC_CTYPE_MASK, name, static_cast<locale_t>(nullptr));
+            if (locale_ != static_cast<locale_t>(nullptr)) {
+                previous_ = uselocale(locale_);
+                return;
+            }
+        }
+#endif
+    }
+    ~Utf8Names() {
+#ifndef _WIN32
+        if (locale_ != static_cast<locale_t>(nullptr)) {
+            uselocale(previous_);
+            freelocale(locale_);
+        }
+#endif
+    }
+    Utf8Names(const Utf8Names&) = delete;
+    Utf8Names& operator=(const Utf8Names&) = delete;
+
+private:
+#ifndef _WIN32
+    locale_t locale_ = static_cast<locale_t>(nullptr);
+    locale_t previous_ = static_cast<locale_t>(nullptr);
+#endif
+};
+
+/// libarchive's reader for 7z and RAR (4 and 5): only those formats, no filters (a smaller attack surface).
+class LaReader {
+public:
+    LaReader() : handle_(archive_read_new()) {
+        archive_read_support_format_7zip(handle_);
+        archive_read_support_format_rar(handle_);
+        archive_read_support_format_rar5(handle_);
+    }
+    ~LaReader() { archive_read_free(handle_); }
+    LaReader(const LaReader&) = delete;
+    LaReader& operator=(const LaReader&) = delete;
+
+    /// ARCHIVE_OK or an error; several volumes are read as one archive, in order.
+    int open(const std::vector<fs::path>& volumes) {
+#ifdef _WIN32
+        std::vector<const wchar_t*> names;  // native paths: never the ANSI code page
+        for (const fs::path& v : volumes) {
+            names.push_back(v.c_str());
+        }
+        names.push_back(nullptr);
+        return archive_read_open_filenames_w(handle_, names.data(), kBuffer);
+#else
+        std::vector<const char*> names;
+        for (const fs::path& v : volumes) {
+            names.push_back(v.c_str());
+        }
+        names.push_back(nullptr);
+        return archive_read_open_filenames(handle_, names.data(), kBuffer);
+#endif
+    }
+    archive* get() const { return handle_; }
+    std::string error() const {
+        const char* e = archive_error_string(handle_);
+        return e != nullptr && *e != '\0' ? std::string(e) : std::string("unknown error");
+    }
+
+private:
+    archive* handle_;
+};
+
+const char* const kEncrypted = "This archive is encrypted: fileEm can't extract password-protected archives.";
+
+/// Why reading `r` failed, for people: an encrypted archive says so.
+std::string read_failure(const LaReader& r) {
+    if (archive_read_has_encrypted_entries(r.get()) > 0) {
+        return kEncrypted;
+    }
+    return "Cannot read this archive: " + r.error();
+}
+
+/// An entry's name as UTF-8: libarchive's conversion (7z and RAR 5 store Unicode names), else the stored bytes, taken
+/// as they are when they are valid UTF-8 and as the legacy CP437 otherwise (old RAR files from DOS and Windows).
+std::string la_name(archive_entry* e, bool hardlink) {
+    if (const char* utf8 = hardlink ? archive_entry_hardlink_utf8(e) : archive_entry_pathname_utf8(e)) {
+        return utf8;
+    }
+    const char* raw = hardlink ? archive_entry_hardlink(e) : archive_entry_pathname(e);
+    if (raw == nullptr) {
+        return {};
+    }
+    const std::string bytes(raw);
+    if (is_valid_utf8(bytes)) {
+        return bytes;
+    }
+    std::string out;
+    for (const unsigned char c : bytes) {
+        text::append(out, c < 0x80 ? static_cast<char32_t>(c) : kCp437[c - 0x80]);
+    }
+    return out;
+}
+
+}  // namespace
+
+std::optional<ArchiveSize> Impl::archive_size(const fs::path& archive) {
+    using archive_formats::Format;
+    if (archive_formats::of(archive) == Format::Zip) {
+        return zip_size(archive);
+    }
+    const Utf8Names names;
+    LaReader reader;
+    if (reader.open(archive_formats::volumes(archive, [](const fs::path& p) { return sys::exists_nofollow(p); })) !=
+        ARCHIVE_OK) {
+        return std::nullopt;
+    }
+    ArchiveSize size;
+    archive_entry* e = nullptr;
+    // the headers only: what isn't read is skipped (a declared size not set counts as nothing; extract refuses it).
+    // ARCHIVE_EOF is positive: only OK and WARN are entries
+    for (int r = archive_read_next_header(reader.get(), &e); r == ARCHIVE_OK || r == ARCHIVE_WARN;
+         r = archive_read_next_header(reader.get(), &e)) {
+        check_cancel();
+        if (archive_entry_size_is_set(e) != 0) {
+            const la_int64_t declared = archive_entry_size(e);
+            size.bytes = saturating_add(size.bytes, declared < 0 ? std::numeric_limits<std::uint64_t>::max()
+                                                                 : static_cast<std::uint64_t>(declared));
+        }
+        size.entries++;
+    }
+    return size;
+}
+
+std::optional<ArchiveSize> Impl::zip_size(const fs::path& zip) {
     ZipReader reader;
     if (reader.open(zip) != MZ_OK) {
         return std::nullopt;
     }
-    ZipSize size;
+    ArchiveSize size;
     int32_t rc = mz_zip_reader_goto_first_entry(reader.get());
     while (rc == MZ_OK) {
         check_cancel();
@@ -323,128 +476,256 @@ std::optional<ZipSize> Impl::zip_size(const fs::path& zip) {
     return size;
 }
 
+/// Where entry `name` goes below `root`, checked: nullopt when it was skipped (and reported) or was a folder (made).
+/// A file's path is created empty and exclusively: a second entry with the same name is skipped, never merged.
+std::optional<fs::path> Impl::prepare_entry(const fs::path& root, const std::string& archive_name,
+                                            const std::string& name, bool is_dir) {
+    std::vector<std::string> parts;
+    const NameCheck check = check_entry_name(name, parts);
+    if (check == NameCheck::Invalid) {
+        add_error(archive_name + ": Skipped entry with an invalid name \"" + name + "\"");
+        advance(0, 1);
+        return std::nullopt;
+    }
+    if (check == NameCheck::Unsafe) {
+        add_error(archive_name + ": Skipped unsafe entry \"" + name + "\"");
+        advance(0, 1);
+        return std::nullopt;
+    }
+    if (check == NameCheck::IsRoot) {
+        advance(0, 1);
+        return std::nullopt;
+    }
+    fs::path dest = root;
+    for (const auto& part : parts) {
+        dest /= fs_util::from_utf8(part);
+    }
+    set_message(name);
+    std::error_code ec;
+    if (is_dir) {
+        fs::create_directories(dest, ec);
+        if (ec) {
+            throw IoError(ec);
+        }
+        advance(0, 1);
+        return std::nullopt;
+    }
+    fs::create_directories(dest.parent_path(), ec);
+    if (ec) {
+        throw IoError(ec);
+    }
+    try {
+        sys::create_file_exclusive(dest);
+    } catch (const IoError& e) {
+        if (!e.is(std::errc::file_exists)) {
+            throw;
+        }
+        add_error(archive_name + ": Duplicate entry \"" + name + "\" skipped");
+        advance(0, 1);
+        return std::nullopt;
+    }
+    return dest;
+}
+
+/// Writes an entry's data to `dest` from `read` (bytes read into the buffer, 0 at the end; it throws on damage) and
+/// returns how much was written. Never more than `declared`: the free space check trusts the archive's sizes, and a
+/// crafted archive (zip bomb) could otherwise fill the disk.
+std::int64_t Impl::write_entry(const fs::path& dest, const std::string& name, std::int64_t declared,
+                               const std::function<std::int64_t(char*, std::size_t)>& read) {
+    std::vector<char> buffer(kBuffer);
+    std::int64_t written = 0;
+    std::ofstream out(dest, std::ios::binary | std::ios::trunc);
+    if (!out) {
+        throw IoError(last_error());
+    }
+    for (;;) {
+        const std::int64_t n = read(buffer.data(), buffer.size());
+        if (n == 0) {
+            break;
+        }
+        check_cancel();
+        if (written + n > declared) {
+            throw IoError("Entry \"" + name + "\" is larger than the archive says; extraction stopped.");
+        }
+        out.write(buffer.data(), static_cast<std::streamsize>(n));
+        written += n;
+        advance(static_cast<std::uint64_t>(n), 0);
+    }
+    out.flush();
+    if (!out) {
+        throw IoError("Cannot write " + fs_util::to_utf8(dest));
+    }
+    return written;
+}
+
+void Impl::unpack_zip(const fs::path& zip, const fs::path& root) {
+    ZipReader reader;
+    const int32_t opened = reader.open(zip);
+    if (opened != MZ_OK) {
+        throw IoError("Cannot read this archive" + code_text(opened));
+    }
+    const std::string zip_name = fs_util::to_utf8(zip);
+    for (int32_t rc = mz_zip_reader_goto_first_entry(reader.get()); rc == MZ_OK;
+         rc = mz_zip_reader_goto_next_entry(reader.get())) {
+        check_cancel();
+        mz_zip_file* info = nullptr;
+        if (mz_zip_reader_entry_get_info(reader.get(), &info) != MZ_OK || info == nullptr) {
+            throw IoError("Cannot read this archive");
+        }
+        const std::string name = entry_name(*info);
+        const std::int64_t declared = info->uncompressed_size;
+        const std::int64_t mtime = static_cast<std::int64_t>(info->modified_date);
+        const bool is_dir = mz_zip_reader_entry_is_dir(reader.get()) == MZ_OK ||
+                            (!name.empty() && (name.back() == '/' || name.back() == '\\'));
+        const auto dest = prepare_entry(root, zip_name, name, is_dir);
+        if (!dest) {
+            continue;
+        }
+        if (mz_zip_reader_entry_open(reader.get()) != MZ_OK) {
+            throw IoError("Cannot open the entry \"" + name + "\" of this archive");
+        }
+        std::int64_t written = 0;
+        try {
+            written = write_entry(*dest, name, declared, [&](char* buffer, std::size_t size) -> std::int64_t {
+                const int32_t n = mz_zip_reader_entry_read(reader.get(), buffer, static_cast<int32_t>(size));
+                if (n < 0) {
+                    throw IoError("The entry \"" + name + "\" is damaged" + code_text(n));
+                }
+                return n;
+            });
+        } catch (...) {
+            mz_zip_reader_entry_close(reader.get());
+            throw;
+        }
+        const int32_t closed = mz_zip_reader_entry_close(reader.get());
+        if (closed != MZ_OK || written != declared) {
+            throw IoError("The entry \"" + name + "\" is damaged" + code_text(closed));
+        }
+        if (mtime > 0) {
+            sys::set_times(*dest, sys::Stamp{mtime, 0}, sys::Stamp{mtime, 0});
+        }
+        advance(0, 1);
+    }
+}
+
+void Impl::unpack_libarchive(const std::vector<fs::path>& volumes, const fs::path& root,
+                             const std::string& archive_name) {
+    const Utf8Names names;
+    LaReader reader;
+    if (reader.open(volumes) != ARCHIVE_OK) {
+        throw IoError(read_failure(reader));
+    }
+    for (;;) {
+        check_cancel();
+        archive_entry* e = nullptr;
+        const int header = archive_read_next_header(reader.get(), &e);
+        if (header == ARCHIVE_EOF) {
+            break;
+        }
+        if (header < ARCHIVE_WARN) {
+            throw IoError(read_failure(reader));
+        }
+        if (archive_entry_is_encrypted(e) != 0) {
+            throw IoError(kEncrypted);  // nothing half-extracted: the temp folder goes
+        }
+        const std::string name = la_name(e, false);
+        if (name.empty()) {
+            add_error(archive_name + ": Skipped an entry whose name can't be read");
+            advance(0, 1);
+            continue;
+        }
+        const auto type = archive_entry_filetype(e);
+        const bool hardlink = archive_entry_hardlink(e) != nullptr;
+        // links are left out, as Compress leaves them out: one could point anywhere, and a later entry written
+        // through it would land outside the target
+        if (type == AE_IFLNK || archive_entry_symlink(e) != nullptr) {
+            add_error(archive_name + ": Skipped link \"" + name + "\"");
+            advance(0, 1);
+            continue;
+        }
+        if (!hardlink && type != AE_IFREG && type != AE_IFDIR) {
+            add_error(archive_name + ": Skipped special file \"" + name + "\"");
+            advance(0, 1);
+            continue;
+        }
+        const bool is_dir = !hardlink && type == AE_IFDIR;
+        if (!is_dir && !hardlink && archive_entry_size_is_set(e) == 0) {
+            add_error(archive_name + ": Skipped entry of unknown size \"" + name + "\"");
+            advance(0, 1);
+            continue;
+        }
+        const auto dest = prepare_entry(root, archive_name, name, is_dir);
+        if (!dest) {
+            continue;
+        }
+        if (hardlink) {
+            // a second name for a file extracted before it: a copy of that file (never a link to it)
+            const std::string target = la_name(e, true);
+            std::vector<std::string> parts;
+            fs::path from = root;
+            bool found = check_entry_name(target, parts) == NameCheck::Ok;
+            for (const auto& part : parts) {
+                from /= fs_util::from_utf8(part);
+            }
+            try {
+                found = found && sys::stat_nofollow(from).is_regular();
+            } catch (const IoError&) {
+                found = false;
+            }
+            if (found) {
+                std::error_code ec;
+                fs::copy_file(from, *dest, fs::copy_options::overwrite_existing, ec);
+                if (ec) {
+                    throw IoError(ec);
+                }
+            } else {
+                delete_quietly(*dest);
+                add_error(archive_name + ": Skipped hard link \"" + name + "\" (its file \"" + target +
+                          "\" is not in the archive before it)");
+            }
+            advance(0, 1);
+            continue;
+        }
+        const std::int64_t declared = archive_entry_size(e);
+        const std::int64_t written = write_entry(*dest, name, declared, [&](char* buffer, std::size_t size) {
+            const la_ssize_t n = archive_read_data(reader.get(), buffer, size);
+            if (n < 0) {
+                if (archive_read_has_encrypted_entries(reader.get()) > 0) {
+                    throw IoError(kEncrypted);
+                }
+                throw IoError("The entry \"" + name + "\" is damaged: " + reader.error());
+            }
+            return static_cast<std::int64_t>(n);
+        });
+        if (written != declared) {
+            throw IoError("The entry \"" + name + "\" is damaged: it ends early");
+        }
+        if (archive_entry_mtime_is_set(e) != 0 && archive_entry_mtime(e) > 0) {
+            const sys::Stamp when{static_cast<std::int64_t>(archive_entry_mtime(e)),
+                                  static_cast<std::int64_t>(archive_entry_mtime_nsec(e))};
+            sys::set_times(*dest, when, when);
+        }
+        advance(0, 1);
+    }
+}
+
 /// Extracts into a hidden temp folder, then renames it into place: "name/" for archives with several
 /// top-level entries (always for ExtractToFolder), or else the single top-level item itself. Entries
 /// that would land outside the target (zip-slip) are refused.
-void Impl::extract(const fs::path& zip) {
-    std::string base = fs_util::display_name(zip);
-    const auto dot = base.rfind('.');
-    if (dot != std::string::npos && dot > 0) {
-        base = base.substr(0, dot);
-    }
+void Impl::extract(const fs::path& archive) {
+    using archive_formats::Format;
+    const std::string base = archive_formats::base_name(archive);
     const fs::path tmp = temp_sibling(target_dir / fs_util::from_utf8(base));
     sys::create_directory(tmp);
     bool placed = false;
     try {
         const fs::path root = fs::absolute(tmp).lexically_normal();
-        ZipReader reader;
-        const int32_t opened = reader.open(zip);
-        if (opened != MZ_OK) {
-            throw IoError("Cannot read this archive" + code_text(opened));
-        }
-        const std::string zip_name = fs_util::to_utf8(zip);
-        std::vector<char> buffer(kBuffer);
-        for (int32_t rc = mz_zip_reader_goto_first_entry(reader.get()); rc == MZ_OK;
-             rc = mz_zip_reader_goto_next_entry(reader.get())) {
-            check_cancel();
-            mz_zip_file* info = nullptr;
-            if (mz_zip_reader_entry_get_info(reader.get(), &info) != MZ_OK || info == nullptr) {
-                throw IoError("Cannot read this archive");
-            }
-            const std::string name = entry_name(*info);
-            const std::int64_t declared = info->uncompressed_size;
-            const std::int64_t mtime = static_cast<std::int64_t>(info->modified_date);
-            const bool is_dir = mz_zip_reader_entry_is_dir(reader.get()) == MZ_OK ||
-                                (!name.empty() && (name.back() == '/' || name.back() == '\\'));
-            std::vector<std::string> parts;
-            const NameCheck check = check_entry_name(name, parts);
-            if (check == NameCheck::Invalid) {
-                add_error(zip_name + ": Skipped entry with an invalid name \"" + name + "\"");
-                advance(0, 1);
-                continue;
-            }
-            if (check == NameCheck::Unsafe) {
-                add_error(zip_name + ": Skipped unsafe entry \"" + name + "\"");
-                advance(0, 1);
-                continue;
-            }
-            if (check == NameCheck::IsRoot) {
-                advance(0, 1);
-                continue;
-            }
-            fs::path dest = root;
-            for (const auto& part : parts) {
-                dest /= fs_util::from_utf8(part);
-            }
-            set_message(name);
-            std::error_code ec;
-            if (is_dir) {
-                fs::create_directories(dest, ec);
-                if (ec) {
-                    throw IoError(ec);
-                }
-                advance(0, 1);
-                continue;
-            }
-            fs::create_directories(dest.parent_path(), ec);
-            if (ec) {
-                throw IoError(ec);
-            }
-            try {
-                sys::create_file_exclusive(dest);
-            } catch (const IoError& e) {
-                if (!e.is(std::errc::file_exists)) {
-                    throw;
-                }
-                add_error(zip_name + ": Duplicate entry \"" + name + "\" skipped");
-                advance(0, 1);
-                continue;
-            }
-            // Never write more than the size the archive declares for the entry: the free space check
-            // trusts those sizes, and a crafted archive (zip bomb) could otherwise fill the disk.
-            if (mz_zip_reader_entry_open(reader.get()) != MZ_OK) {
-                throw IoError("Cannot open the entry \"" + name + "\" of this archive");
-            }
-            std::int64_t written = 0;
-            {
-                std::ofstream out(dest, std::ios::binary | std::ios::trunc);
-                if (!out) {
-                    mz_zip_reader_entry_close(reader.get());
-                    throw IoError(last_error());
-                }
-                for (;;) {
-                    const int32_t n =
-                        mz_zip_reader_entry_read(reader.get(), buffer.data(), static_cast<int32_t>(buffer.size()));
-                    if (n < 0) {
-                        mz_zip_reader_entry_close(reader.get());
-                        throw IoError("The entry \"" + name + "\" is damaged" + code_text(n));
-                    }
-                    if (n == 0) {
-                        break;
-                    }
-                    check_cancel();
-                    if (written + n > declared) {
-                        mz_zip_reader_entry_close(reader.get());
-                        throw IoError("Entry \"" + name + "\" is larger than the archive says; extraction stopped.");
-                    }
-                    out.write(buffer.data(), n);
-                    written += n;
-                    advance(static_cast<std::uint64_t>(n), 0);
-                }
-                out.flush();
-                if (!out) {
-                    mz_zip_reader_entry_close(reader.get());
-                    throw IoError("Cannot write " + fs_util::to_utf8(dest));
-                }
-            }
-            const int32_t closed = mz_zip_reader_entry_close(reader.get());
-            if (closed != MZ_OK || written != declared) {
-                throw IoError("The entry \"" + name + "\" is damaged" + code_text(closed));
-            }
-            if (mtime > 0) {
-                sys::set_times(dest, sys::Stamp{mtime, 0}, sys::Stamp{mtime, 0});
-            }
-            advance(0, 1);
+        if (archive_formats::of(archive) == Format::SevenZip || archive_formats::of(archive) == Format::Rar) {
+            unpack_libarchive(
+                archive_formats::volumes(archive, [](const fs::path& p) { return sys::exists_nofollow(p); }), root,
+                fs_util::to_utf8(archive));
+        } else {
+            unpack_zip(archive, root);
         }
         std::vector<fs::path> top = sys::list_directory(tmp);
         fs::path out;

@@ -12,6 +12,7 @@ add_executable(fileem_unit_tests
     eta_test.cpp
     file_entry_test.cpp
     file_operation_test.cpp
+    archives_7z_rar_test.cpp
     file_search_test.cpp
     file_types_test.cpp
     formats_test.cpp
@@ -63,7 +64,7 @@ add_executable(fileem_unit_tests
     trash_test.cpp
     view_mode_test.cpp
     volumes_test.cpp)
-target_link_libraries(fileem_unit_tests PRIVATE Qt6::Test fileem_ui fileem_img_qt fileem_img fileem_fixtures_qt fileem_platform fileem_ops fileem_core Catch2::Catch2WithMain)
+target_link_libraries(fileem_unit_tests PRIVATE Qt6::Test fileem_ui fileem_img_qt fileem_img fileem_fixtures_qt fileem_platform fileem_ops fileem_core fileem_libarchive Catch2::Catch2WithMain)
 target_compile_definitions(fileem_unit_tests PRIVATE FILEEM_REPO_ROOT="${FILEEM_REPO_ROOT}"
     FILEEM_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/../data")
 fileem_warnings(fileem_unit_tests)

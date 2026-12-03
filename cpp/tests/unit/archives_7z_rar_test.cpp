@@ -1,0 +1,409 @@
+// Extract of 7z and RAR archives (C++ only): libarchive behind the same checks as ZIP extraction (names that leave
+// the target, duplicates, the declared size, temp folder then rename). 7z archives are written here through
+// libarchive's 7z writer; the RAR files and a few 7-Zip-made 7z files are in tests/data (see their README.md).
+#include <archive.h>
+#include <archive_entry.h>
+#include <catch2/catch_test_macros.hpp>
+#include <clocale>
+#include <cstdlib>
+#include <set>
+
+#include "ops/archive_formats.h"
+#include "ops_support.h"
+
+using namespace fileem;
+using namespace fileem::testing;
+namespace af = fileem::ops::archive_formats;
+
+namespace {
+
+/// FNV-1a 64 of a file's bytes (the expected values come from `unrar x` / `7z x` of the test files).
+std::uint64_t fnv(const std::string& bytes) {
+    std::uint64_t h = 0xcbf29ce484222325ULL;
+    for (const unsigned char c : bytes) {
+        h = (h ^ c) * 0x100000001b3ULL;
+    }
+    return h;
+}
+
+fs::path data(const std::string& name) {
+    return fs::path(FILEEM_TEST_DATA) / name;
+}
+
+/// A test file from tests/data, copied into `dir` (as `as`, or its own name).
+fs::path copy_in(const std::string& name, const fs::path& dir, const std::string& as = {}) {
+    const fs::path to = dir / (as.empty() ? fs::path(name).filename() : fs_util::from_utf8(as));
+    fs::copy_file(data(name), to);
+    return to;
+}
+
+struct SevenZipEntry {
+    std::string name;
+    std::string data;
+    enum class Type { File, Folder, Link } type = Type::File;
+    std::string link;            // a link's target
+    std::int64_t mtime = 1'600'000'000;
+};
+
+SevenZipEntry file(std::string name, std::string content, std::int64_t mtime = 1'600'000'000) {
+    return {std::move(name), std::move(content), SevenZipEntry::Type::File, {}, mtime};
+}
+SevenZipEntry folder(std::string name) {
+    return {std::move(name), {}, SevenZipEntry::Type::Folder, {}, 1'600'000'000};
+}
+SevenZipEntry symlink_entry(std::string name, std::string target) {
+    return {std::move(name), {}, SevenZipEntry::Type::Link, std::move(target), 1'600'000'000};
+}
+
+/// A 7z archive written by libarchive with `compression` ("lzma2", "lzma1", "ppmd", "copy").
+std::string seven_zip(const std::vector<SevenZipEntry>& entries, const char* compression = "lzma2") {
+    std::size_t capacity = 1 << 16;
+    for (const auto& e : entries) {
+        capacity += e.data.size() * 2 + 512;
+    }
+    std::string buffer(capacity, '\0');
+    std::size_t used = 0;
+    archive* a = archive_write_new();
+    REQUIRE(archive_write_set_format_7zip(a) == ARCHIVE_OK);
+    REQUIRE(archive_write_set_format_option(a, "7zip", "compression", compression) == ARCHIVE_OK);
+    REQUIRE(archive_write_open_memory(a, buffer.data(), buffer.size(), &used) == ARCHIVE_OK);
+    for (const auto& e : entries) {
+        archive_entry* entry = archive_entry_new();
+        archive_entry_set_pathname_utf8(entry, e.name.c_str());
+        archive_entry_set_mtime(entry, static_cast<time_t>(e.mtime), 0);
+        switch (e.type) {
+            case SevenZipEntry::Type::File:
+                archive_entry_set_filetype(entry, AE_IFREG);
+                archive_entry_set_perm(entry, 0644);
+                archive_entry_set_size(entry, static_cast<la_int64_t>(e.data.size()));
+                break;
+            case SevenZipEntry::Type::Folder:
+                archive_entry_set_filetype(entry, AE_IFDIR);
+                archive_entry_set_perm(entry, 0755);
+                break;
+            case SevenZipEntry::Type::Link:
+                archive_entry_set_filetype(entry, AE_IFLNK);
+                archive_entry_set_perm(entry, 0777);
+                archive_entry_set_symlink_utf8(entry, e.link.c_str());
+                break;
+        }
+        REQUIRE(archive_write_header(a, entry) == ARCHIVE_OK);
+        if (e.type == SevenZipEntry::Type::File && !e.data.empty()) {
+            REQUIRE(archive_write_data(a, e.data.data(), e.data.size()) == static_cast<la_ssize_t>(e.data.size()));
+        }
+        archive_entry_free(entry);
+    }
+    REQUIRE(archive_write_close(a) == ARCHIVE_OK);
+    archive_write_free(a);
+    buffer.resize(used);
+    return buffer;
+}
+
+/// Whether `p` was last written at the same second as `reference` (std::chrono::clock_cast is missing on macOS).
+bool same_time(const fs::path& p, const fs::path& reference) {
+    const auto delta = fs::last_write_time(p) - fs::last_write_time(reference);
+    return std::abs(std::chrono::duration_cast<std::chrono::milliseconds>(delta).count()) < 1000;
+}
+
+}  // namespace
+
+// ---- which files, which volumes, which folder name ----
+
+TEST_CASE("Extract knows zip, 7z and rar by their extension", "[ops][archives][7z-rar]") {
+    CHECK(af::of("/x/a.zip") == af::Format::Zip);
+    CHECK(af::of("/x/A.7Z") == af::Format::SevenZip);
+    CHECK(af::of("/x/b.RaR") == af::Format::Rar);
+    CHECK(af::of("/x/b.part2.rar") == af::Format::Rar);
+    for (const char* other : {"/x/a.txt", "/x/a.tar.gz", "/x/7z", "/x/rar", "/x/a.zip.txt", "/x/a.r00"}) {
+        INFO(other);
+        CHECK_FALSE(af::extractable(other));
+    }
+}
+
+TEST_CASE("a RAR volume reads the whole set from part 1; the folder drops the extension and the part",
+          "[ops][archives][7z-rar]") {
+    const std::set<fs::path> present = {"/x/film.part1.rar", "/x/film.part2.rar", "/x/film.part3.rar",
+                                        "/x/big.part01.rar", "/x/big.part02.rar", "/x/Mixed.PART1.RAR",
+                                        "/x/Mixed.PART2.RAR"};
+    const auto exists = [&](const fs::path& p) { return present.count(p) > 0; };
+    const std::vector<fs::path> film = {"/x/film.part1.rar", "/x/film.part2.rar", "/x/film.part3.rar"};
+    CHECK(af::volumes("/x/film.part2.rar", exists) == film);  // whichever volume was picked
+    CHECK(af::volumes("/x/film.part1.rar", exists) == film);
+    CHECK(af::volumes("/x/big.part02.rar", exists) == std::vector<fs::path>{"/x/big.part01.rar", "/x/big.part02.rar"});
+    CHECK(af::volumes("/x/Mixed.PART2.RAR", exists) ==
+          std::vector<fs::path>{"/x/Mixed.PART1.RAR", "/x/Mixed.PART2.RAR"});
+    CHECK(af::volumes("/x/lone.part4.rar", exists) == std::vector<fs::path>{"/x/lone.part4.rar"});  // no part 1
+    CHECK(af::volumes("/x/plain.rar", exists) == std::vector<fs::path>{"/x/plain.rar"});
+    CHECK(af::volumes("/x/a.7z", exists) == std::vector<fs::path>{"/x/a.7z"});
+
+    CHECK(af::base_name("/x/film.part2.rar") == "film");
+    CHECK(af::base_name("/x/big.part01.rar") == "big");
+    CHECK(af::base_name("/x/report.final.7z") == "report.final");
+    CHECK(af::base_name("/x/plain.rar") == "plain");
+    CHECK(af::base_name("/x/a.zip") == "a");
+}
+
+// ---- 7z ----
+
+TEST_CASE("a 7z archive is extracted with its folders, contents and times", "[ops][archives][7z-rar]") {
+    OpFixture f;
+    const std::string big = random_bytes(300'000, 11);
+    for (const char* compression : {"lzma2", "lzma1", "ppmd", "copy"}) {
+        INFO(compression);
+        const fs::path out_dir = f.make(std::string("out-") + compression);
+        write_file(out_dir / "Pack.7z", seven_zip({folder("docs"), file("docs/readme.txt", "hello"), folder("docs/empty"),
+                                                   file("data.bin", big), file("top.txt", "top", 1'500'000'000)},
+                                                  compression));
+        const Handle h = f.run(Kind::Extract, {out_dir / "Pack.7z"}, out_dir);
+        CHECK(joined(h.errors()).empty());
+        CHECK(h.state() == State::Succeeded);
+        REQUIRE(h.result().has_value());
+        CHECK(*h.result() == out_dir / "Pack");  // several top-level items: a folder named after the archive
+        const fs::path out = out_dir / "Pack";
+        CHECK(tree(out) == "data.bin,docs,docs/empty,docs/readme.txt,top.txt");
+        CHECK(read_file(out / "docs/readme.txt") == "hello");
+        CHECK(read_file(out / "data.bin") == big);
+        write_file(out_dir / "reference", "");
+        set_mtime(out_dir / "reference", 1'500'000'000'000LL);
+        CHECK(same_time(out / "top.txt", out_dir / "reference"));
+    }
+    f.check_no_temp_files();
+}
+
+TEST_CASE("a 7z archive with one top-level item lands as that item; to a folder always nests; nothing is replaced",
+          "[ops][archives][7z-rar]") {
+    OpFixture f;
+    write_file(f.dst / "project.7z", seven_zip({folder("project"), file("project/a.txt", "a")}));
+    const Handle here = f.run(Kind::Extract, {f.dst / "project.7z"}, f.dst);
+    REQUIRE(here.result().has_value());
+    CHECK(*here.result() == f.dst / "project");
+    CHECK(read_file(f.dst / "project/a.txt") == "a");
+
+    const Handle again = f.run(Kind::Extract, {f.dst / "project.7z"}, f.dst);  // never into the existing folder
+    REQUIRE(again.result().has_value());
+    CHECK(*again.result() != f.dst / "project");
+    CHECK(read_file(*again.result() / "a.txt") == "a");
+
+    const Handle folder = f.run(Kind::ExtractToFolder, {f.dst / "project.7z"}, f.src);
+    REQUIRE(folder.result().has_value());
+    CHECK(*folder.result() == f.src / "project");
+    CHECK(read_file(f.src / "project/project/a.txt") == "a");
+    f.check_no_temp_files();
+}
+
+TEST_CASE("7z entries that would leave the target are skipped and reported", "[ops][archives][7z-rar]") {
+    OpFixture f;
+    write_file(f.dst / "evil.7z", seven_zip({file("../escaped.txt", "x"), file("a/../../escaped2.txt", "x"), file("ok.txt", "x")}));
+    const Handle h = f.run(Kind::Extract, {f.dst / "evil.7z"}, f.dst);
+    INFO(joined(h.errors()));
+    CHECK(h.errors().size() == 2);
+    CHECK(!fs::exists(f.base / "escaped.txt"));
+    CHECK(!fs::exists(f.base / "escaped2.txt"));
+    CHECK(read_file(f.dst / "ok.txt") == "x");
+    f.check_no_temp_files();
+}
+
+TEST_CASE("links in a 7z archive are left out and reported, never created", "[ops][archives][7z-rar][links]") {
+    OpFixture f;
+    write_file(f.dst / "links.7z", seven_zip({file("a.txt", "a"), symlink_entry("to-a", "a.txt"), symlink_entry("to-root", "/")}));
+    const Handle h = f.run(Kind::ExtractToFolder, {f.dst / "links.7z"}, f.dst);
+    INFO(joined(h.errors()));
+    REQUIRE(h.errors().size() == 2);
+    CHECK(h.errors()[0].find("Skipped link \"to-a\"") != std::string::npos);
+    CHECK(tree(f.dst / "links") == "a.txt");
+    CHECK(!fs::is_symlink(f.dst / "links/to-a"));
+    f.check_no_temp_files();
+}
+
+TEST_CASE("7z files made by 7-Zip: LZMA2 and the ARM64 filter", "[ops][archives][7z-rar]") {
+    OpFixture f;
+    copy_in("7z/lzma2.7z", f.dst);
+    copy_in("7z/arm64-lzma2.7z", f.dst);
+    const Handle lzma2 = f.run(Kind::Extract, {f.dst / "lzma2.7z"}, f.dst);
+    CHECK(joined(lzma2.errors()).empty());
+    REQUIRE(lzma2.result().has_value());
+    CHECK(*lzma2.result() == f.dst / "file1");
+    const std::string text = read_file(f.dst / "file1");
+    CHECK(text.size() == 2844);
+    CHECK(fnv(text) == 0x7c1396d4c2c38544ULL);
+    const Handle arm = f.run(Kind::Extract, {f.dst / "arm64-lzma2.7z"}, f.dst);
+    CHECK(joined(arm.errors()).empty());
+    const std::string program = read_file(f.dst / "hw-arm64");
+    CHECK(program.size() == 70368);
+    CHECK(fnv(program) == 0xca988922c759d9aaULL);
+    f.check_no_temp_files();
+}
+
+TEST_CASE("7z names that aren't ASCII are extracted also when the app runs in the C locale",
+          "[ops][archives][7z-rar]") {
+    // libarchive converts 7z names (UTF-16) through the thread's character set: in "C" (an app started from the macOS
+    // Finder, or without LANG) every name failed and the entries were dropped while the extract "succeeded"
+    OpFixture f;
+    copy_in("7z/names.7z", f.dst);
+    const std::string before = std::setlocale(LC_ALL, nullptr);
+    std::setlocale(LC_ALL, "C");
+    const Handle h = f.run(Kind::ExtractToFolder, {f.dst / "names.7z"}, f.dst);
+    std::setlocale(LC_ALL, before.c_str());
+    INFO(h.failure() << " / " << joined(h.errors()));
+    CHECK(h.errors().empty());
+    CHECK(h.state() == State::Succeeded);
+    const fs::path out = f.dst / "names";
+    CHECK(read_file(out / fs_util::from_utf8("Zomer \u2600\uFE0F/na\u00EFve.txt")) == "na\u00EFve\n");
+    CHECK(read_file(out / fs_util::from_utf8("\u65E5\u672C\u8A9E.txt")) == "nihongo\n");
+    f.check_no_temp_files();
+}
+
+TEST_CASE("encrypted archives are refused with a message and leave nothing behind", "[ops][archives][7z-rar]") {
+    OpFixture f;
+    for (const char* name : {"7z/encrypted.7z", "7z/encrypted-header.7z", "rar/rar5-encrypted.rar",
+                             "rar/rar4-encrypted.rar"}) {
+        INFO(name);
+        const fs::path dir = f.make(fs_util::to_utf8(fs::path(name).stem()));
+        const fs::path archive = copy_in(name, dir);
+        const std::string before = read_file(archive);
+        const Handle h = f.run(Kind::Extract, {archive}, dir);
+        const std::string why = h.failure() + joined(h.errors());
+        INFO(why);
+        // like any archive that can't be extracted: an error of the operation (one bad archive doesn't stop others)
+        CHECK(why.find("This archive is encrypted: fileEm can't extract password-protected archives.") !=
+              std::string::npos);
+        CHECK(!h.result().has_value());
+        CHECK(tree(dir) == fs_util::to_utf8(archive.filename()));  // nothing half-extracted
+        CHECK(read_file(archive) == before);
+    }
+    f.check_no_temp_files();
+}
+
+TEST_CASE("damaged, cut off and unsupported 7z archives fail without leaving anything", "[ops][archives][7z-rar]") {
+    OpFixture f;
+    const std::string good = seven_zip({file("a.txt", random_bytes(50'000, 3)), file("b.txt", "b")});
+    write_file(f.dst / "cut.7z", good.substr(0, good.size() / 2));
+    write_file(f.dst / "garbage.7z", "7z\xBC\xAF\x27\x1C but not really");
+    copy_in("7z/deflate.7z", f.dst);  // Deflate: this build has no zlib for libarchive
+    for (const char* name : {"cut.7z", "garbage.7z", "deflate.7z"}) {
+        INFO(name);
+        const Handle h = f.run(Kind::Extract, {f.dst / name}, f.dst);
+        INFO(h.failure() << " / " << joined(h.errors()));
+        CHECK((h.state() == State::Failed || !h.errors().empty()));
+        CHECK(!h.result().has_value());
+    }
+    CHECK(tree(f.dst) == "cut.7z,deflate.7z,garbage.7z");
+    f.check_no_temp_files();
+}
+
+TEST_CASE("the free space check counts what a 7z archive declares", "[ops][archives][7z-rar]") {
+    OpFixture f;
+    write_file(f.dst / "big.7z", seven_zip({file("zeros.bin", std::string(2'000'000, '\0'))}));
+    FileOperation op(Kind::Extract, {f.dst / "big.7z"}, f.dst, f.fail);
+    op.set_free_space([](const fs::path&) { return std::optional<std::uint64_t>(1'000'000); });
+    op.run();
+    INFO(op.handle().failure() << " / " << joined(op.handle().errors()));
+    CHECK(op.handle().failure().find("Not enough free space") != std::string::npos);
+    CHECK(tree(f.dst) == "big.7z");
+    f.check_no_temp_files();
+}
+
+// ---- RAR ----
+
+TEST_CASE("RAR 4: files and folders are extracted, the link is left out", "[ops][archives][7z-rar]") {
+    OpFixture f;
+    copy_in("rar/rar4.rar", f.dst);
+    const Handle h = f.run(Kind::Extract, {f.dst / "rar4.rar"}, f.dst);
+    INFO(joined(h.errors()));
+    REQUIRE(h.errors().size() == 1);
+    CHECK(h.errors()[0].find("Skipped link \"testlink\"") != std::string::npos);
+    REQUIRE(h.result().has_value());
+    CHECK(*h.result() == f.dst / "rar4");
+    CHECK(tree(f.dst / "rar4") == "test.txt,testdir,testdir/test.txt,testemptydir");
+    CHECK(read_file(f.dst / "rar4/test.txt") == "test text document\r\n");
+    CHECK(read_file(f.dst / "rar4/testdir/test.txt") == "test text document\r\n");
+    f.check_no_temp_files();
+}
+
+TEST_CASE("RAR 5: compressed and solid archives", "[ops][archives][7z-rar]") {
+    OpFixture f;
+    copy_in("rar/rar5.rar", f.dst);
+    copy_in("rar/rar5-solid.rar", f.dst);
+    const Handle one = f.run(Kind::Extract, {f.dst / "rar5.rar"}, f.dst);
+    CHECK(joined(one.errors()).empty());
+    const std::string bin = read_file(f.dst / "test.bin");
+    CHECK(bin.size() == 1200);
+    CHECK(fnv(bin) == 0x2cc1f16cf1e8e438ULL);
+
+    const Handle solid = f.run(Kind::ExtractToFolder, {f.dst / "rar5-solid.rar"}, f.dst);
+    CHECK(joined(solid.errors()).empty());
+    const std::pair<const char*, std::uint64_t> files[] = {{"test1.bin", 0x990a8e413bc90e83ULL},
+                                                           {"test2.bin", 0xd02db38efa4d5ce3ULL},
+                                                           {"test3.bin", 0x998fc86554aa8d0bULL},
+                                                           {"test4.bin", 0x65fcb6355daae8e3ULL}};
+    for (const auto& [name, hash] : files) {
+        INFO(name);
+        const std::string content = read_file(f.dst / "rar5-solid" / name);
+        CHECK(content.size() == 4096);
+        CHECK(fnv(content) == hash);
+    }
+    f.check_no_temp_files();
+}
+
+TEST_CASE("RAR 5: symbolic links are left out, a hard link becomes a copy of its file",
+          "[ops][archives][7z-rar][links]") {
+    OpFixture f;
+    copy_in("rar/rar5-symlink.rar", f.dst);
+    const Handle links = f.run(Kind::Extract, {f.dst / "rar5-symlink.rar"}, f.dst);
+    INFO(joined(links.errors()));
+    CHECK(links.errors().size() == 2);  // symlink.txt and dirlink
+    CHECK(tree(f.dst / "rar5-symlink") == "dir,file.txt");
+    CHECK(read_file(f.dst / "rar5-symlink/file.txt") == "1234\n");
+
+    copy_in("rar/rar5-hardlink.rar", f.dst);
+    const Handle hard = f.run(Kind::Extract, {f.dst / "rar5-hardlink.rar"}, f.dst);
+    INFO(joined(hard.errors()));
+    CHECK(hard.errors().empty());
+    const fs::path out = f.dst / "rar5-hardlink";
+    CHECK(tree(out) == "file.txt,hardlink.txt");
+    CHECK(read_file(out / "hardlink.txt") == read_file(out / "file.txt"));
+    CHECK(fs::hard_link_count(out / "hardlink.txt") == 1);  // a copy, not a link into the archive's names
+    f.check_no_temp_files();
+}
+
+TEST_CASE("a RAR archive in volumes is extracted from part 1, whichever part was picked", "[ops][archives][7z-rar]") {
+    OpFixture f;
+    for (int i = 1; i <= 8; ++i) {
+        // the files' own names have one digit; real ones often have two: both are read
+        copy_in("rar/volumes.part" + std::to_string(i) + ".rar", f.src);
+        copy_in("rar/volumes.part" + std::to_string(i) + ".rar", f.dst, "film.part0" + std::to_string(i) + ".rar");
+    }
+    const auto check_out = [](const fs::path& bin) {
+        const std::string cat = read_file(bin / "bsdcat_test");
+        const std::string tar = read_file(bin / "bsdtar_test");
+        CHECK(cat.size() == 144608);
+        CHECK(fnv(cat) == 0x815d3902555f2827ULL);
+        CHECK(tar.size() == 365672);
+        CHECK(fnv(tar) == 0x4e095ae95772112bULL);
+    };
+    const Handle third = f.run(Kind::ExtractToFolder, {f.src / "volumes.part3.rar"}, f.src);
+    INFO(joined(third.errors()) << third.failure());
+    CHECK(third.errors().empty());
+    REQUIRE(third.result().has_value());
+    CHECK(*third.result() == f.src / "volumes");
+    check_out(f.src / "volumes/home/antek/temp/build/unrar5/libarchive/bin");
+
+    const Handle first = f.run(Kind::ExtractToFolder, {f.dst / "film.part01.rar"}, f.dst);
+    CHECK(first.errors().empty());
+    REQUIRE(first.result().has_value());
+    CHECK(*first.result() == f.dst / "film");
+    check_out(f.dst / "film/home/antek/temp/build/unrar5/libarchive/bin");
+
+    // a volume missing in the middle: the archive can't be read through, and nothing is left
+    const fs::path broken = f.make("broken");
+    for (int i = 1; i <= 8; ++i) {
+        if (i != 4) {
+            copy_in("rar/volumes.part" + std::to_string(i) + ".rar", broken);
+        }
+    }
+    const Handle gap = f.run(Kind::Extract, {broken / "volumes.part1.rar"}, broken);
+    CHECK((gap.state() == State::Failed || !gap.errors().empty()));
+    CHECK(!fs::exists(broken / "home"));
+    CHECK(!fs::exists(broken / "volumes"));
+    f.check_no_temp_files();
+}

@@ -1,6 +1,8 @@
 include("${CMAKE_SOURCE_DIR}/cmake/Minizip.cmake")
+include("${CMAKE_SOURCE_DIR}/cmake/Libarchive.cmake")
 
 add_library(fileem_ops STATIC
+    archive_formats.cpp
     archives.cpp
     durable.cpp
     file_operation.cpp
@@ -11,7 +13,7 @@ add_library(fileem_ops STATIC
     trash.cpp
     zip_entries.cpp)
 target_include_directories(fileem_ops PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
-target_link_libraries(fileem_ops PUBLIC fileem_core PRIVATE MINIZIP::minizip-ng)
+target_link_libraries(fileem_ops PUBLIC fileem_core PRIVATE MINIZIP::minizip-ng fileem_libarchive)
 if(WIN32)
     target_link_libraries(fileem_ops PRIVATE ole32 shell32 uuid)
 elseif(APPLE)

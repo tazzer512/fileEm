@@ -211,6 +211,12 @@ C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → les
   --target <sha> --prerelease` with the dmg and zip. The macOS app is signed ad hoc, not notarized: the notes say how
   to open it the first time (right-click → Open, or `xattr -dr com.apple.quarantine fileEm.app`). Same version
   everywhere (pom `app.version`); a release doesn't bump it unless asked.
+- C++ archives (C++ only for 7z and RAR): ZIP is minizip-ng, 7z and RAR are libarchive (`cmake/Libarchive.cmake`, with
+  xz's liblzma; FindLibLZMA's results are given up front because the fetched xz isn't built at configure time). Keep
+  every other optional library of libarchive off (a system zlib or OpenSSL would become a runtime dependency of the
+  package). Both readers go through `Impl::prepare_entry` / `write_entry` (name checks, duplicates, the declared
+  size); a new format does too. RAR can't be written by any open tool: RAR tests use libarchive's test files in
+  `tests/data/rar`, 7z tests write their archives with libarchive's 7z writer.
 - C++ on Windows (MSVC): paths go through `fs_util::from_utf8` / `to_utf8`, never `path(std::string)` or `.string()`
   (ANSI code page); never read a cursor in the same expression as a call that moves it (MSVC's evaluation order
   differs); a change to a folder (rename, move, delete, Trash) releases the watches below it

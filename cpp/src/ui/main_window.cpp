@@ -1588,12 +1588,12 @@ void MainWindow::compress(const std::vector<fs::path>& paths) {
     });
 }
 
-void MainWindow::extract(const fs::path& zip, bool to_folder) {
-    if (!zip.has_parent_path()) {
+void MainWindow::extract(const fs::path& archive, bool to_folder) {
+    if (!archive.has_parent_path()) {
         return;
     }
-    const fs::path dir = zip.parent_path();
-    run_operation(to_folder ? ops::Kind::ExtractToFolder : ops::Kind::Extract, {zip}, dir,
+    const fs::path dir = archive.parent_path();
+    run_operation(to_folder ? ops::Kind::ExtractToFolder : ops::Kind::Extract, {archive}, dir,
                   [this, dir](const ops::Handle& op) {
                       if (op.state() == ops::State::Succeeded && op.result()) {
                           show_created(dir, *op.result());

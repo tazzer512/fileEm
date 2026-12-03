@@ -17,8 +17,9 @@ not signed with a Developer ID.
 
 - CMake 3.28+, Ninja, a C++20 compiler: GCC 13+, Clang 17+ (Linux) or MSVC 17.10+ (Windows).
 - Qt 6.8 or newer (Core, Widgets, Multimedia with its FFmpeg plugin, for video in the preview; Shader Tools at build
-  time only, for the 3D view's shaders). Catch2 v3, minizip-ng, zlib-ng and OpenJPEG are fetched by CMake at pinned
-  tags (needs network and git on the first configure; no system zlib or minizip headers are used).
+  time only, for the 3D view's shaders). Catch2 v3, minizip-ng, zlib-ng, OpenJPEG, libarchive and xz (liblzma) are
+  fetched by CMake at pinned tags (needs network and git on the first configure; no system zlib, minizip, libarchive
+  or liblzma headers are used). libarchive's configure checks add about 3 minutes to a first configure.
 - **Qt without sudo** (Linux and Windows): `pip install aqtinstall`, then
   `aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtmultimedia qtpdf qtshadertools -O ~/Qt` (Windows:
   `aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtmultimedia qtpdf qtshadertools -O %USERPROFILE%\Qt`; to add the module to
@@ -164,7 +165,23 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
 
 ## File operations (M3)
 
-`src/ops` is `fileem_ops` (no Qt; minizip-ng is private to it, see `cmake/Minizip.cmake`).
+`src/ops` is `fileem_ops` (no Qt; minizip-ng and libarchive are private to it, see `cmake/Minizip.cmake` and
+`cmake/Libarchive.cmake`).
+
+- **7z and RAR (C++ only)**: Extract here / Extract to folder take `.7z` and `.rar` (RAR 4 and 5) besides `.zip`
+  (`ops/archive_formats`: the format by extension, the volumes, the folder name). They are read by libarchive
+  (`v3.8.11`, static, with liblzma from xz `v5.8.4` for 7z's LZMA and LZMA2; every other optional library off, so the
+  app depends on nothing new, and only the 7zip, rar and rar5 readers are registered) behind the same rules as ZIP
+  (`Impl::prepare_entry` / `write_entry`, shared with `unpack_zip`): a temp folder renamed into place, names that leave
+  the target or aren't valid paths skipped and reported, duplicates skipped, never more written than an entry
+  declares, the free space check over the declared sizes. Links are left out and reported (a later entry written
+  through one could land outside the target); a RAR hard link becomes a copy of its file, already extracted before
+  it. An encrypted archive (data or names) is refused: "This archive is encrypted: fileEm can't extract
+  password-protected archives." A RAR split into volumes (`name.part1.rar`, `.part01.rar`, ...) is read from part 1
+  to the last one present, whichever part was picked; the folder drops `.partN`. 7z entries packed with Deflate or
+  BZip2 (rare; libarchive has no zlib or bzip2 here) and old-style `.r00` volumes are not supported. Tests:
+  `archives_7z_rar_test.cpp` (7z archives written by libarchive's 7z writer at test time; RAR and 7-Zip-made files in
+  `tests/data/rar` and `tests/data/7z` from libarchive's test suite, see their README.md).
 
 - `file_operation.h`: `FileOperation(kind, sources, target_dir, conflict handler)` with kinds Copy, Move,
   Delete, Trash, Compress, Extract, ExtractToFolder. `run()` works on the calling thread (tests);
@@ -618,7 +635,7 @@ Showing the window hands the activation back to the main window and keys pressed
 
 Right click (or Menu key / Shift+F10, at the focused row) opens the file menu of the selection, or the folder's menu
 on empty space; the tree has one per item. The rules are `ui/menu_model` (no Qt; unit tests in `ui_menus_test.cpp`):
-a file, a folder, one zip, several items, the empty space, a tree folder, Quick access, a bookmark, a drive. Shortcuts
+a file, a folder, one archive (zip, and C++ only 7z and rar), several items, the empty space, a tree folder, Quick access, a bookmark, a drive. Shortcuts
 (Quick access, bookmarks, drives) never offer cut, rename, delete or duplicate; drives not even Copy and Compress.
 The search results' menu also has Open in terminal (C++ only: in the result's folder, or in a folder result itself).
 

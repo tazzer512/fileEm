@@ -447,7 +447,7 @@ Impl::Measure Impl::measure(const std::vector<fs::path>& work_list) {
             case Kind::Extract:
             case Kind::ExtractToFolder: {
                 // an unreadable archive counts nothing here; extract() reports it
-                if (const auto size = zip_size(src)) {
+                if (const auto size = archive_size(src)) {
                     total.bytes = saturating_add(total.bytes, size->bytes);
                     total.items += size->entries;
                     new_bytes = saturating_add(new_bytes, size->bytes);

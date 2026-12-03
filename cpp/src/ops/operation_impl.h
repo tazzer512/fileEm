@@ -27,7 +27,7 @@ constexpr std::uint64_t saturating_add(std::uint64_t a, std::uint64_t b) {
     return a > std::numeric_limits<std::uint64_t>::max() - b ? std::numeric_limits<std::uint64_t>::max() : a + b;
 }
 
-struct ZipSize {
+struct ArchiveSize {
     std::uint64_t bytes = 0;
     std::uint64_t entries = 0;
 };
@@ -157,8 +157,16 @@ struct Impl {
     // archives (archives.cpp)
     void compress(const std::vector<fs::path>& work);
     void add_to_zip(void* writer, const fs::path& p, const std::string& entry_name);
-    std::optional<ZipSize> zip_size(const fs::path& zip);
-    void extract(const fs::path& zip);
+    /// What an archive declares (bytes, entries) for the free space check; nullopt when it can't be read.
+    std::optional<ArchiveSize> archive_size(const fs::path& archive);
+    std::optional<ArchiveSize> zip_size(const fs::path& zip);
+    void extract(const fs::path& archive);
+    void unpack_zip(const fs::path& zip, const fs::path& root);
+    void unpack_libarchive(const std::vector<fs::path>& volumes, const fs::path& root, const std::string& archive_name);
+    std::optional<fs::path> prepare_entry(const fs::path& root, const std::string& archive_name,
+                                          const std::string& name, bool is_dir);
+    std::int64_t write_entry(const fs::path& dest, const std::string& name, std::int64_t declared,
+                             const std::function<std::int64_t(char*, std::size_t)>& read);
 };
 
 /// ".fileem-<random>.part" next to `target`.

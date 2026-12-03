@@ -139,9 +139,9 @@ public:
     void duplicate(const std::vector<std::filesystem::path>& paths);
     /// Zips items into one archive next to them and selects it when done.
     void compress(const std::vector<std::filesystem::path>& paths);
-    /// Extracts a zip next to itself and selects what came out: a folder named after the archive
+    /// Extracts an archive (zip, 7z, rar) next to itself and selects what came out: a folder named after it
     /// (`to_folder`), or its single top-level item as itself.
-    void extract(const std::filesystem::path& zip, bool to_folder);
+    void extract(const std::filesystem::path& archive, bool to_folder);
     /// "Copy path": the paths as text on the clipboard, one per line.
     void copy_paths(const std::vector<std::filesystem::path>& paths);
     void open_terminal(const std::filesystem::path& dir);

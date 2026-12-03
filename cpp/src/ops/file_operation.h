@@ -32,7 +32,7 @@
 
 namespace fileem::ops {
 
-/// Compress zips all sources into one archive in the target folder; Extract unpacks each zip into it
+/// Compress zips all sources into one archive in the target folder; Extract unpacks each archive (zip, 7z, rar) into it
 /// (a single top-level item lands as itself); ExtractToFolder always unpacks into a folder named
 /// after the archive.
 enum class Kind { Copy, Move, Delete, Trash, Compress, Extract, ExtractToFolder };

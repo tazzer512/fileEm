@@ -1,7 +1,7 @@
 #pragma once
 // The context menus as plain data (port of MainWindow.fileMenuItems / treeMenuItems / the empty-space
 // menu): which items a menu offers for a selection, a folder, a tree item. No toolkit here, so the rules
-// (shortcuts never offer cut, rename, delete or duplicate; a zip offers Extract ...) are unit-tested; the
+// (shortcuts never offer cut, rename, delete or duplicate; an archive (zip, 7z, rar) offers Extract ...) are unit-tested; the
 // window renders the items into a QMenu when a menu is requested and maps an item's `id` to a command.
 
 #include <filesystem>
@@ -113,8 +113,8 @@ Items recent_file_menu();
 /// folder ("mdi2f-folder-open-outline"), every other Open "mdi2o-open-in-app".
 std::string_view icon_for(std::string_view id);
 
-/// Whether the name ends in .zip (any case).
-bool is_zip(const std::filesystem::path& p);
+/// Whether Extract handles the file: .zip, and (C++ only) .7z and .rar, any case.
+bool is_archive(const std::filesystem::path& p);
 
 /// The item with this label path ("Sort by > Size"), compared without the ellipsis and shortcut hint; null when none.
 const Item* find(const Items& items, std::string_view label_path);

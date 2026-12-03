@@ -5,6 +5,7 @@
 
 #include "core/columns.h"
 #include "core/fs_util.h"
+#include "ops/archive_formats.h"
 
 namespace fileem::ui::menu {
 
@@ -113,10 +114,8 @@ std::string_view icon_for(std::string_view id) {
     return {};
 }
 
-bool is_zip(const std::filesystem::path& p) {
-    std::string name = fs_util::display_name(p);
-    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
-    return name.size() >= 4 && name.compare(name.size() - 4, 4, ".zip") == 0;
+bool is_archive(const std::filesystem::path& p) {
+    return ops::archive_formats::extractable(p);
 }
 
 Items view_items(const std::string& view_id) {
@@ -192,7 +191,7 @@ Items file_menu(const std::vector<Target>& selection, const std::filesystem::pat
     out.push_back(action("duplicate", "Duplicate"));
     separator(out);
     out.push_back(action("compress", "Compress to ZIP"));
-    if (single && !first.directory && is_zip(first.path)) {
+    if (single && !first.directory && is_archive(first.path)) {
         out.push_back(action("extract-here", "Extract here"));
         out.push_back(action("extract-folder", "Extract to folder"));
     }
