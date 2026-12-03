@@ -61,11 +61,16 @@ inline std::string random_bytes(std::size_t size, std::uint64_t seed) {
     return out;
 }
 
-/// "a,a/b,c": the relative names below `root`, sorted, joined with commas.
+/// "a,a/b,c": the relative names below `root` (UTF-8, '/' between folders), sorted, joined with commas.
 inline std::string tree(const fs::path& root) {
     std::vector<std::string> names;
     for (const auto& e : fs::recursive_directory_iterator(root)) {
-        names.push_back(fs::relative(e.path(), root).generic_string());
+        // UTF-8, never .generic_string(): on Windows that goes through the ANSI code page and throws for other names
+        std::string name = fileem::fs_util::to_utf8(fs::relative(e.path(), root));
+#ifdef _WIN32
+        std::replace(name.begin(), name.end(), '\\', '/');  // a separator there; a name's own character elsewhere
+#endif
+        names.push_back(std::move(name));
     }
     std::sort(names.begin(), names.end());
     std::string out;
@@ -79,7 +84,7 @@ inline std::vector<fs::path> leftover_temp_files(const fs::path& root) {
     std::vector<fs::path> out;
     std::error_code ec;
     for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
-        if (it->path().filename().string().rfind(".fileem-", 0) == 0) {
+        if (fileem::fs_util::to_utf8(it->path().filename()).rfind(".fileem-", 0) == 0) {
             out.push_back(it->path());
         }
     }
@@ -161,7 +166,7 @@ struct OpFixture {
         const auto left = leftover_temp_files(base);
         std::string names;
         for (const auto& p : left) {
-            names += p.string() + " ";
+            names += fileem::fs_util::to_utf8(p) + " ";
         }
         INFO("temp files left behind: " << names);
         CHECK(left.empty());

@@ -492,8 +492,8 @@ TEST_CASE("a long path loses its start instead of widening the progress window",
 
     // a file deep in long folder names is copied first, then the question for the next one keeps the row open with
     // the long path as the current item
-    std::string deep;
-    for (int i = 0; i < 8; ++i) {
+    std::string deep;  // ~200 characters: long for the window, and the whole path within Windows' 260
+    for (int i = 0; i < 5; ++i) {
         deep += (i == 0 ? "" : "/") + std::string(40, static_cast<char>('a' + i));
     }
     const fs::path long_file = f.tmp.path() / deep / "long.txt";
