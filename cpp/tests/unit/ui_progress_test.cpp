@@ -14,10 +14,12 @@
 #include <fstream>
 #include <thread>
 
+#include "core/fs_util.h"
 #include "core/session.h"
 #include "qt_app.h"
 #include "temp_dir.h"
 #include "ui/dialogs.h"
+#include "ui/elided_label.h"
 #include "ui/main_window.h"
 #include "ui/operation_ui.h"
 #include "ui/progress_window.h"
@@ -477,4 +479,64 @@ TEST_CASE("a Properties window stays usable under a modal dialog and closes with
     f.window->close();
     CHECK(wait_for([&] { return again.isNull(); }));
     CHECK(quit_blockers() == "");
+}
+
+TEST_CASE("a long path loses its start instead of widening the progress window", "[ui][qt][ops]") {
+    testing::qt_app();
+    Fixture f;
+    const ops::Handle short_one = f.copy("f1", "t1");
+    REQUIRE(f.asks(short_one));
+    const int width = f.ops.progress_window()->width();
+    f.ops.progress_window()->conflict_button(f.ops.row_id(short_one), QStringLiteral("Skip"))->click();
+    REQUIRE(wait_for([&] { return short_one.is_done() && !f.ops.progress_visible(); }));
+
+    // a file deep in long folder names is copied first, then the question for the next one keeps the row open with
+    // the long path as the current item
+    std::string deep;
+    for (int i = 0; i < 8; ++i) {
+        deep += (i == 0 ? "" : "/") + std::string(40, static_cast<char>('a' + i));
+    }
+    const fs::path long_file = f.tmp.path() / deep / "long.txt";
+    write_file(long_file, "long");
+    write_file(f.tmp.path() / "f2/b.txt", "new");
+    write_file(f.tmp.path() / "t2/b.txt", "old");
+    const ops::Handle long_one =
+        f.ops.run(ops::Kind::Copy, {long_file, f.tmp.path() / "f2/b.txt"}, f.tmp.path() / "t2", nullptr);
+    REQUIRE(f.asks(long_one));
+    ui::ProgressWindow& pw = *f.ops.progress_window();
+    QCoreApplication::processEvents();
+    const int row = f.ops.row_id(long_one);
+    CHECK(pw.current_text(row).toStdString() == fs_util::to_utf8(long_file));
+    CHECK(pw.width() == width);  // the same width as for a short path
+    CHECK(pw.current_shown(row).startsWith(QChar(0x2026)));  // "…": the start goes, the file name stays
+    CHECK(pw.current_shown(row).endsWith(QStringLiteral("long.txt")));
+    // the question's paths too
+    auto* source = pw.findChild<ui::ElidedLabel*>(QStringLiteral("conflict-source"));
+    REQUIRE(source != nullptr);
+    CHECK(source->full_text().endsWith(QStringLiteral("b.txt")));
+    CHECK(source->toolTip() == source->full_text());  // the whole path is a hover away
+    CHECK(source->fontMetrics().horizontalAdvance(source->text()) <= source->contentsRect().width());
+    pw.conflict_button(row, QStringLiteral("Skip"))->click();
+    REQUIRE(wait_for([&] { return long_one.is_done(); }));
+}
+
+TEST_CASE("an elided label cuts from the left, keeps the whole text and asks for no width", "[ui][qt]") {
+    testing::qt_app();
+    ui::ElidedLabel label;
+    label.resize(200, 20);
+    label.show();  // a hidden widget gets its resize events only when shown
+    const QString path = QStringLiteral("/home/someone/") + QString(200, QLatin1Char('x')) + QStringLiteral("/file.txt");
+    label.set_full_text(path);
+    CHECK(label.full_text() == path);
+    CHECK(label.text().startsWith(QChar(0x2026)));
+    CHECK(label.text().endsWith(QStringLiteral("file.txt")));
+    CHECK(label.sizeHint().width() == 0);
+    // wide enough: the whole text, no ellipsis
+    label.set_full_text(QStringLiteral("a.txt"));
+    CHECK(label.text() == QStringLiteral("a.txt"));
+    // wider again after a resize: more of the start comes back
+    label.set_full_text(path);
+    const int shown_narrow = static_cast<int>(label.text().size());
+    label.resize(400, 20);
+    CHECK(label.text().size() > shown_narrow);
 }

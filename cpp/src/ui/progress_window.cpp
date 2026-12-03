@@ -38,8 +38,9 @@ ProgressWindow::ProgressWindow(const QIcon& icon) : QWidget(nullptr, Qt::Window)
     setWindowIcon(icon);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(16, 16, 16, 16);
+    // the size follows the rows (their number, an open question), but every row has the same fixed width: a long
+    // path is cut from the left (ElidedLabel), never widening the window while it copies
     layout->setSizeConstraint(QLayout::SetFixedSize);
-    setMinimumWidth(520);
     ticker_.setInterval(1000);
     connect(&ticker_, &QTimer::timeout, this, [this] { tick(steady_nanos()); });
 }
@@ -72,6 +73,7 @@ void ProgressWindow::add_row(int id, const std::string& title, ops::Handle handl
     r.bytes = handle.kind() != ops::Kind::Delete && handle.kind() != ops::Kind::Trash;
     r.box = new QWidget(this);
     r.box->setObjectName(QStringLiteral("progress-row"));
+    r.box->setFixedWidth(ROW_WIDTH);
     auto* v = new QVBoxLayout(r.box);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(10);
@@ -82,7 +84,7 @@ void ProgressWindow::add_row(int id, const std::string& title, ops::Handle handl
     r.heading->setFont(bold);
     r.heading->setObjectName(QStringLiteral("progress-title"));
     r.heading->setWordWrap(true);
-    r.current = plain_label({}, r.box);
+    r.current = new ElidedLabel(r.box);
     r.current->setObjectName(QStringLiteral("progress-current"));
     r.current->setEnabled(false);  // muted
     r.bar = new QProgressBar(r.box);
@@ -219,9 +221,9 @@ void ProgressWindow::ask(int id, const Conflict& c, Answer answer) {
     for (int i = 0; i < 2; ++i) {
         QLabel* name = plain_label(i == 0 ? QStringLiteral("Source:") : QStringLiteral("Existing:"), r.question);
         name->setEnabled(false);
-        QLabel* value = plain_label(qstr(i == 0 ? c.source : c.existing), r.question);
-        value->setWordWrap(true);
-        value->setMaximumWidth(420);
+        auto* value = new ElidedLabel(r.question);
+        value->set_full_text(qstr(i == 0 ? c.source : c.existing));
+        value->setObjectName(i == 0 ? QStringLiteral("conflict-source") : QStringLiteral("conflict-existing"));
         grid->addWidget(name, i, 0, Qt::AlignTop);
         grid->addWidget(value, i, 1);
     }
@@ -242,6 +244,7 @@ void ProgressWindow::ask(int id, const Conflict& c, Answer answer) {
     buttons->addWidget(r.both);
     buttons->addStretch(1);
     v->addWidget(q);
+    grid->setColumnStretch(1, 1);  // the paths take the rest of the row's width
     v->addLayout(grid);
     v->addWidget(r.all);
     v->addLayout(buttons);
@@ -306,7 +309,7 @@ void ProgressWindow::update_row(Row& r) {
     const bool known = p.total_units > 1 || p.bytes_total > 0 || p.items_total > 0;
     const double fraction = known ? p.fraction() : -1;
     r.bar->setValue(known ? static_cast<int>(fraction * 1000) : 0);
-    r.current->setText(qstr(r.handle.message()));
+    r.current->set_full_text(qstr(r.handle.message()));
     const bool paused = r.handle.is_paused();
     const auto done = static_cast<std::int64_t>(r.bytes ? p.bytes_done : p.items_done);
     const auto total = static_cast<std::int64_t>(r.bytes ? p.bytes_total : p.items_total);
@@ -378,6 +381,16 @@ QString ProgressWindow::detail_text(int id) const {
 QString ProgressWindow::row_title(int id) const {
     const Row* r = find(id);
     return r == nullptr ? QString() : qstr(r->title);
+}
+
+QString ProgressWindow::current_text(int id) const {
+    const Row* r = find(id);
+    return r == nullptr ? QString() : r->current->full_text();
+}
+
+QString ProgressWindow::current_shown(int id) const {
+    const Row* r = find(id);
+    return r == nullptr ? QString() : r->current->text();
 }
 
 void ProgressWindow::keyPressEvent(QKeyEvent* event) {

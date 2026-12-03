@@ -379,6 +379,9 @@ Done: `ProgressWindow` (one per main window, `ui/progress_window.*`): a row per 
 Cancel), titled "N operations in progress" (the row's own title for one). A 1 s ticker feeds `Eta` (`tick(now_nanos)`;
 tests call `stop_ticker()` and tick with their own clock); paused and asking rows reset it, so no estimate is guessed.
 Escape cancels only with exactly one row; closing the window cancels all; the window hides with the last row.
+The window keeps its width while it works (C++ only): every row is `ProgressWindow::ROW_WIDTH` wide, and paths (the
+current item, a question's Source and Existing) are `ui/elided_label`s: one line, cut from the left ("…/folder/file.txt")
+when too long, the whole path in the tooltip; the height still follows the rows and questions.
 Name conflicts are asked inside the operation's row (`OperationUi` gives each `run()` a `RowConflictHandler`: it builds
 the question on the worker thread, posts it to the UI, and waits on a `condition_variable_any` with the engine's
 `stop_token`, so Cancel wakes it). No modal dialog, the UI thread never blocks; Pause is disabled while a row asks.
@@ -388,7 +391,7 @@ Closing the main window with operations running asks ("Stop and quit"), cancels 
 in the list, `MainWindow::show_properties(paths)` for M9's menus): a non-modal `QDialog` (type, location, link target,
 size, dates, attributes; several items show a total); folders are counted by `core/measure` (port of Rust `measure`)
 on a job that is cancelled when the window closes. Test hooks: `OperationUi::row_id/progress_window/progress_visible`,
-the window's `pause_button/cancel_button/conflict_button/detail_text/is_asking`, `PropertiesWindow::value/measure_job`,
+the window's `pause_button/cancel_button/conflict_button/detail_text/current_text/current_shown/is_asking`, `PropertiesWindow::value/measure_job`,
 `Driver::press_in`. M7 is done. Not done: the real app icon on the window (M15). The three @M7 scenarios that needed M8
 ("Keep both", "Two operations ask at once", "refresh every tab and tree") run for real since M8.
 Tests: `ui_progress_test`, `measure_test`, `steps/ui_progress_steps.cpp`, `steps/ui_properties_steps.cpp`.

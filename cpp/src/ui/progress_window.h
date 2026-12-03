@@ -22,6 +22,7 @@
 
 #include "core/eta.h"
 #include "ops/file_operation.h"
+#include "ui/elided_label.h"
 
 namespace fileem::ui {
 
@@ -70,6 +71,11 @@ public:
     /// The line under the bar: "42%   ·   1.2 GB of 3 GB   ·   40 MB/s   ·   About 1 minute left".
     QString detail_text(int id) const;
     QString row_title(int id) const;
+    /// The current item under the title: its whole text, and what shows (cut from the left to the width).
+    QString current_text(int id) const;
+    QString current_shown(int id) const;
+    /// The width of every row: the window never grows wider for a long path.
+    static constexpr int ROW_WIDTH = 520;
 
 protected:
     void keyPressEvent(QKeyEvent* event) override;
@@ -86,7 +92,7 @@ private:
         QWidget* box = nullptr;
         QWidget* separator = nullptr;
         QLabel* heading = nullptr;
-        QLabel* current = nullptr;
+        ElidedLabel* current = nullptr;
         QProgressBar* bar = nullptr;
         QLabel* detail = nullptr;
         QPushButton* pause = nullptr;
