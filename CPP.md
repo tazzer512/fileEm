@@ -588,13 +588,14 @@ Showing the window hands the activation back to the main window and keys pressed
   gives HTML for the rich text view (`PreviewPane::show_document`, the Markdown view and its rendered / text button,
   with a Word icon) and plain text (cells split by tabs) for the text view, find and the line filter. Read-only;
   bounded (`MAX_PART_BYTES` per part, `MAX_TEXT_BYTES` of text, then truncated).
-- **PDF (C++ only)**: `preview::Kind::Pdf`; the load job reads the file (up to `MAX_PDF_BYTES`, 256 MB) and the pane
+- **PDF (C++ only)**: `preview::Kind::Pdf`; the load job reads the whole file, whatever its size (no "Too large to
+  preview."), and the pane
   hands the bytes to a `QPdfDocument` in a `QPdfView` (Qt Pdf: `aqt ... -m qtpdf`; its libraries are deployed like the
   others, it has no plugins): pages one below the other, fitted to the width, the zoom buttons and Ctrl+wheel, the page
   count and the document's facts in the information popup. Tests use `fixtures::pdf`.
 - **Outlook .msg (C++ only)**: `preview::Kind::Mail`, shown as text: `core/cfb` reads the OLE compound file and
   `core/outlook_msg` its MAPI properties (from, to, cc, date, subject, attachments, the plain body or the HTML one as
-  text). Both are bounded for hostile files (every chain, size and loop checked against the file); tests build files with
+  text); the file is read whole, whatever its size (attachments make big ones). Both are bounded for hostile files (every chain, size and loop checked against the file); tests build files with
   `fixtures::outlook_msg` and cut and flip them.
 - **3MF (C++ only)**: `preview::Kind::Model3d`; `core/model3mf` reads the package's model parts through
   `ops::zip_entries` (start part from `_rels/.rels`, components in other parts as Bambu Studio and PrusaSlicer write

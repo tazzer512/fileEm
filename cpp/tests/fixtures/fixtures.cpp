@@ -381,7 +381,10 @@ Bytes netpbm(const std::string& header, const Bytes& pixels) {
     return concat(text(header), pixels);
 }
 
-Bytes pdf(int pages, const std::string& title) {
+namespace {
+
+/// The PDF after its header; object offsets start at `base` (the file's bytes before this part).
+std::string pdf_body(int pages, const std::string& title, std::uint64_t base) {
     // objects: 1 catalog, 2 page tree, 3 font, 4 info, then a page and its content stream per page
     std::vector<std::string> objects;
     std::string kids;
@@ -398,22 +401,37 @@ Bytes pdf(int pages, const std::string& title) {
         const std::string stream = "BT /F1 48 Tf 72 700 Td (Page " + std::to_string(i + 1) + ") Tj ET";
         objects.push_back("<< /Length " + std::to_string(stream.size()) + " >>\nstream\n" + stream + "\nendstream");
     }
-    std::string out = "%PDF-1.4\n";
-    std::vector<std::size_t> offsets;
+    std::string out;
+    std::vector<std::uint64_t> offsets;
     for (std::size_t i = 0; i < objects.size(); ++i) {
-        offsets.push_back(out.size());
+        offsets.push_back(base + out.size());
         out += std::to_string(i + 1) + " 0 obj\n" + objects[i] + "\nendobj\n";
     }
-    const std::size_t xref = out.size();
+    const std::uint64_t xref = base + out.size();
     out += "xref\n0 " + std::to_string(objects.size() + 1) + "\n0000000000 65535 f \n";
-    for (const std::size_t o : offsets) {
+    for (const std::uint64_t o : offsets) {
         char line[24];
-        std::snprintf(line, sizeof line, "%010zu 00000 n \n", o);
+        std::snprintf(line, sizeof line, "%010llu 00000 n \n", static_cast<unsigned long long>(o));
         out += line;
     }
     out += "trailer\n<< /Size " + std::to_string(objects.size() + 1) + " /Root 1 0 R /Info 4 0 R >>\nstartxref\n" +
            std::to_string(xref) + "\n%%EOF\n";
+    return out;
+}
+
+constexpr char kPdfHeader[] = "%PDF-1.4\n";
+
+}  // namespace
+
+Bytes pdf(int pages, const std::string& title) {
+    const std::string out = kPdfHeader + pdf_body(pages, title, sizeof kPdfHeader - 1);
     return Bytes(out.begin(), out.end());
+}
+
+PaddedPdf pdf_padded(int pages, std::uint64_t padding, const std::string& title) {
+    const std::string head = std::string(kPdfHeader) + "%";  // a comment: everything up to the line's end is skipped
+    const std::string tail = "\n" + pdf_body(pages, title, head.size() + padding + 1);
+    return {Bytes(head.begin(), head.end()), Bytes(tail.begin(), tail.end())};
 }
 
 namespace {

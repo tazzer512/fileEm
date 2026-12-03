@@ -1577,6 +1577,29 @@ TEST_CASE("a PDF shows its pages fitted to the width, zooms, and gives its facts
     CHECK(f.pane().info_summary().isEmpty());
 }
 
+TEST_CASE("a PDF of any size is shown: no size limit (C++ only)", "[ui][qt][preview]") {
+    // 260 MB, past the 256 MB the preview once read at most ("Too large to preview."); the padding is a hole in the
+    // file (a comment of zero bytes), so the disk isn't filled
+    Fixture f;
+    constexpr std::uint64_t padding = 260ull << 20;
+    const auto parts = fixtures::pdf_padded(2, padding, "Big one");
+    {
+        std::ofstream out(f.dir / "big.pdf", std::ios::binary);
+        out.write(reinterpret_cast<const char*>(parts.head.data()), static_cast<std::streamsize>(parts.head.size()));
+        out.seekp(static_cast<std::streamoff>(parts.head.size() + padding));
+        out.write(reinterpret_cast<const char*>(parts.tail.data()), static_cast<std::streamsize>(parts.tail.size()));
+    }
+    REQUIRE(fs::file_size(f.dir / "big.pdf") > (256ull << 20));
+    f.start();
+    f.on();
+    f.select("big.pdf");
+    REQUIRE(f.settled());  // the file is read
+    REQUIRE(wait_for([&] { return f.pane().pdf_pages() == 2 || !f.pane().message().isEmpty(); }));
+    INFO(f.pane().message().toStdString());
+    CHECK(f.pane().pdf_pages() == 2);
+    CHECK(f.pane().content() == PreviewPane::Content::Pdf);
+}
+
 TEST_CASE("an Outlook message previews as text: its header lines and body; a damaged one says so", "[ui][qt][preview]") {
     Fixture f;
     fixtures::MsgSpec m;

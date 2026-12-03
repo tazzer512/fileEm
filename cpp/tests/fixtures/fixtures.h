@@ -58,6 +58,13 @@ std::vector<std::pair<std::string, Bytes>> threemf_parts(const ThreeMfSpec& spec
 
 /// A valid PDF of `pages` pages (US Letter, each with its number as text), with `title` in its information.
 Bytes pdf(int pages, const std::string& title = "Fixture");
+/// The same PDF with a comment of `padding` zero bytes after its header (offsets moved along), as the parts around the
+/// comment: write `head`, then `padding` zeros (a hole: seek past them), then `tail`. For files of any size.
+struct PaddedPdf {
+    Bytes head;
+    Bytes tail;
+};
+PaddedPdf pdf_padded(int pages, std::uint64_t padding, const std::string& title = "Fixture");
 /// A BMP header promising w x h 24-bit pixels, followed by almost none.
 Bytes bmp_claiming(std::int32_t w, std::int32_t h);
 /// The start of a lossless JPEG (SOF3), like the raw sensor data in CR2/DNG: not viewable.

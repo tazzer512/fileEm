@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <atomic>
 #include <fstream>
+#include <limits>
 #include <mutex>
 
 #include "core/formats.h"
@@ -61,8 +62,10 @@ struct Loaded {
     std::string why_not;   // a 3D model that can't be shown: why
     std::shared_ptr<const model3mf::Scene> scene;  // a 3D model for the graphics card's view
     std::string html;      // a Word document's rich text (its plain text is `text`)
-    bool too_big = false;  // a PDF over preview::MAX_PDF_BYTES
 };
+
+/// read_whole's limit for files read whatever their size.
+constexpr std::size_t NO_LIMIT = std::numeric_limits<std::size_t>::max();
 
 /// A whole file, up to `limit` bytes; nullopt when it is bigger. Throws when it can't be read.
 std::optional<QByteArray> read_whole(const fs::path& path, std::size_t limit, const std::stop_token& stop) {
@@ -71,6 +74,13 @@ std::optional<QByteArray> read_whole(const fs::path& path, std::size_t limit, co
         throw std::runtime_error(std::error_code(errno, std::generic_category()).message());
     }
     QByteArray data;
+    in.seekg(0, std::ios::end);
+    if (const auto size = static_cast<std::streamoff>(in.tellg()); size > 0) {
+        // grown in one step: a big file isn't copied over and over (a file that grows meanwhile still reads whole)
+        data.reserve(static_cast<qsizetype>(std::min<std::uint64_t>(static_cast<std::uint64_t>(size), limit)));
+    }
+    in.clear();
+    in.seekg(0, std::ios::beg);
     char chunk[1 << 16];
     while (in && !stop.stop_requested()) {
         in.read(chunk, sizeof chunk);
@@ -546,8 +556,7 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                     out.html = std::move(doc->html);
                 }
             } else if (mail) {
-                const auto file = read_whole(path, outlook_msg::MAX_FILE_BYTES, stop);
-                out.too_big = !file;
+                const auto file = read_whole(path, NO_LIMIT, stop);  // any size: what is in it is shown
                 if (file) {
                     const auto bytes = std::span(reinterpret_cast<const std::uint8_t*>(file->constData()),
                                                  static_cast<std::size_t>(file->size()));
@@ -556,8 +565,7 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                     }
                 }
             } else if (pdf) {
-                auto file = read_whole(path, preview::MAX_PDF_BYTES, stop);
-                out.too_big = !file;
+                auto file = read_whole(path, NO_LIMIT, stop);  // any size (C++ only): PDFium reads it from memory
                 if (file) {
                     out.pdf = std::move(*file);
                 }
@@ -591,13 +599,9 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                     pane_->set_save_possible(false, QStringLiteral("A view of a 3D model can't be saved turned"));
                 }
             } else if (mail && !loaded.text) {
-                show_info(e, loaded.too_big ? "Too large to preview." : "Cannot read this Outlook message.");
+                show_info(e, "Cannot read this Outlook message.");
             } else if (pdf) {
-                if (loaded.too_big) {
-                    show_info(e, "Too large to preview.");
-                } else {
-                    pane_->show_pdf(loaded.pdf);
-                }
+                pane_->show_pdf(loaded.pdf);
             } else if (picture) {
                 if (loaded.image.isNull()) {
                     show_info(e, pv::no_picture_reason(kind));

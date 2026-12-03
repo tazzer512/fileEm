@@ -11,8 +11,6 @@
 
 namespace fileem::outlook_msg {
 
-/// The most of a .msg file the preview reads.
-inline constexpr std::size_t MAX_FILE_BYTES = 64 * 1024 * 1024;
 /// The most of the body shown.
 inline constexpr std::size_t MAX_BODY_BYTES = 1024 * 1024;
 
