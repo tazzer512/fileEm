@@ -597,9 +597,10 @@ Showing the window hands the activation back to the main window and keys pressed
   derivatives of the view position, both sides lit, in the software picture's blue-grey. When the card can't be used
   (no `QRhi`, a frame or a buffer refused; a lost device makes a new `QRhi` first) `ModelView::gpu_failed()` holds for the session and the file loads again as the
   shaded picture, its summary ending "picture only (no 3D graphics)" (z-buffer, 2x supersampling, `MODEL_SIDE` 1600 px). A model it can't draw falls back to the package's
-  own `Metadata/*.png`. Tests use `fixtures::threemf` (stored ZIP, boxes); the offscreen platform has no QRhi at all, so
-  the UI tests use `ModelView::set_headless_for_tests` (the view stays without drawing) for the mouse and buttons, and the
-  fallback test runs the real failure. The drawing itself is checked by hand on a display:
+  own `Metadata/*.png`. Tests use `fixtures::threemf` (stored ZIP, boxes); the offscreen platform has no windows to present into, so
+  the view fails there before it makes a device (Direct3D and Metal would make one, and a Metal swap chain without a
+  layer crashes): the UI tests use `ModelView::set_headless_for_tests` (the view stays without drawing) for the mouse and
+  buttons, and the fallback test runs that failure. The drawing itself is checked by hand on a display:
   `FILEEM_TEST_QPA=xcb build/<preset>/tests/unit/fileem_unit_tests "[.gpu]"` (`FILEEM_GPU_SHOT=<png>` keeps the frame;
   the second shows a model in the real preview window, docked and floating, and checks that neither the main window
   nor the preview window loses its native surface, that a drag on the child window turns the model and that a click

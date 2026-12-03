@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QFile>
+#include <QGuiApplication>
 #include <QMatrix4x4>
 #include <QMouseEvent>
 #include <QOffscreenSurface>
@@ -230,6 +231,13 @@ bool ModelView::ensure_surface() {
         return false;
     }
     if (surface_ == nullptr) {
+        // platforms without real windows (tests: offscreen) have nothing to present into: Direct3D and Metal still
+        // make a device there, and a Metal swap chain on a window with no layer crashes
+        const QString platform = QGuiApplication::platformName();
+        if (platform == QLatin1String("offscreen") || platform == QLatin1String("minimal")) {
+            fail();
+            return false;
+        }
         surface_ = new ModelSurface(this);
         surface_->setCursor(Qt::OpenHandCursor);
         container_ = QWidget::createWindowContainer(surface_, this);
