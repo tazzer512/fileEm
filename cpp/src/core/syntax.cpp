@@ -665,6 +665,16 @@ constexpr std::string_view TS_KEYWORDS =
     " abstract any declare enum implements interface keyof namespace never private protected public readonly "
     "satisfies type unknown";
 
+/// An ASCII word (the tables' extensions and names) as a std::string, each char16_t narrowed on purpose.
+std::string ascii(const std::u16string& w) {
+    std::string out;
+    out.reserve(w.size());
+    for (const char16_t c : w) {
+        out += static_cast<char>(c);
+    }
+    return out;
+}
+
 struct Table {
     std::deque<Language> all;  // stable addresses
     std::unordered_map<std::string, const Language*> by_extension;
@@ -674,17 +684,17 @@ struct Table {
         all.push_back(std::move(l));
         const Language* p = &all.back();
         for (const auto& w : words(extensions)) {
-            by_extension.emplace(std::string(w.begin(), w.end()), p);
+            by_extension.emplace(ascii(w), p);
         }
         for (const auto& w : words(names, true)) {
-            by_name.emplace(std::string(w.begin(), w.end()), p);
+            by_name.emplace(ascii(w), p);
         }
         return p;
     }
 };
 
 const Table& table() {
-    static const Table t = [] {
+    static const Table cached = [] {
         Table t;
         Language c = c_like("C++", C_KEYWORDS, "true false nullptr NULL");
         c.preprocessor = true;
@@ -923,7 +933,7 @@ const Table& table() {
               "resx xaml axaml fxml wsdl kml gpx rss atom nuspec config manifest storyboard xib iml jsp aspx vue");
         return t;
     }();
-    return t;
+    return cached;
 }
 
 const Language& yaml_flow() {

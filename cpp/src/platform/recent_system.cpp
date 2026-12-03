@@ -12,7 +12,9 @@ namespace fileem::platform::recent_system {
 namespace {
 std::mutex g_mutex;
 Reader g_reader;
+#if !defined(_WIN32) && !defined(__APPLE__)
 constexpr std::uintmax_t MAX_XBEL_BYTES = 32u * 1024 * 1024;
+#endif
 }  // namespace
 
 void set_reader_for_tests(Reader reader) {
