@@ -68,6 +68,10 @@ std::string_view icon_for(std::string_view id) {
     // MainWindow.fileMenuItems / folderBackgroundItems / treeMenuItems / SearchWindow's menu in the Java app
     static constexpr Pair kIcons[] = {
         {"open", "mdi2o-open-in-app"},
+        {"recent-open", "mdi2o-open-in-app"},
+        {"recent-show", "mdi2f-folder-open-outline"},
+        {"recent-remove", "mdi2c-close"},
+        {"recent-clear", "mdi2h-history"},
         {"open-new-tab", "mdi2t-tab-plus"},
         {"open-other-side", "mdi2v-view-split-vertical"},
         {"open-containing", "mdi2f-folder-open-outline"},
@@ -217,6 +221,7 @@ Items search_result_menu(std::size_t selected, const Environment& env) {
     open.is_default = true;
     out.push_back(open);
     out.push_back(action("open-containing", "Open containing folder"));
+    out.push_back(action("terminal", "Open in terminal"));  // C++ only: in the result's folder (a folder: in it)
     separator(out);
     out.push_back(action("cut", "Cut", "Ctrl+X"));
     out.push_back(action("copy", "Copy", "Ctrl+C"));
@@ -310,6 +315,26 @@ Items tree_menu(const TreeTarget& t, const Environment& env) {
         separator(out);
         out.push_back(disabled(action("eject", "Eject"), t.ejecting));
     }
+    return out;
+}
+
+Items recent_header_menu() {
+    return {action("recent-clear", "Clear recent files")};
+}
+
+Items recent_file_menu() {
+    Items out;
+    Item open = action("recent-open", "Open");
+    open.is_default = true;
+    out.push_back(open);
+    out.push_back(action("recent-show", "Open containing folder"));
+    out.push_back(action("terminal", "Open in terminal"));
+    separator(out);
+    out.push_back(action("recent-remove", "Remove from recent files"));
+    out.push_back(action("recent-clear", "Clear recent files"));
+    separator(out);
+    out.push_back(action("copy-path", "Copy path"));
+    out.push_back(action("properties", "Properties", "Alt+Enter"));
     return out;
 }
 

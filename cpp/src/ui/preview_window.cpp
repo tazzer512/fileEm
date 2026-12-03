@@ -26,6 +26,9 @@
 #include "core/outlook_msg.h"
 #include "core/text.h"
 #include "ops/zip_entries.h"
+#include "core/preview_lines.h"
+#include "core/docx.h"
+#include "core/syntax.h"
 #include "core/preview_zoom.h"
 #include "img/decode.h"
 #include "img/info.h"
@@ -35,6 +38,7 @@
 #include "ui/dialogs.h"
 #include "ui/keep_above.h"
 #include "ui/qt_text.h"
+#include "ui/model_view.h"
 #include "ui/video_view.h"
 
 namespace fileem::ui {
@@ -55,6 +59,8 @@ struct Loaded {
     img::info::Info info;  // pictures: the summary and the popup's rows
     QByteArray pdf;        // a PDF's bytes
     std::string why_not;   // a 3D model that can't be shown: why
+    std::shared_ptr<const model3mf::Scene> scene;  // a 3D model for the graphics card's view
+    std::string html;      // a Word document's rich text (its plain text is `text`)
     bool too_big = false;  // a PDF over preview::MAX_PDF_BYTES
 };
 
@@ -131,18 +137,33 @@ img::info::Info model_info(const model3mf::Model& m) {
     return info;
 }
 
-/// A 3MF package's model drawn shaded, with its facts; else the package's own thumbnail; else `why_not` says why.
-void load_model3d(const fs::path& path, const std::stop_token& stop, Loaded& out) {
+/// A 3MF package's model ready for the 3D view (`gpu`) or drawn shaded, with its facts; else the package's own
+/// thumbnail; else `why_not` says why.
+void load_model3d(const fs::path& path, bool gpu, const std::stop_token& stop, Loaded& out) {
     const model3mf::ReadPart read_part = [&path](const std::string& name) {
         return ops::zip_entries::read(path, name, model3mf::MAX_PART_BYTES);
     };
     try {
         if (const auto model = model3mf::read(read_part, stop)) {
+            if (gpu) {
+                auto scene = std::make_shared<model3mf::Scene>(model3mf::bake(*model, model3mf::CHUNK_TRIANGLES, stop));
+                if (!scene->chunks.empty()) {
+                    out.scene = std::move(scene);
+                    out.info = model_info(*model);
+                    return;
+                }
+                if (stop.stop_requested()) {
+                    return;
+                }
+            }
             const auto pic = model3mf::render(*model, pv::MODEL_SIDE, stop);
             if (pic.width > 0 && pic.height > 0) {
                 const QImage view(pic.rgba.data(), pic.width, pic.height, pic.width * 4, QImage::Format_RGBA8888);
                 out.image = view.convertToFormat(QImage::Format_ARGB32_Premultiplied);
                 out.info = model_info(*model);
+                // says why it can't be turned: no 3D view without a usable graphics card (C++ only)
+                out.info.summary += " · picture only (no 3D graphics)";
+                out.info.rows.push_back({"View", "A still picture: the graphics card can't be used for the 3D view"});
                 return;
             }
         }
@@ -230,6 +251,21 @@ PreviewWindow::PreviewWindow(Services& services, QWidget* owner, DockHost host)
     connect(pane_, &PreviewPane::save_clicked, this, &PreviewWindow::save_rotation);
     connect(pane_, &PreviewPane::video_facts_changed, this, &PreviewWindow::show_video_info);
     connect(pane_, &PreviewPane::save_frame_clicked, this, &PreviewWindow::save_frame);
+    connect(pane_, &PreviewPane::text_save_clicked, this, &PreviewWindow::save_text);
+    // an edit ended: follow the selection again (it may have moved while the edited file stayed)
+    connect(pane_, &PreviewPane::edit_ended, this, [this] {
+        if (enabled_ && !same(wanted_, shown_)) {
+            settle_.start();
+        }
+    });
+    // no graphics card for the 3D view: the same model again, drawn as a picture (ModelView::gpu_failed() now holds)
+    connect(pane_, &PreviewPane::model_failed, this, [this] {
+        if (shown_ && kind_ == preview::Kind::Model3d) {
+            const std::optional<FileEntry> again = shown_;  // a copy: load() replaces shown_
+            kind_.reset();                                    // else load() takes it as already shown
+            load(again);
+        }
+    });
     connect(pane_, &PreviewPane::video_failed, this, [this](const QString& error) {
         if (shown_ && kind_ == preview::Kind::Video) {
             const FileEntry e = *shown_;
@@ -247,6 +283,11 @@ PreviewWindow::~PreviewWindow() {
 
 void PreviewWindow::set_enabled(bool on) {
     if (on == enabled_) {
+        return;
+    }
+    if (!on && pane_->has_unsaved_edits() && !exiting_) {
+        emit enabled_changed(true);  // the switches show it is still on until the edit is dropped
+        ask_discard([this] { set_enabled(false); });
         return;
     }
     enabled_ = on;
@@ -375,6 +416,11 @@ void PreviewWindow::keyPressEvent(QKeyEvent* event) {
 }
 
 void PreviewWindow::closeEvent(QCloseEvent* event) {
+    if (!exiting_ && pane_->has_unsaved_edits()) {
+        event->ignore();
+        ask_discard([this] { set_enabled(false); });
+        return;
+    }
     if (!exiting_) {
         set_enabled(false);  // closing switches the preview off
     }
@@ -427,6 +473,14 @@ void PreviewWindow::show_info(const FileEntry& e, const std::string& reason) {
 
 void PreviewWindow::load(const std::optional<FileEntry>& entry) {
     settle_.stop();
+    if (pane_->has_unsaved_edits() && !same(entry, shown_)) {
+        // the edited file stays until its changes are saved or dropped: asked once (Discard: edit_ended loads what is
+        // selected by then; Cancel keeps the edit shown)
+        if (!selection_question_) {
+            selection_question_ = ask_discard([] {});
+        }
+        return;
+    }
     if (same(entry, shown_) && kind_) {
         return;
     }
@@ -472,15 +526,25 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
     const bool pdf = kind == preview::Kind::Pdf;
     const bool mail = kind == preview::Kind::Mail;
     const bool model3d = kind == preview::Kind::Model3d;
+    const bool word = kind == preview::Kind::Word;
+    const bool gpu = !ModelView::gpu_failed();  // read here: the job never reads UI state
     const int side = pv::decode_side(kind);
     load_ = services_.jobs.io(
-        [path, picture, pdf, mail, model3d, side, e, hook = std::move(hook)](std::stop_token stop) -> Loaded {
+        [path, picture, pdf, mail, model3d, word, gpu, side, e, hook = std::move(hook)](std::stop_token stop) -> Loaded {
             if (hook) {
                 hook(path, stop);
             }
             Loaded out;
             if (model3d) {
-                load_model3d(path, stop, out);
+                load_model3d(path, gpu, stop, out);
+            } else if (word) {
+                const docx::ReadPart read_part = [&path](const std::string& name) {
+                    return ops::zip_entries::read(path, name, docx::MAX_PART_BYTES);
+                };
+                if (auto doc = docx::read(read_part)) {
+                    out.text = preview::Text{std::move(doc->text), doc->truncated};
+                    out.html = std::move(doc->html);
+                }
             } else if (mail) {
                 const auto file = read_whole(path, outlook_msg::MAX_FILE_BYTES, stop);
                 out.too_big = !file;
@@ -516,7 +580,10 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
             }
             loading_ = false;
             if (model3d) {
-                if (loaded.image.isNull()) {
+                if (loaded.scene) {
+                    pane_->show_model(loaded.scene);
+                    pane_->set_info(qstr(loaded.info.summary), qt_rows(loaded.info));
+                } else if (loaded.image.isNull()) {
                     show_info(e, loaded.why_not.empty() ? "Cannot show this 3D model." : loaded.why_not);
                 } else {
                     pane_->show_image(loaded.image);
@@ -544,11 +611,26 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                 show_info(e, "No preview available.");
             } else {
                 kind_ = preview::Kind::Text;
+                loaded_text_ = loaded.text->content;
                 std::string content = loaded.text->content;
                 if (loaded.text->truncated) {
                     content += pv::truncated_note();
                 }
-                pane_->show_text(qstr(content));
+                if (!loaded.html.empty()) {
+                    pane_->show_document(qstr(loaded.html), qstr(content));  // a Word document (C++ only)
+                } else if (preview::is_markdown(e.extension())) {
+                    pane_->show_markdown(qstr(content));  // rendered, with a button back to the text (C++ only)
+                } else {
+                    pane_->show_text(qstr(content));
+                }
+                pane_->set_log_file(preview::is_log(e.name()));
+                pane_->set_language(syntax::language_for(e.name()));  // C++ only: syntax colours
+                // the quick edit: only a whole text file whose lines all end the same way; never an Outlook message
+                const auto refusal = mail ? std::optional<std::string>("An Outlook message can't be edited here.")
+                                     : !loaded.html.empty()
+                                         ? std::optional<std::string>("A Word document can't be edited here.")
+                                         : preview::edit_refusal(loaded.text->content, loaded.text->truncated);
+                pane_->set_editable(!refusal, refusal ? qstr(*refusal) : QString());
             }
         },
         [this, gen, e](const std::string& error) {
@@ -595,6 +677,56 @@ void PreviewWindow::save_rotation(int quarters) {
             pane_->set_saving(false);
             dialogs::error(pane_->window(), "Save", "Could not save " + fs_util::to_utf8(path.filename()) + ":\n" + error);
         });
+}
+
+// ---- the quick edit of a text file (C++ only) ----
+
+void PreviewWindow::save_text(const QString& edited) {
+    if (!shown_ || kind_ != preview::Kind::Text || !pane_->editing()) {
+        return;
+    }
+    const fs::path path = shown_->path();
+    const std::string loaded = loaded_text_;
+    const std::string text = edited.toStdString();
+    pane_->set_saving_text(true);
+    // the job copies what it needs; the file is checked against what was opened, then replaced in one step
+    // (temp sibling, flushed, renamed) or not at all
+    save_text_ = services_.jobs.io(
+        [path, loaded, text](std::stop_token stop) {
+            // a file that grew past what the preview reads has changed: twice the limit is enough to tell
+            const auto file = read_whole(path, 2 * preview::MAX_TEXT_BYTES, stop);
+            if (!file) {
+                throw std::runtime_error("The file changed since it was opened. Open it again to see the new version.");
+            }
+            const auto on_disk = std::span(reinterpret_cast<const std::uint8_t*>(file->constData()),
+                                           static_cast<std::size_t>(file->size()));
+            const std::vector<std::uint8_t> bytes = preview::encode_edit(on_disk, loaded, text);
+            ops::rewrite_file(path, bytes);
+            return preview::decode(bytes, false);  // what the file reads as now
+        },
+        [this, path](std::string saved) {
+            pane_->set_saving_text(false);
+            if (shown_ && shown_->path() == path && pane_->editing()) {
+                loaded_text_ = saved;
+                pane_->finish_edit(qstr(saved));
+            }
+        },
+        [this, path](const std::string& error) {
+            pane_->set_saving_text(false);  // still editing: nothing is lost
+            dialogs::error(pane_->window(), "Save", "Could not save " + fs_util::to_utf8(path.filename()) + ":\n" + error);
+        });
+}
+
+QDialog* PreviewWindow::ask_discard(std::function<void()> then) {
+    const std::string name = shown_ ? shown_->name() : std::string("the file");
+    return dialogs::confirm(pane_->window(), "Unsaved changes",
+                     "Your changes to " + name + " in the preview are not saved.\n\nDiscard them?", "Discard",
+                     [self = QPointer<PreviewWindow>(this), then = std::move(then)] {
+                         if (self) {
+                             self->pane_->discard_edit();
+                             then();
+                         }
+                     });
 }
 
 // ---- saving a video's frame ----

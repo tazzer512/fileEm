@@ -1,5 +1,7 @@
 #include "core/preview_text.h"
 
+#include "core/docx.h"
+
 #include <algorithm>
 #include <fstream>
 #include <set>
@@ -57,6 +59,8 @@ Kind kind_of(std::string_view e, bool directory) {
         return Kind::Mail;  // an Outlook message, shown as text (C++ only)
     if (e == "3mf")
         return Kind::Model3d;  // a 3D printing model, drawn shaded (C++ only)
+    if (docx::is_docx(e))
+        return Kind::Word;  // a Word document, shown as rich text (C++ only)
     return text_extensions().count(e) != 0 ? Kind::Text : Kind::Other;
 }
 
@@ -117,6 +121,11 @@ std::optional<Text> read_text(const std::filesystem::path& file, std::size_t max
         return std::nullopt;
     }
     return Text{decode(data, truncated), truncated};
+}
+
+bool is_markdown(std::string_view extension) {
+    return extension == "md" || extension == "markdown" || extension == "mdown" || extension == "mkd" ||
+           extension == "mkdn";
 }
 
 }  // namespace fileem::preview

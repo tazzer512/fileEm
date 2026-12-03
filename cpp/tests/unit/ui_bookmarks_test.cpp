@@ -15,8 +15,14 @@
 #include <memory>
 #include <chrono>
 #include <atomic>
+#include <fstream>
 
+#include "core/fs_util.h"
+#include "core/recent_files.h"
 #include "core/session.h"
+#include "platform/recent_system.h"
+#include "ui/preview_window.h"
+#include "platform/shell.h"
 #include "qt_app.h"
 #include "temp_dir.h"
 #include "ui/bookmarks_window.h"
@@ -84,7 +90,7 @@ TEST_CASE("the Bookmarks section comes and goes with the bookmarks and keeps its
     CHECK_FALSE(f.model().bookmarks_shown());
     f.window->bookmarks().add(f.dir("a"));
     REQUIRE(f.model().bookmarks_shown());
-    CHECK(f.model().root()->children[1].get() == f.model().bookmarks_header());
+    CHECK(f.model().bookmarks_header()->row() == f.model().quick_header()->row() + 1);  // right below Quick access
     ui::TreeNode* row = f.model().bookmarks_header()->children[0].get();
     f.window->bookmarks().rename(f.dir("a"), "Alpha");
     CHECK(f.model().bookmarks_header()->children[0].get() == row);  // updated in place: expansion survives
@@ -280,4 +286,113 @@ TEST_CASE("a press on the eject button neither selects nor folds the drive", "[e
                 << "; dialog open " << (open_dialog(f.window.get()) != nullptr) << "; tab "
                 << f.window->tab()->current_dir().string());
     CHECK(selected);
+}
+
+// C++ only (asked for 2026-12-02): a Recent files section always at the top of the tree, from the files opened in
+// fileEm and the desktop's own list.
+TEST_CASE("files opened go to the Recent files section at the top of the tree", "[recent][ui]") {
+    Fixture f;
+    const fs::path note = f.dir("b") / "note.txt";
+    const fs::path other = f.dir("c") / "other.md";
+    std::ofstream(note) << "n";
+    std::ofstream(other) << "o";
+    ui::TreeNode* header = f.model().recent_header();
+    CHECK(header->row() == 0);  // always there, the top of the tree
+    CHECK(f.model().quick_header()->row() == 1);
+    CHECK(f.tree().node_expanded(header));
+    REQUIRE(header->children.size() == 1);  // a hint while empty, not an item
+    CHECK(header->children[0]->kind == ui::TreeNode::Kind::Note);
+    CHECK_FALSE(f.model().flags(f.model().index_of(header->children[0].get())) & Qt::ItemIsSelectable);
+    REQUIRE(wait_for([&] {
+        const ui::TreeNode* sel = f.tree().selected_node();
+        return !f.window->busy() && sel != nullptr && sel->path == f.window->tab()->current_dir();
+    }));
+
+    platform::Shell::clear_launched();
+    f.window->tab()->navigate_to(f.dir("b"));
+    REQUIRE(wait_for([&] { return f.window->tab()->current_dir() == f.dir("b") && !f.window->busy(); }));
+    f.window->tab()->show_item(note);
+    REQUIRE(wait_for([&] { return f.window->tab()->selected_paths() == std::vector<fs::path>{note}; }));
+    f.window->open_selection();
+    f.window->open_file(other, [](const std::string&) {});
+    CHECK(platform::Shell::launched() ==
+          std::vector<std::string>{"open " + fs_util::to_utf8(note), "open " + fs_util::to_utf8(other)});
+    REQUIRE(header->children.size() == 2);  // the hint went
+    CHECK(header->children[0]->path == other);  // newest first
+    CHECK(header->children[0]->label == "other.md");
+    CHECK(f.window->right().tree().tree_model().recent_header()->children.size() == 2);  // both trees
+
+    // a click selects it in the section and previews it; the tab stays where it is (asked for 2026-12-03)
+    f.window->tab()->navigate_to(f.dir("c"));
+    REQUIRE(wait_for([&] {
+        const ui::TreeNode* sel = f.tree().selected_node();
+        return f.window->tab()->current_dir() == f.dir("c") && !f.window->busy() && sel != nullptr &&
+               sel->path == f.dir("c");  // the tree followed (and scrolled) first
+    }));
+    QTest::qWait(100);
+    f.window->preview().set_enabled(true);
+    ui::TreeNode* item = header->children[1].get();
+    f.tree().scrollTo(f.model().index_of(item));
+    QTest::qWait(20);
+    QRect r = f.tree().visualRect(f.model().index_of(item));
+    QTest::mouseClick(f.tree().viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(r.left() + 12, r.center().y()));
+    const bool previewed = wait_for([&] {
+        const auto& shown = f.window->preview().shown();
+        return shown.has_value() && shown->path() == note;
+    });
+    INFO("selected " << (f.tree().selected_node() ? f.tree().selected_node()->label : std::string("none")) << ", shown "
+                     << (f.window->preview().shown() ? fs_util::to_utf8(f.window->preview().shown()->path()) : "none")
+                     << ", enabled " << f.window->preview().enabled());
+    REQUIRE(previewed);
+    CHECK(f.tree().selected_node() == item);
+    QTest::qWait(100);
+    CHECK(f.window->tab()->current_dir() == f.dir("c"));
+    CHECK(f.tree().selected_node() == item);
+    f.window->preview().set_enabled(false);
+
+    // Enter on it opens it (and it moves up)
+    platform::Shell::clear_launched();
+    f.tree().setFocus();
+    f.tree().setCurrentIndex(f.model().index_of(header->children[1].get()));
+    QTest::keyClick(&f.tree(), Qt::Key_Return);
+    CHECK(platform::Shell::launched() == std::vector<std::string>{"open " + fs_util::to_utf8(note)});
+    REQUIRE(wait_for([&] { return header->children[0]->path == note; }));
+
+    // kept in the session; Remove and Clear from the menus, then the hint again
+    CHECK(RecentFiles(*f.window->services().session).items() == std::vector<fs::path>{note, other});
+    f.window->run_recent_command("recent-remove", &f.window->left(), note);
+    REQUIRE(header->children.size() == 1);
+    f.window->run_recent_command("recent-clear", &f.window->left(), {});
+    REQUIRE(header->children.size() == 1);
+    CHECK(header->children[0]->kind == ui::TreeNode::Kind::Note);
+    CHECK(f.model().recent_header()->row() == 0);
+    platform::Shell::clear_launched();
+}
+
+TEST_CASE("the desktop's recent files show in the section too, newest first, and can be hidden", "[recent][ui]") {
+    Fixture f;
+    const fs::path theirs = f.dir("a") / "theirs.odt";
+    const fs::path mine = f.dir("b") / "mine.txt";
+    std::ofstream(theirs) << "t";
+    std::ofstream(mine) << "m";
+    const auto now = std::chrono::duration_cast<std::chrono::seconds>(
+                         std::chrono::system_clock::now().time_since_epoch()).count();
+    // the desktop's list as another program left it (a newer entry than our open below)
+    platform::recent_system::set_reader_for_tests([theirs, now] { return std::vector<RecentEntry>{{theirs, now + 3600}}; });
+    f.window->load_system_recent();
+    ui::TreeNode* header = f.model().recent_header();
+    REQUIRE(wait_for([&] { return header->children.size() == 1 && header->children[0]->path == theirs; }));
+    f.window->open_file(mine, [](const std::string&) {});
+    REQUIRE(header->children.size() == 2);
+    CHECK(header->children[0]->path == theirs);  // newer
+    CHECK(header->children[1]->path == mine);
+    // Remove hides it here, the desktop's list stays as it is
+    f.window->run_recent_command("recent-remove", &f.window->left(), theirs);
+    REQUIRE(header->children.size() == 1);
+    f.window->load_system_recent();
+    QTest::qWait(100);
+    CHECK(header->children.size() == 1);
+    CHECK(header->children[0]->path == mine);
+    platform::recent_system::set_reader_for_tests([] { return std::vector<RecentEntry>{}; });
+    platform::Shell::clear_launched();
 }

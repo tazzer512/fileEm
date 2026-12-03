@@ -15,19 +15,31 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QStackedWidget>
+#include <QTextBrowser>
 #include <QToolButton>
 #include <QUrl>
 #include <QWidget>
+#include <memory>
 #include <utility>
 #include <vector>
 
 #include "ui/mdi.h"
 
+namespace fileem::syntax {
+struct Language;
+}
+
 namespace fileem::ui {
 
 class ImageCanvas;
+class TextHighlighter;
+class ModelView;
 class VideoView;
 }  // namespace fileem::ui
+
+namespace fileem::model3mf {
+struct Scene;
+}
 
 class QBuffer;
 class QPdfDocument;
@@ -39,7 +51,8 @@ class PreviewPane : public QWidget {
     Q_OBJECT
 
 public:
-    enum class Content { Message, Image, Video, Pdf, Text };
+    /// Markdown: a Markdown file shown rendered (its text is still text(); the button switches to Text).
+    enum class Content { Message, Image, Video, Pdf, Text, Model3d, Markdown };
 
     explicit PreviewPane(QWidget* parent = nullptr);
 
@@ -51,14 +64,79 @@ public:
     void show_message(const QString& message);
     /// Shows a picture fitted to the pane (never enlarged).
     void show_image(const QImage& image);
-    /// Shows text at the normal size.
+    /// Shows text at the size the last text was read at.
     void show_text(const QString& text);
+    /// A Markdown file's text: rendered (the default), or as text after the button (C++ only). The choice is kept
+    /// for the next Markdown file.
+    void show_markdown(const QString& source);
+    /// A document shown as rich text (C++ only: a Word document's HTML), with the same button to its plain text.
+    void show_document(const QString& html, const QString& plain);
+    /// Whether the rich text shown is a document's (not a Markdown file's).
+    bool shows_document() const { return markdown_ && document_; }
+    /// Rendered or as text; only while a Markdown file shows.
+    void set_markdown_rendered(bool rendered);
+    bool markdown_rendered() const { return markdown_rendered_; }
+    /// Whether the shown text is a Markdown file's (the render button shows).
+    bool shows_markdown() const { return markdown_; }
+    /// The rendered Markdown (also for tests).
+    QTextBrowser* markdown_view() const { return markdown_view_; }
+
+    // ---- the line filter (C++ only): only the lines that match, wildcards (* ?), no regex, case ignored ----
+    /// Opens the filter bar with its field focused (closing it shows every line again; the term is kept).
+    void set_line_filter_open(bool open);
+    bool line_filter_open() const;
+    /// Shows only the lines with `pattern` (empty: all of them).
+    void set_line_filter(const QString& pattern);
+    QLineEdit* line_filter_field() const { return line_filter_field_; }
+    /// "12 of 340 lines" while a term filters, else empty.
+    QString line_filter_count() const;
+    /// Whether the shown text is filtered (the bar is open with a term).
+    bool line_filtered() const;
+
+    // ---- colours (C++ only): log files' levels (errors red, warnings yellow, debug green) and the syntax of
+    // programming languages and formats (core/syntax), with one switch ----
+    /// The shown text is a log file's: its lines are coloured by level while colours() is on.
+    void set_log_file(bool log);
+    bool log_file() const { return log_file_; }
+    /// The shown text's language (nullptr: none): coloured while colours() is on.
+    void set_language(const syntax::Language* language);
+    const syntax::Language* language() const { return language_; }
+    /// On by default and kept for the next file.
+    void set_colours(bool on);
+    bool colours() const { return colours_; }
+    /// The colour a line of the shown text starts with (invalid: the normal text colour). For tests.
+    QColor line_colour(int line) const;
+    /// The colour of the character at `column` of `line` (invalid: the normal text colour). For tests.
+    QColor colour_at(int line, int column) const;
+
+    // ---- the quick edit (C++ only) ----
+    /// Whether the shown text file can be edited; `why_not` is the edit button's tooltip when it can't.
+    void set_editable(bool editable, const QString& why_not = {});
+    /// The text becomes editable (the edit button); Ctrl+S or Save saves, Cancel puts the file's text back.
+    void start_edit();
+    bool editing() const { return editing_; }
+    /// Editing with changes not saved yet.
+    bool has_unsaved_edits() const;
+    /// The edited text, as it will be saved ('\n' line ends).
+    QString edited_text() const;
+    /// Cancel: asks first when there are changes, then shows the file's text again.
+    void cancel_edit();
+    /// Drops the edit without asking (the window decided).
+    void discard_edit();
+    /// A save is under way: the save and cancel buttons wait for it.
+    void set_saving_text(bool saving);
+    /// The edit was saved as `saved` (the file's text now): editing ends.
+    void finish_edit(const QString& saved);
     /// Plays a video file on the picture canvas (its first frame shows, paused), with the player's bar under it.
     void show_video(const QUrl& file);
     /// A PDF's bytes (read off the UI thread): its pages one below the other, fitted to the width.
     void show_pdf(const QByteArray& bytes);
     /// The player (also for tests).
     VideoView* video() const { return video_; }
+    /// A 3D model to turn, zoom and pan, drawn on the graphics card (C++ only). The view is made on first use.
+    void show_model(std::shared_ptr<const model3mf::Scene> scene);
+    /// The 3D view (null until a model was shown; also for tests).
+    ModelView* model_view() const { return model_view_; }
 
     // ---- zoom ----
     /// Image: the scale of its pixels (1 = 100%). Text: the scale of the font.
@@ -95,6 +173,8 @@ public:
     QPdfView* pdf_view() const { return pdf_view_; }
     const QImage& image() const { return image_; }
     QString text() const;
+    /// The rendered Markdown's text while it shows (headings and lists without their marks), else empty.
+    QString markdown_text() const;
     /// The message while one shows, else empty.
     QString message() const;
     double text_point_size() const;
@@ -118,6 +198,8 @@ public:
     QString title() const { return title_->text(); }
     /// The header and zoom buttons by object name ("preview-zoom-in", "preview-dock", ...).
     QToolButton* button(const QString& id) const;
+    /// The 3D model's controls (C++ only): turn, tilt, pan, the standard views; shown only for a model.
+    QWidget* model_tools() const { return model_tools_; }
     /// The scroll bars of what shows (the picture's or the text's).
     QScrollBar* h_bar() const;
     QScrollBar* v_bar() const;
@@ -136,6 +218,12 @@ signals:
     void video_failed(const QString& error);
     /// Save the paused video's frame as a picture.
     void save_frame_clicked();
+    /// The 3D view can't draw on the graphics card: the model has to be shown as a picture.
+    void model_failed();
+    /// Save the edited text (Save or Ctrl+S).
+    void text_save_clicked(const QString& text);
+    /// The edit ended (saved, cancelled or discarded): the preview may follow the selection again.
+    void edit_ended();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -146,6 +234,12 @@ private:
     bool shows_picture() const { return content_ == Content::Image || content_ == Content::Video; }
     void stop_video();
     void release_pdf();
+    void release_model();
+    /// Leaves the text tools' per-file state (edit, log, filter's text) when something else shows.
+    void reset_text_file();
+    /// Puts the shown text (all of it, or the filtered lines) into the text view.
+    void apply_line_filter();
+    void show_line_filter_bar(bool show);
     /// The zoom at which the PDF's first page fills the view's width.
     double pdf_fit_zoom() const;
     void apply_zoom();
@@ -162,6 +256,7 @@ private:
     ImageCanvas* canvas_ = nullptr;
     QPlainTextEdit* text_ = nullptr;
     VideoView* video_ = nullptr;
+    ModelView* model_view_ = nullptr;
     QPdfDocument* pdf_ = nullptr;
     QPdfView* pdf_view_ = nullptr;
     QBuffer* pdf_data_ = nullptr;  // what pdf_ reads; replaced per file
@@ -169,6 +264,37 @@ private:
     std::vector<QToolButton*> image_tools_;  // turning: pictures only
     QToolButton* save_ = nullptr;
     QToolButton* wrap_ = nullptr;  // text only: word wrap on or off
+    QWidget* model_tools_ = nullptr;
+    QToolButton* markdown_button_ = nullptr;  // Markdown files: rendered or as text
+    QTextBrowser* markdown_view_ = nullptr;
+    bool markdown_ = false;           // the shown text is a Markdown file's (or a document's: document_)
+    bool document_ = false;           // the rich text is a Word document's HTML
+    bool markdown_rendered_ = true;   // the choice for Markdown files, kept for the next one
+    QString full_text_;               // the text file's text as on disk (the baseline of an edit)
+    QString working_;                 // the whole text the view was made from (with edits made before a refilter)
+    std::vector<std::string> view_lines_;   // working_'s lines while the view is filtered
+    std::vector<std::size_t> view_shown_;   // which of them the view shows
+    bool view_filtered_ = false;
+    /// The whole text as edited: the view's text, or (filtered) the view's lines merged back into working_.
+    QString current_text() const;
+    QToolButton* line_filter_button_ = nullptr;
+    QWidget* line_filter_bar_ = nullptr;
+    QLineEdit* line_filter_field_ = nullptr;
+    QLabel* line_filter_count_ = nullptr;
+    bool line_filter_wanted_ = false;  // the filter bar is on: it shows again with the next text, until closed
+    QToolButton* colours_button_ = nullptr;
+    TextHighlighter* highlighter_ = nullptr;
+    bool log_file_ = false;
+    const syntax::Language* language_ = nullptr;
+    bool colours_ = true;
+    void update_highlighter();
+    QToolButton* edit_button_ = nullptr;
+    QToolButton* text_save_ = nullptr;
+    QToolButton* edit_cancel_ = nullptr;
+    bool editable_ = false;
+    QString edit_why_not_;
+    bool editing_ = false;
+    bool saving_text_ = false;
     QToolButton* find_button_ = nullptr;  // text only: opens the find bar
     QWidget* find_bar_ = nullptr;
     QLineEdit* find_field_ = nullptr;
@@ -193,6 +319,7 @@ private:
     Content content_ = Content::Message;
     QImage image_;
     double zoom_ = 1;
+    double text_zoom_ = 1;  // the text's zoom, kept for the next text file (C++ only)
     bool fitting_ = true;
     bool docked_ = false;
     bool dragging_ = false;

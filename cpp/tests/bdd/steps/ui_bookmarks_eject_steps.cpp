@@ -334,8 +334,9 @@ const fileem::bdd::Step both_list("both trees list the bookmark {string}", [](Wo
         expect(d.wait_until([&] { return tree_bookmarks(tree) == want; }),
                "a tree lists the bookmarks \"" + bookmark_labels(tree) + "\"");
         // the section sits right below Quick access, opened
-        const auto& top = tree.tree_model().root()->children;
-        expect(top.size() > 1 && top[1].get() == tree.tree_model().bookmarks_header(),
+        // (the C++ app's Recent files section is above Quick access: count from Quick access)
+        expect(tree.tree_model().bookmarks_shown() &&
+                   tree.tree_model().bookmarks_header()->row() == tree.tree_model().quick_header()->row() + 1,
                "the Bookmarks section is not right below Quick access");
         expect(tree.isExpanded(tree.tree_model().index_of(tree.tree_model().bookmarks_header())),
                "the Bookmarks section is folded");

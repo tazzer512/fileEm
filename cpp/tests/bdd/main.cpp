@@ -7,6 +7,8 @@
 //   --scenario <text>         only scenarios whose name contains <text>
 //   -v                        one line per scenario
 #include <QApplication>
+
+#include "platform/recent_system.h"
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -62,5 +64,7 @@ int main(int argc, char* argv[]) {
         qputenv("QT_QPA_PLATFORM", "offscreen");
     }
     QApplication app(argc, argv);
+    // the tree's Recent files (C++ only) never read the user's real desktop list
+    fileem::platform::recent_system::set_reader_for_tests([] { return std::vector<fileem::RecentEntry>{}; });
     return fileem::bdd::run(options);
 }

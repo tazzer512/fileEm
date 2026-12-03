@@ -4,16 +4,25 @@
 #include <QApplication>
 #include <QTextDocument>
 
+#include "platform/recent_system.h"
+
 namespace fileem::testing {
 
 inline QGuiApplication& qt_app() {
-    qputenv("QT_QPA_PLATFORM", "offscreen");
+    // FILEEM_TEST_QPA picks another platform for tests run by hand on a real display (the [.gpu] 3D view check)
+    qputenv("QT_QPA_PLATFORM", qEnvironmentVariable("FILEEM_TEST_QPA", QStringLiteral("offscreen")).toUtf8());
     static int argc = 1;
     static char name[] = "fileem_unit_tests";
     static char* argv[] = {name, nullptr};
     // never destroyed: a QApplication destroyed during static destruction removes the application fonts (the icon
     // font) after Qt's thread storage is gone, which crashes the exit
     static QApplication* app = new QApplication(argc, argv);
+    // the tree's Recent files never read the user's real desktop list (a test gives its own)
+    static const bool no_desktop_recent = [] {
+        platform::recent_system::set_reader_for_tests([] { return std::vector<RecentEntry>{}; });
+        return true;
+    }();
+    (void)no_desktop_recent;
     return *app;
 }
 

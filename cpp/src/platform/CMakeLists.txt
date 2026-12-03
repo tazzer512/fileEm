@@ -5,6 +5,7 @@ set(FILEEM_PLATFORM_SOURCES
     platform_module.cpp
     process.cpp
     qt_clipboard.cpp
+    recent_system.cpp
     shell.cpp
     uri.cpp
     volumes.cpp)

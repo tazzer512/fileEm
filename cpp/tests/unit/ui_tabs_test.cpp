@@ -379,14 +379,61 @@ TEST_CASE("F9 shows the second side, Tab switches sides, F9 again hides it", "[u
     CHECK(&f.window->active_side() == &f.left());  // the hidden side can't stay active
 }
 
-TEST_CASE("Tab does nothing without the second side", "[ui][qt][dual]") {
+// C++ only (asked for 2026-12-02): Tab goes round the tree and the files; Shift+Tab back.
+TEST_CASE("without the second side Tab moves between the tree and the files", "[ui][qt][dual]") {
     testing::qt_app();
     Fixture f;
     f.start();
+    f.window->tab()->focus_table();
+    QCoreApplication::processEvents();
+    REQUIRE(f.window->tab()->is_list_widget(QApplication::focusWidget()));
     f.key(Qt::Key_Tab);
+    CHECK(QApplication::focusWidget() == &f.left().tree());
     CHECK(&f.window->active_side() == &f.left());
+    f.key(Qt::Key_Tab);
+    CHECK(f.window->tab()->is_list_widget(QApplication::focusWidget()));
+    f.key(Qt::Key_Backtab, Qt::ShiftModifier);
+    CHECK(QApplication::focusWidget() == &f.left().tree());
     f.window->switch_side();
     CHECK(&f.window->active_side() == &f.left());
+}
+
+TEST_CASE("with both sides Tab goes round the tree, the files and the second side's files", "[ui][qt][dual]") {
+    testing::qt_app();
+    Fixture f;
+    f.start();
+    f.window->set_dual(true);
+    f.window->tab()->focus_table();
+    QCoreApplication::processEvents();
+    const auto in_files = [&](ui::ExplorerSide& side) {
+        return side.active_tab()->is_list_widget(QApplication::focusWidget());
+    };
+    REQUIRE(in_files(f.left()));
+    f.key(Qt::Key_Tab);
+    CHECK(in_files(f.right()));
+    CHECK(&f.window->active_side() == &f.right());
+    f.key(Qt::Key_Tab);
+    CHECK(QApplication::focusWidget() == &f.left().tree());
+    CHECK(&f.window->active_side() == &f.left());
+    f.key(Qt::Key_Tab);
+    CHECK(in_files(f.left()));
+    // Shift+Tab goes back round
+    f.key(Qt::Key_Backtab, Qt::ShiftModifier);
+    CHECK(QApplication::focusWidget() == &f.left().tree());
+    f.key(Qt::Key_Backtab, Qt::ShiftModifier);
+    CHECK(in_files(f.right()));
+    f.key(Qt::Key_Backtab, Qt::ShiftModifier);
+    CHECK(in_files(f.left()));
+    // from the second side's tree (clicked into): forward to its files, back to the left files
+    f.right().tree().setFocus();
+    f.window->set_active_side(&f.right());
+    QCoreApplication::processEvents();
+    f.key(Qt::Key_Tab);
+    CHECK(in_files(f.right()));
+    f.right().tree().setFocus();
+    QCoreApplication::processEvents();
+    f.key(Qt::Key_Backtab, Qt::ShiftModifier);
+    CHECK(in_files(f.left()));
 }
 
 TEST_CASE("the active side follows a press in it", "[ui][qt][dual]") {

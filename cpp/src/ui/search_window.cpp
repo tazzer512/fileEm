@@ -263,6 +263,9 @@ SearchWindow::SearchWindow(MainWindow& main, Services& services, SearchHistory& 
                                         "anywhere in the name.\nThe arrow (or Alt+Down) lists your last %1 searches.")
                              .arg(SearchHistory::kMax));
     pattern_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    // Enter searches: real key presses arrive at the box (its line edit's focus proxy), which hands them to the
+    // line edit directly, past any filter there; events sent to the line edit itself still come there
+    pattern_->installEventFilter(this);
     pattern_->lineEdit()->installEventFilter(this);
     // a pattern picked from the list (click, or Enter in the list) searches at once
     connect(pattern_, qOverload<int>(&QComboBox::activated), this,
@@ -557,7 +560,7 @@ void SearchWindow::open(const FileEntry& e) {
     } else {
         QPointer<SearchWindow> self(this);
         const std::string name = e.name();
-        services_.shell.open(e.path(), [self, name](const std::string& message) {
+        main_.open_file(e.path(), [self, name](const std::string& message) {  // a recent file too (C++ only)
             if (self) {
                 dialogs::error(self, "Open", "Cannot open " + name + ":\n" + message);
             }
@@ -705,6 +708,9 @@ void SearchWindow::run_command(const std::string& id) {
         }
     } else if (id == "open-containing") {
         show_in_folder(sel[0]);
+    } else if (id == "terminal") {
+        // a folder opens in itself, a file in its folder (the first selected result, like Open containing folder)
+        main_.open_terminal(sel[0].is_directory() ? sel[0].path() : sel[0].path().parent_path());
     } else if (id == "cut" || id == "copy") {
         main_.clipboard_put(paths, id == "cut");
     } else if (id == "rename") {
@@ -737,7 +743,7 @@ bool SearchWindow::eventFilter(QObject* watched, QEvent* event) {
         }
         return true;
     }
-    if (watched == pattern_->lineEdit()) {
+    if (watched == pattern_ || watched == pattern_->lineEdit()) {
         if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && !(e->modifiers() & Qt::AltModifier)) {
             pattern_->hidePopup();
             start();

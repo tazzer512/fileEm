@@ -56,6 +56,9 @@ public:
     void save(Session& session);
     /// The main window closes: hides the window without switching the preview off (the session says it is on).
     void hide_for_exit();
+    /// A text file is being edited in the preview with changes not saved yet (C++ only). While there are, the
+    /// preview keeps showing that file whatever is selected, and switching it off asks first.
+    bool has_unsaved_edits() const { return pane_->has_unsaved_edits(); }
 
     // ---- test hooks ----
     std::optional<preview::Kind> kind() const { return kind_; }
@@ -92,6 +95,12 @@ private:
     void show_info(const FileEntry& e, const std::string& reason);
     /// Saves the shown picture turned `quarters` clockwise, in a job; errors in a dialog.
     void save_rotation(int quarters);
+    /// Saves the quick edit of the shown text file (in an I/O job, replacing the file in one step).
+    void save_text(const QString& edited);
+    /// Asks whether to drop the unsaved edit; `then` runs once it is dropped.
+    QDialog* ask_discard(std::function<void()> then);
+    /// The question asked when the selection moved off an edited file (one at a time).
+    QPointer<QDialog> selection_question_;
     /// The shown video's information, from what its player knows so far.
     void show_video_info();
     void save_frame();
@@ -119,6 +128,8 @@ private:
     JobHandle load_;
     JobHandle save_;
     JobHandle save_frame_;
+    JobHandle save_text_;
+    std::string loaded_text_;  // the shown text file's text as read (what a quick edit must find on disk)
     std::vector<std::filesystem::path> loads_;
 };
 

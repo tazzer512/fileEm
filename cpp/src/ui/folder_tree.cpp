@@ -267,6 +267,10 @@ void FolderTree::on_selection_changed() {
     if (programmatic_ > 0 || same || item == nullptr || item->path.empty()) {
         return;
     }
+    if (item->kind == TreeNode::Kind::Recent) {
+        emit recent_picked(item->path);  // only previewed: the tab stays where it is
+        return;
+    }
     clicked_ = item;  // already in view: the reveal after this navigation shouldn't move it
     emit navigate_requested(item->path);
 }
@@ -301,6 +305,13 @@ void FolderTree::mousePressEvent(QMouseEvent* event) {
 void FolderTree::mouseDoubleClickEvent(QMouseEvent* event) {
     if (on_eject_button(event->position().toPoint())) {
         event->accept();  // not a double click on the drive (that would fold it)
+        return;
+    }
+    if (TreeNode* n = node_at(event->position().toPoint());
+        n != nullptr && n->kind == TreeNode::Kind::Recent && event->button() == Qt::LeftButton) {
+        const fs::path file = n->path;  // a copy: opening may change the list (and the node)
+        emit open_file_requested(file);
+        event->accept();
         return;
     }
     QTreeView::mouseDoubleClickEvent(event);
@@ -378,6 +389,14 @@ void FolderTree::dropEvent(QDropEvent* event) {
 }
 
 void FolderTree::keyPressEvent(QKeyEvent* event) {
+    if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && event->modifiers() == Qt::NoModifier) {
+        if (TreeNode* n = selected_node(); n != nullptr && n->kind == TreeNode::Kind::Recent) {
+            const fs::path file = n->path;
+            emit open_file_requested(file);
+            event->accept();
+            return;
+        }
+    }
     QTreeView::keyPressEvent(event);
     if (currentIndex().isValid()) {
         scrollTo(currentIndex(), QAbstractItemView::EnsureVisible);  // autoscroll is off: keys move the view
@@ -397,7 +416,8 @@ void FolderTree::showEvent(QShowEvent* event) {
 void FolderTree::open_context_menu(const QPoint& pos) {
     TreeNode* n = node_at(pos);
     // folders, and the Bookmarks header (Manage bookmarks)
-    if (n == nullptr || (n->path.empty() && n != model_->bookmarks_header()) || !menu_provider_) {
+    if (n == nullptr || (n->path.empty() && n != model_->bookmarks_header() && n != model_->recent_header()) ||
+        !menu_provider_) {
         return;
     }
     if (context_menu_ != nullptr) {
@@ -437,6 +457,17 @@ void FolderTree::sync_bookmarks(const std::vector<std::pair<fs::path, std::strin
     if (!was_shown && model_->bookmarks_shown()) {
         model_->bookmarks_header()->expanded = true;
         QTreeView::setExpanded(model_->index_of(model_->bookmarks_header()), true);
+    }
+    programmatic_--;
+}
+
+void FolderTree::sync_recent(const std::vector<fs::path>& files) {
+    programmatic_++;  // a removed recent file that was selected must not show anything
+    model_->set_recent(files);
+    if (!recent_opened_) {  // open the first time; after that it is the user's to fold
+        recent_opened_ = true;
+        model_->recent_header()->expanded = true;
+        QTreeView::setExpanded(model_->index_of(model_->recent_header()), true);
     }
     programmatic_--;
 }

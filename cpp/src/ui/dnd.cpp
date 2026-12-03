@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QDrag>
 #include <QFontMetrics>
+#include <QLoggingCategory>
 #include <QPainter>
 #include <QPointer>
 #include <QStyle>
@@ -17,6 +18,10 @@
 namespace fileem::ui {
 
 namespace fs = std::filesystem;
+
+// Diagnosing drops that don't land (Wayland compositors negotiate the action):
+//   QT_LOGGING_RULES="fileem.dnd=true;qt.qpa.wayland.*=true" fileem
+Q_LOGGING_CATEGORY(lc_dnd, "fileem.dnd", QtWarningMsg)
 
 void DragGesture::finish() {
     if (!finished_) {
@@ -76,6 +81,8 @@ bool can_drop(const QMimeData* mime, const fs::path& target) {
 
 bool accept(QDropEvent* event, const fs::path& target) {
     if (!can_drop(event->mimeData(), target)) {
+        qCDebug(lc_dnd) << "refused" << event->type() << "into" << qstr(fs_util::to_utf8(target))
+                        << "files" << event->mimeData()->urls().size();
         return false;
     }
     Qt::DropAction action = Qt::MoveAction;
@@ -88,6 +95,8 @@ bool accept(QDropEvent* event, const fs::path& target) {
     }
     event->setDropAction(action);
     event->accept();
+    qCDebug(lc_dnd) << "accepted" << event->type() << "into" << qstr(fs_util::to_utf8(target)) << "as" << action
+                    << "offered" << event->possibleActions() << (g_current != nullptr ? "(our drag)" : "(another app)");
     return true;
 }
 
@@ -151,10 +160,12 @@ void start(QWidget* source, const std::vector<Item>& items) {
     d->setMimeData(make_mime(paths));
     d->setPixmap(image(items));
     d->setHotSpot(QPoint(12, 10));
+    qCDebug(lc_dnd) << "drag starts with" << paths.size() << "items from" << source->objectName();
     if (g_executor) {
         g_executor(d);
     } else {
-        d->exec(Qt::CopyAction | Qt::MoveAction, Qt::MoveAction);
+        const Qt::DropAction result = d->exec(Qt::CopyAction | Qt::MoveAction, Qt::MoveAction);
+        qCDebug(lc_dnd) << "drag ended:" << result << "(IgnoreAction: no drop was accepted)";
     }
     g_current = nullptr;
     gesture->finish();

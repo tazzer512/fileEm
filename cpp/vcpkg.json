@@ -5,6 +5,7 @@
   "dependencies": [
     { "name": "qtbase", "default-features": false, "features": ["gui", "widgets", "png", "jpeg", "gif"] },
     { "name": "qtmultimedia", "default-features": false, "features": ["ffmpeg"] },
+    "qtshadertools",
     "catch2",
     "minizip-ng",
     "openjpeg",

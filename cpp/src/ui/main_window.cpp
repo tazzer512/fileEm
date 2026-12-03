@@ -1,5 +1,7 @@
 #include "ui/main_window.h"
 
+#include "platform/recent_system.h"
+
 
 #include <QAbstractSpinBox>
 #include <QActionGroup>
@@ -110,6 +112,7 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
     Session& s = *services_->session;
     bookmarks_ = std::make_unique<Bookmarks>(s);
     search_history_ = std::make_unique<SearchHistory>(s);
+    recent_ = std::make_unique<RecentFiles>(s);
 
     show_hidden_ = s.get_bool("showHidden", false);
     // the theme the session remembers (Java's FileEmApp does this); every window and dialog gets the app icon
@@ -186,6 +189,17 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
     });
 
     for (ExplorerSide* side : {left_, right_}) {
+        // a recent file in the tree: picked, it is previewed (the tab stays put); double-click or Enter opens it
+        connect(&side->tree(), &FolderTree::recent_picked, this, [this, side](const fs::path& file) {
+            set_active_side(side);
+            preview_recent(side, file);
+        });
+        connect(&side->tree(), &FolderTree::open_file_requested, this, [this, side](const fs::path& file) {
+            set_active_side(side);
+            open_file(file, [this, file](const std::string& m) {
+                dialogs::error(this, "Open", "Cannot open " + fs_util::to_utf8(file.filename()) + ":\n" + m);
+            });
+        });
         side->set_menus([this](FileTab* t) { return build_file_menu(t); },
                         [this, side](TreeNode* n) { return build_tree_menu(side, n); });
         connect(side, &ExplorerSide::tab_navigated, this, [this, side](FileTab*) {
@@ -249,6 +263,13 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
     }
     bookmarks_->add_listener([this] { bookmarks_changed(); });
     bookmarks_changed();
+    recent_changed();
+    // the desktop's recent files: now and every minute (other programs add to them), and after each open here
+    recent_timer_ = new QTimer(this);
+    recent_timer_->setInterval(60'000);
+    connect(recent_timer_, &QTimer::timeout, this, [this] { load_system_recent(); });
+    recent_timer_->start();
+    load_system_recent();
     start_volumes(nullptr, platform::volumes::VolumeMonitor::kInterval);
 
     autosave_ = std::make_unique<Autosave>(s, [this] { collect_session(); }, ticker_);
@@ -538,7 +559,7 @@ void MainWindow::open_selection() {
         if (!e.is_directory()) {
             const std::string name = e.name();
             // the note goes to the tab the file was opened from, not the one current when the error comes back
-            services_->shell.open(e.path(), [from = QPointer<FileTab>(t), name](const std::string& message) {
+            open_file(e.path(), [from = QPointer<FileTab>(t), name](const std::string& message) {
                 if (from) {
                     from->set_status_note(qstr("Cannot open " + name + ": " + message));
                 }
@@ -983,6 +1004,19 @@ void MainWindow::save_session() {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
+    if (!discard_edits_confirmed_ && preview_->has_unsaved_edits()) {
+        // the quick edit in the preview (C++ only) is never dropped without asking
+        event->ignore();
+        dialogs::confirm(this, "Unsaved changes",
+                         "Your changes to " + (preview_->shown() ? preview_->shown()->name() : std::string("a file")) +
+                             " in the preview are not saved.\n\nDiscard them and quit?",
+                         "Discard and quit", [this] {
+                             discard_edits_confirmed_ = true;
+                             preview_->pane().discard_edit();
+                             close();
+                         });
+        return;
+    }
     if (!quit_confirmed_ && operations_running()) {
         event->ignore();
         if (!stopping_) {
@@ -1142,8 +1176,22 @@ void MainWindow::toggle_preview() {
 
 void MainWindow::tab_selection_changed(ExplorerSide* side, FileTab* t) {
     if (t != nullptr && side == active_ && t == side->active_tab()) {
+        ++recent_preview_;  // a pick in the list wins over a recent file still being read
         preview_->select(t->preview_entry());
     }
+}
+
+void MainWindow::preview_recent(ExplorerSide* side, const fs::path& file) {
+    const std::uint64_t ticket = ++recent_preview_;
+    QPointer<MainWindow> self(this);
+    // FileEntry::read stats the file: never on the UI thread
+    services_->jobs.io([file](std::stop_token) { return FileEntry::read(file); },
+                       [self, side, ticket](FileEntry entry) {
+                           if (self && ticket == self->recent_preview_ && side == self->active_) {
+                               self->preview_->select(entry);
+                           }
+                       },
+                       [](const std::string&) {});
 }
 
 void MainWindow::show_docked_preview(QWidget* pane) {
@@ -1224,6 +1272,47 @@ void MainWindow::switch_side() {
     ExplorerSide* target = active_ == left_ ? right_ : left_;
     set_active_side(target);
     target->active_tab()->focus_table();
+}
+
+void MainWindow::cycle_focus(bool back) {
+    // the stops in screen order: the tree, the files, and the second side's files when it shows (C++ only, asked for
+    // 2026-12-02; Java's Tab only switched sides). Tab goes forward round them, Shift+Tab back.
+    struct Stop {
+        ExplorerSide* side;
+        bool tree;
+    };
+    std::vector<Stop> ring;
+    if (left_->tree().isVisible()) {
+        ring.push_back({left_, true});
+    }
+    ring.push_back({left_, false});
+    if (dual_) {
+        ring.push_back({right_, false});
+    }
+    QWidget* focus = QApplication::focusWidget();
+    int at = -1;
+    for (std::size_t i = 0; i < ring.size(); ++i) {
+        QWidget* w = ring[i].tree ? static_cast<QWidget*>(&ring[i].side->tree())
+                                  : static_cast<QWidget*>(ring[i].side->active_tab());
+        if (focus != nullptr && w != nullptr && inside(focus, w)) {
+            at = static_cast<int>(i);
+        }
+    }
+    if (at < 0) {
+        // not on a stop (the second side's tree, clicked into): it sits between the left files and the right files,
+        // so forward counts from the left files and back from the right files; elsewhere from the active files
+        const int left_files = left_->tree().isVisible() ? 1 : 0;
+        const bool right = dual_ && active_ == right_;
+        at = right && back ? left_files + 1 : left_files;
+    }
+    const int n = static_cast<int>(ring.size());
+    const Stop next = ring[static_cast<std::size_t>(((at + (back ? -1 : 1)) % n + n) % n)];
+    set_active_side(next.side);
+    if (next.tree) {
+        next.side->tree().setFocus(Qt::TabFocusReason);
+    } else {
+        next.side->active_tab()->focus_table();
+    }
 }
 
 void MainWindow::new_tab() {
@@ -1433,8 +1522,9 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
     } else if (shortcut && !alt && !shift && key == Qt::Key_D) {
         action = [this] { toggle_bookmark(tab()->current_dir()); };  // from the tree or the address bar too, as in Java
     } else if (!typing) {
-        if (key == Qt::Key_Tab && !shortcut && !alt && !shift && dual_ && (in_list || in_tree)) {
-            action = [this] { switch_side(); };
+        if ((key == Qt::Key_Tab || key == Qt::Key_Backtab) && !shortcut && !alt && (in_list || in_tree)) {
+            const bool back = key == Qt::Key_Backtab || shift;
+            action = [this, back] { cycle_focus(back); };  // C++ only: tree, files, the other side's files
         } else if (in_list && key == Qt::Key_Space && !shortcut && !alt && !shift && !(mac && (mods & Qt::MetaModifier)) &&
                    !tab()->table()->typing_ahead()) {  // the Mac's Ctrl+Space is the list's own (mac_keys)
             action = [this] { tab()->toggle_focused(); };  // a space within a typed name goes to type-ahead
@@ -1602,6 +1692,79 @@ void MainWindow::bookmarks_changed() {
     }
 }
 
+namespace {
+std::int64_t now_seconds() {
+    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+}  // namespace
+
+void MainWindow::run_recent_command(const std::string& id, ExplorerSide* side, const fs::path& file) {
+    if (id == "recent-clear") {
+        recent_->clear(now_seconds());
+        recent_changed();
+        return;
+    }
+    if (file.empty()) {
+        return;
+    }
+    if (side != nullptr) {
+        set_active_side(side);
+    }
+    if (id == "recent-open") {
+        open_file(file, [this, file](const std::string& m) {
+            dialogs::error(this, "Open", "Cannot open " + fs_util::to_utf8(file.filename()) + ":\n" + m);
+        });
+    } else if (id == "recent-show") {
+        tab()->show_item(file);
+    } else if (id == "terminal") {
+        open_terminal(file.parent_path());
+    } else if (id == "recent-remove") {
+        recent_->remove(file);
+        recent_changed();
+    } else {
+        run_common_command(id, {file});  // Copy path, Properties
+    }
+}
+
+void MainWindow::recent_changed() {
+    if (left_ == nullptr) {
+        return;  // going away
+    }
+    const std::vector<fs::path> shown = recent_->merged(system_recent_);
+    left_->tree().sync_recent(shown);
+    right_->tree().sync_recent(shown);
+}
+
+void MainWindow::load_system_recent() {
+    if (recent_reading_) {
+        return;  // one read at a time
+    }
+    recent_reading_ = true;
+    QPointer<MainWindow> self(this);
+    recent_job_ = services_->jobs.io([](std::stop_token) { return platform::recent_system::read(); },
+                                     [self](std::vector<RecentEntry> entries) {
+                                         if (!self) {
+                                             return;
+                                         }
+                                         self->recent_reading_ = false;
+                                         if (entries != self->system_recent_) {
+                                             self->system_recent_ = std::move(entries);
+                                             self->recent_changed();
+                                         }
+                                     },
+                                     [self](const std::string&) {  // no list: the section keeps fileEm's own
+                                         if (self) {
+                                             self->recent_reading_ = false;
+                                         }
+                                     });
+}
+
+void MainWindow::open_file(const fs::path& file, std::function<void(const std::string&)> on_error) {
+    services_->shell.open(file, std::move(on_error));
+    recent_->add(file, now_seconds());
+    recent_changed();
+}
+
 // ---- drives ----
 
 void MainWindow::start_volumes(platform::volumes::VolumeMonitor::Lister lister, std::chrono::milliseconds interval) {
@@ -1764,6 +1927,12 @@ menu::Items MainWindow::tree_menu_items(const TreeNode* node) {
     if (node == left_->tree().tree_model().bookmarks_header() || node == right_->tree().tree_model().bookmarks_header()) {
         return menu::bookmarks_header_menu();
     }
+    if (node == left_->tree().tree_model().recent_header() || node == right_->tree().tree_model().recent_header()) {
+        return menu::recent_header_menu();
+    }
+    if (node->kind == TreeNode::Kind::Recent) {
+        return menu::recent_file_menu();
+    }
     if (node->path.empty()) {
         return {};
     }
@@ -1810,8 +1979,11 @@ QMenu* MainWindow::build_tree_menu(ExplorerSide* side, TreeNode* node) {
     QPointer<ExplorerSide> guard(side);
     const fs::path dir = node->path;
     const std::string label = node->label;
-    return render_menu(this, items, [this, guard, dir, label](const std::string& id) {
-        if (id == "eject") {
+    const bool recent = node->kind == TreeNode::Kind::Recent || node == side->tree().tree_model().recent_header();
+    return render_menu(this, items, [this, guard, dir, label, recent](const std::string& id) {
+        if (recent) {
+            run_recent_command(id, guard, dir);
+        } else if (id == "eject") {
             eject(dir, label);
         } else if (guard) {
             run_tree_command(id, guard, dir);

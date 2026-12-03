@@ -36,6 +36,16 @@ constexpr std::array kDefaults{
     Default{"icon-exe", "#6a6fd8", "#6a6fd8"},      Default{"icon-bookmark", "#d6457a", "#d6457a"},
     Default{"muted", "#656d76", "#8b949e"},         Default{"accent-text", "#0969da", "#58a6ff"},
     Default{"danger", "#d1242f", "#f85149"},
+    // the text preview's log colours (C++ only): errors red, warnings yellow, debug green; dark enough to read on a
+    // light background, light enough on a dark one. A theme retints them with tokens of the same names.
+    Default{"log-error", "#c62828", "#ff7b72"},     Default{"log-warning", "#946200", "#e3b341"},
+    Default{"log-debug", "#1a7f37", "#56d364"},
+    // the text preview's syntax colours (C++ only, core/syntax kinds), after GitHub's light and dark schemes
+    Default{"syntax-comment", "#59636e", "#8b949e"},   Default{"syntax-string", "#0a3069", "#a5d6ff"},
+    Default{"syntax-number", "#0550ae", "#79c0ff"},    Default{"syntax-keyword", "#cf222e", "#ff7b72"},
+    Default{"syntax-literal", "#0550ae", "#79c0ff"},   Default{"syntax-key", "#116329", "#7ee787"},
+    Default{"syntax-tag", "#116329", "#7ee787"},       Default{"syntax-attribute", "#6639ba", "#d2a8ff"},
+    Default{"syntax-section", "#953800", "#ffa657"},   Default{"syntax-meta", "#6639ba", "#d2a8ff"},
 };
 
 /// The token a colour class takes its colour from when the theme has no token of the class's own name.

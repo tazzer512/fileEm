@@ -12,10 +12,12 @@
 #include <fstream>
 #include <thread>
 
+#include "core/fs_util.h"
 #include "core/session.h"
 #include "qt_app.h"
 #include "temp_dir.h"
 #include "ui/main_window.h"
+#include "platform/shell.h"
 #include "ui/search_window.h"
 
 using namespace fileem;
@@ -115,6 +117,46 @@ TEST_CASE("the Search button turns into Stop while a search runs", "[search][ui]
     CHECK_FALSE(w->running());
     CHECK(w->go_button()->text() == QStringLiteral("Search"));
     CHECK(wait_for([&] { return f.released->load(); }));
+}
+
+// Asked for 2026-12-02: Enter typed in the field did nothing. An editable combo box keeps the keyboard focus itself
+// (its line edit's focus proxy is the box), so real key presses arrive at the box, not at the line edit the tests
+// used to send them to.
+TEST_CASE("Enter where the typing goes (the pattern box) starts the search", "[search][ui]") {
+    Fixture f;
+    ui::SearchWindow* w = f.window->search(f.tmp.path());
+    REQUIRE(w != nullptr);
+    QTest::keyClicks(w->pattern_box(), QStringLiteral("*"));  // typed into the box: it reaches the line edit
+    CHECK(w->pattern_box()->lineEdit()->text() == QStringLiteral("*"));
+    f.hold_after_first();
+    QTest::keyClick(w->pattern_box(), Qt::Key_Return);
+    CHECK(wait_for([&] { return w->running() || !w->shown_paths().empty(); }));
+    w->stop();
+    QTest::keyClick(w->pattern_box(), Qt::Key_Enter, Qt::KeypadModifier);  // the keypad's Enter too
+    CHECK(wait_for([&] { return w->running() || !w->shown_paths().empty(); }));
+    w->stop();
+}
+
+// C++ only (asked for 2026-12-02): Open in terminal on a result, in its folder (recorded, never launched in tests).
+TEST_CASE("Open in terminal on a search result opens it in the result's folder", "[search][ui]") {
+    Fixture f;
+    fs::create_directories(f.tmp.path() / "sub" / "deeper");
+    std::ofstream(f.tmp.path() / "sub" / "note.txt") << "x";
+    ui::SearchWindow* w = f.window->search(f.tmp.path());
+    REQUIRE(w != nullptr);
+    w->pattern_box()->lineEdit()->setText(QStringLiteral("note.txt deeper"));
+    QTest::keyClick(w->pattern_box(), Qt::Key_Return);
+    REQUIRE(wait_for([&] { return !w->running() && w->shown_paths().size() == 2; }));
+    platform::Shell::clear_launched();
+
+    w->select_rows({w->row_of("note.txt")});
+    w->run_command("terminal");
+    w->select_rows({w->row_of("deeper")});
+    w->run_command("terminal");
+    const std::string sub = fs_util::to_utf8(f.tmp.path() / "sub");
+    const std::string deeper = fs_util::to_utf8(f.tmp.path() / "sub" / "deeper");
+    CHECK(platform::Shell::launched() == std::vector<std::string>{"terminal " + sub, "terminal " + deeper});
+    platform::Shell::clear_launched();
 }
 
 TEST_CASE("a search with nothing to look for says so and finds nothing", "[search][ui]") {

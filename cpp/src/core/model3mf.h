@@ -63,6 +63,33 @@ struct Picture {
 };
 
 /// A shaded view from the front, right and above, fitted into `side` x `side` pixels (smoothed edges).
+/// The fallback when the 3D view can't draw on the graphics card.
 Picture render(const Model& model, int side, std::stop_token stop = {});
+
+// ---- the model ready for the graphics card (the interactive 3D view) ----
+
+/// The most placed triangles (over every copy) the 3D view takes; more is refused ("too many triangles to show").
+inline constexpr std::size_t MAX_SHOWN_TRIANGLES = 30'000'000;
+/// Triangles per chunk: each chunk is one vertex and one index buffer of a few megabytes, well within what every
+/// graphics API takes in one buffer.
+inline constexpr std::size_t CHUNK_TRIANGLES = 1u << 20;
+
+/// A piece of the placed model: positions (x, y, z, relative to Scene::center) and three indexes per triangle.
+struct Chunk {
+    std::vector<float> positions;
+    std::vector<std::uint32_t> indices;
+};
+
+/// Every placed copy in the model's coordinates (Z up), moved so the bounding box's centre is the origin.
+struct Scene {
+    std::vector<Chunk> chunks;
+    std::array<double, 3> center{};  // subtracted from every position
+    double radius = 0;               // half the bounding box's diagonal: everything is within it of the origin
+    std::size_t triangles = 0;
+};
+
+/// The model's placed triangles in chunks of at most `chunk_triangles` (each chunk holds only the vertices its
+/// triangles use). Throws std::runtime_error past MAX_SHOWN_TRIANGLES; an empty scene when stopped.
+Scene bake(const Model& model, std::size_t chunk_triangles = CHUNK_TRIANGLES, std::stop_token stop = {});
 
 }  // namespace fileem::model3mf

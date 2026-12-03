@@ -470,7 +470,7 @@ TEST_CASE("the search results' menu has the list's commands and Open containing 
     menu::Environment e = env();
     e.trash = true;
     const auto one = menu::search_result_menu(1, e);
-    for (const char* l : {"Open", "Open containing folder", "Cut", "Copy", "Rename", "Move to Trash",
+    for (const char* l : {"Open", "Open containing folder", "Open in terminal", "Cut", "Copy", "Rename", "Move to Trash",
                           "Delete permanently", "Copy path", "Properties"}) {
         CHECK(offers(one, l));
     }

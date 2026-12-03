@@ -25,5 +25,10 @@ if(FILEEM_SYSTEM_QT AND NOT Qt6_DIR)
     list(APPEND CMAKE_PREFIX_PATH ${_fileem_qt_hints})
 endif()
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Multimedia Pdf PdfWidgets Test)
+# ShaderTools: qsb, which compiles the 3D view's shaders at build time (nothing of it ships with the app).
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Multimedia Pdf PdfWidgets ShaderTools Test)
+# QRhi (<rhi/qrhi.h>, the 3D view) is in Qt Gui's private part; Qt 6.9+ asks for it by name.
+if(Qt6_VERSION VERSION_GREATER_EQUAL 6.9)
+    find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
+endif()
 message(STATUS "Qt ${Qt6_VERSION} from ${Qt6_DIR}")

@@ -7,6 +7,7 @@ add_library(fileem_ui STATIC
     progress_window.cpp
     preview_pane.cpp
     video_view.cpp
+    model_view.cpp
     preview_window.cpp
     properties_window.cpp
     search_window.cpp
@@ -30,7 +31,8 @@ add_library(fileem_ui STATIC
     thumbnails.cpp
     tree_model.cpp)
 target_include_directories(fileem_ui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
-target_link_libraries(fileem_ui PUBLIC fileem_platform fileem_img_qt fileem_img fileem_ops fileem_core Qt6::Widgets Qt6::Multimedia Qt6::PdfWidgets)
+target_link_libraries(fileem_ui PUBLIC fileem_platform fileem_img_qt fileem_img fileem_ops fileem_core Qt6::Widgets Qt6::Multimedia Qt6::PdfWidgets
+    PRIVATE Qt6::GuiPrivate)
 fileem_warnings(fileem_ui)
 
 # The theme sheets and the app icon (the Java app's PNGs, drawn by tools/make-icon.py) as resources.
@@ -50,3 +52,7 @@ qt_add_resources(fileem_ui "fileem_icons" PREFIX "/icons" BASE "${FILEEM_ICON_DI
 # The icons: the Material Design Icons the app uses, a subset font made by cpp/tools/make-icon-font.py (ui/mdi).
 qt_add_resources(fileem_ui "fileem_mdi" PREFIX "/mdi" BASE "${CMAKE_CURRENT_SOURCE_DIR}/icons"
     FILES "${CMAKE_CURRENT_SOURCE_DIR}/icons/materialdesignicons-subset.ttf")
+# The 3D view's shaders (ui/model_view), compiled by qsb for every graphics API (SPIR-V, GLSL, HLSL, MSL).
+qt_add_shaders(fileem_ui "fileem_model_shaders" PREFIX "/shaders" BASE "${CMAKE_CURRENT_SOURCE_DIR}/shaders"
+    GLSL "120,150,300es"
+    FILES "${CMAKE_CURRENT_SOURCE_DIR}/shaders/model.vert" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/model.frag")

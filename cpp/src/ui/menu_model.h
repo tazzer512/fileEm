@@ -103,6 +103,11 @@ Items tree_menu(const TreeTarget& target, const Environment& env);
 
 /// The menu of the Bookmarks section's header: Manage bookmarks.
 Items bookmarks_header_menu();
+/// The tree's Recent files header (C++ only): Clear recent files.
+Items recent_header_menu();
+/// A recent file in the tree (C++ only): Open, Open containing folder, Open in terminal, Remove, Clear, Copy path,
+/// Properties.
+Items recent_file_menu();
 
 /// The icon an item id has in the Java menus ("copy" -> "mdi2c-content-copy"); empty for none. The tree's Open is a
 /// folder ("mdi2f-folder-open-outline"), every other Open "mdi2o-open-in-app".

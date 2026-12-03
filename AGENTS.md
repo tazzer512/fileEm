@@ -4,6 +4,18 @@ Guidance for coding agents working on fileEm, a cross-platform (Linux, macOS, Wi
 explorer with an Explorer-style tree + detail list and an optional Commander-style second side.
 User-facing features and shortcuts are in `README.md`.
 
+## New features: C++ only
+
+Since 2026-12-02, **new features are built only in the C++/Qt app** (`cpp/`, branch `cplus`). Don't add them to the
+Java app (`src/`) or the Rust app (`crates/`), and don't plan them in `MIGRATION.md`. Those two get only fixes
+that keep them building and their tests green (and the shared files they read, such as icons, stay consistent).
+
+- Test a C++-only feature with C++ tests (Catch2 unit tests, e.g. `cpp/tests/unit/preview_pane_test.cpp`), not
+  Java tests or `spec/features` scenarios: the Gherkin features describe the Java app's behaviour, which the port
+  must match. Never change them for a C++-only feature.
+- Document it in `CPP.md` and mark it "(C++ only)", like the preview's video, PDF and 3MF parts.
+- Ignore older wording below that asks for a feature in all three apps: the rule above takes precedence over it.
+
 ## Shell commands: use rtk wherever possible
 
 [rtk](https://github.com/rtk-ai/rtk) is a CLI proxy that trims command output before it reaches the
@@ -171,7 +183,7 @@ C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → les
   through `ops::rewrite_file` (temp sibling, flush, rename), in an I/O job. Videos (C++ only) play through `ui/video_view`
   (`QMediaPlayer` into a `QVideoSink`, frames drawn on the picture canvas, never `QVideoWidget`); a paused frame is saved with `ops::write_new_file` (never
   replaces a file); tests use
-  `fixtures::mjpeg_avi`, never video files. Qt Multimedia (FFmpeg plugin) and Qt Pdf (PDF previews: `QPdfView` over a `QPdfDocument` read from bytes the load job read, never from a path on the UI thread) are required: `aqt ... -m qtmultimedia qtpdf`.
+  `fixtures::mjpeg_avi`, never video files. Qt Multimedia (FFmpeg plugin) and Qt Pdf (PDF previews: `QPdfView` over a `QPdfDocument` read from bytes the load job read, never from a path on the UI thread) are required: `aqt ... -m qtmultimedia qtpdf qtshadertools`.
 - C++ search: `core/search_results` (texts, columns, order) + `ui/search_window` (one job per search whose listener
   queues results and posts one drain at a time; the window drops the run on stop, restart and destruction). Result
   commands call `MainWindow`'s owner-taking `rename` / `delete_paths` / `show_properties`. Tests hold a walk with
@@ -204,6 +216,13 @@ C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → les
   doubles with `chars::from_chars` and make file times with `file_time::to_file_clock` (Apple's libc++ lacks both std
   ones). Never destroy a mutex/condvar a thread may still wake from (Darwin aborts): share it. Mac keys go through
   `ui/mac_keys`. macOS is verified in CI only (`CPP.md` → "macOS").
+- C++ tree sections (C++ only): Recent files is always the tree's first row (above Quick access), so count tree rows
+  from `quick_header()->row()`, never from 0. It merges fileEm's own opens with the desktop's `recently-used.xbel`
+  (`platform/recent_system`, read in a job); tests never read the user's list (`qt_app()` and the BDD runner install
+  an empty reader). Picking a recent file only previews it (`MainWindow::preview_recent`); it never moves the tab.
+- C++ 3D preview (C++ only): `ui/model_view` draws through QRhi with shaders baked by Qt Shader Tools (`qtshadertools`
+  in `aqt` and CI); the offscreen platform has no QRhi, so tests use `ModelView::set_headless_for_tests` and the real
+  GPU check is the hidden `[.gpu]` test (`FILEEM_TEST_QPA=wayland` or `xcb`, run by hand on a display).
 - Regression tests must fail without the fix: check by reverting it once (a test that only
   passes by timing, like a row already gone, doesn't count). Click through the window system
   (`QTest::mouseClick(QWindow*, ...)`) when modality matters; widget clicks bypass it.

@@ -26,17 +26,22 @@ add_executable(fileem_unit_tests
     nav_history_test.cpp
     names_test.cpp
     model3mf_test.cpp
+    orbit_camera_test.cpp
     natural_order_test.cpp
     outlook_msg_test.cpp
     packaging_test.cpp
     places_test.cpp
     preview_pane_test.cpp
     preview_test.cpp
+    preview_lines_test.cpp
+    syntax_test.cpp
+    docx_test.cpp
     properties_test.cpp
     psd_reader_test.cpp
     raw_reader_test.cpp
     rotate_test.cpp
     search_history_test.cpp
+    recent_files_test.cpp
     search_results_test.cpp
     ui_search_test.cpp
     ui_bookmarks_test.cpp

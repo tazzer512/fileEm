@@ -343,6 +343,8 @@ TEST_CASE("the menus carry Java's icons", "[icons][ui]") {
         ui::menu::tree_menu({ui::menu::TreeKind::Bookmark, "/x/d", false, false, false, false}, env),
         ui::menu::tree_menu({ui::menu::TreeKind::Volume, "/media/u", true}, env),
         ui::menu::bookmarks_header_menu(),
+        ui::menu::recent_header_menu(),
+        ui::menu::recent_file_menu(),
     };
     env.bookmarked = true;
     menus.push_back(ui::menu::file_menu({{"/x/d", true}}, "/x", env));

@@ -1,6 +1,7 @@
 // 3MF models (C++ only): reading the meshes and the build, drawing them, and reading entries out of the ZIP.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
 #include <fstream>
 #include <map>
 
@@ -166,4 +167,55 @@ TEST_CASE("ZIP entries are read by name without case, and never past the limit",
     std::ofstream(not_zip) << "not a zip";
     CHECK_FALSE(ops::zip_entries::names(not_zip));
     CHECK_FALSE(ops::zip_entries::read(not_zip, "x", 100));
+}
+
+// ---- the 3D view's geometry (bake) ----
+
+TEST_CASE("a baked 3MF scene holds every placed copy, centred, in chunks that keep only their own vertices",
+          "[3mf][3d]") {
+    fixtures::ThreeMfSpec spec;
+    spec.boxes = {{10, 20, 30, 0, 0, 0}, {10, 10, 10, 40, 0, 0}};  // 12 triangles each, x from 0 to 50
+    const auto m = model3mf::read(parts_of(fixtures::threemf_parts(spec)));
+    REQUIRE(m);
+    const model3mf::Scene whole = model3mf::bake(*m);
+    CHECK(whole.triangles == 24);
+    REQUIRE(whole.chunks.size() == 1);
+    CHECK(whole.chunks[0].indices.size() == 72);
+    CHECK(whole.chunks[0].positions.size() == 16 * 3);  // 8 corners per box, each placed once
+    CHECK(whole.center[0] == Catch::Approx(25));
+    CHECK(whole.center[1] == Catch::Approx(10));
+    CHECK(whole.center[2] == Catch::Approx(15));
+    CHECK(whole.radius == Catch::Approx(std::sqrt(50.0 * 50 + 20 * 20 + 30 * 30) / 2));
+    // centred: the box spans -25 .. 25 in x
+    float lo = 1e9f, hi = -1e9f;
+    for (std::size_t k = 0; k < whole.chunks[0].positions.size(); k += 3) {
+        lo = std::min(lo, whole.chunks[0].positions[k]);
+        hi = std::max(hi, whole.chunks[0].positions[k]);
+    }
+    CHECK(lo == Catch::Approx(-25));
+    CHECK(hi == Catch::Approx(25));
+
+    // five triangles per chunk: 24 triangles in 5 chunks, every index within its own chunk's vertices
+    const model3mf::Scene split = model3mf::bake(*m, 5);
+    CHECK(split.triangles == 24);
+    CHECK(split.chunks.size() == 5);
+    for (const auto& c : split.chunks) {
+        CHECK(c.indices.size() <= 15);
+        for (const std::uint32_t i : c.indices) {
+            CHECK(i < c.positions.size() / 3);
+        }
+    }
+}
+
+TEST_CASE("baking refuses more placed triangles than the 3D view takes, and stops when asked", "[3mf][3d]") {
+    model3mf::Model m;
+    m.meshes.push_back({{0, 0, 0, 1, 0, 0, 0, 1, 0}, {0, 1, 2}});
+    // one triangle placed past the limit: refused before anything is copied
+    m.instances.resize(model3mf::MAX_SHOWN_TRIANGLES + 1);
+    CHECK_THROWS_AS(model3mf::bake(m), std::runtime_error);
+
+    m.instances.resize(200'000);
+    std::stop_source stop;
+    stop.request_stop();
+    CHECK(model3mf::bake(m, model3mf::CHUNK_TRIANGLES, stop.get_token()).chunks.empty());
 }

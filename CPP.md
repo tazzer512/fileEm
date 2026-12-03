@@ -16,19 +16,20 @@ not signed with a Developer ID.
 ## Prerequisites
 
 - CMake 3.28+, Ninja, a C++20 compiler: GCC 13+, Clang 17+ (Linux) or MSVC 17.10+ (Windows).
-- Qt 6.8 or newer (Core, Widgets, Multimedia with its FFmpeg plugin, for video in the preview). Catch2 v3, minizip-ng, zlib-ng and OpenJPEG are fetched by CMake at pinned
+- Qt 6.8 or newer (Core, Widgets, Multimedia with its FFmpeg plugin, for video in the preview; Shader Tools at build
+  time only, for the 3D view's shaders). Catch2 v3, minizip-ng, zlib-ng and OpenJPEG are fetched by CMake at pinned
   tags (needs network and git on the first configure; no system zlib or minizip headers are used).
 - **Qt without sudo** (Linux and Windows): `pip install aqtinstall`, then
-  `aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtmultimedia qtpdf -O ~/Qt` (Windows:
-  `aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtmultimedia qtpdf -O %USERPROFILE%\Qt`; to add the module to
-  an existing install: `-m qtmultimedia qtpdf --noarchives`). CMake finds
+  `aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtmultimedia qtpdf qtshadertools -O ~/Qt` (Windows:
+  `aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtmultimedia qtpdf qtshadertools -O %USERPROFILE%\Qt`; to add the module to
+  an existing install: `-m qtmultimedia qtpdf qtshadertools --noarchives`). CMake finds
   `~/Qt/6.8.*/gcc_64` (or `msvc*_64`) by itself; otherwise set `QT_ROOT` (or `QT_ROOT_DIR`, which
   `install-qt-action` sets) or `CMAKE_PREFIX_PATH`.
 - **vcpkg instead** (`-DFILEEM_SYSTEM_QT=OFF`, with `CMAKE_TOOLCHAIN_FILE` of vcpkg): `vcpkg.json`
   lists the planned dependencies (qtbase, catch2, minizip-ng, openjpeg, zlib-ng). Building qtbase
   from source takes long without a binary cache, so CI uses the official Qt binaries.
 - macOS (Apple Silicon, macOS 13.3+: floating-point `std::to_chars` needs it): Xcode's command line tools, `brew install cmake ninja`, and Qt through aqtinstall:
-  `aqt install-qt mac desktop 6.8.3 clang_64 -m qtmultimedia qtpdf -O ~/Qt` (CMake finds `~/Qt/6.8.*/macos`).
+  `aqt install-qt mac desktop 6.8.3 clang_64 -m qtmultimedia qtpdf qtshadertools -O ~/Qt` (CMake finds `~/Qt/6.8.*/macos`).
 - Windows: configure from a "x64 Native Tools" / Developer prompt (the presets use `cl` + Ninja).
 - Linux, running the app: Qt's own libraries come with the aqtinstall download; the system needs
   `libxkbcommon`, `libfontconfig`, `libegl1`/`libgl1`.
@@ -284,8 +285,8 @@ scenario). Tabs are not drop targets (Java's neither); the grid views take drops
 Each tab has one of Explorer's eight views (Extra large / Large / Medium / Small icons, List, Details, Tiles, Content;
 view button, toolbar View menu, Ctrl+Shift+1..8, Ctrl+wheel). Details is the `FileTable`; the others are one `FileGrid`
 per tab, made on first use, that draws the table's items and uses its selection and focus models (so commands, status
-line, sorting and Space marking are the same everywhere). The view and sort buttons sit between the address bar and the
-filter; the bottom bar has the size controls (- / slider / +, shown for the icon views and Tiles: steps of x1.25 within
+line, sorting and Space marking are the same everywhere). The filter box (C++ only: left of the view and sort buttons,
+136.5% of a default text field: three times Java's, then 35% narrower) sits between the address bar and the view and sort buttons; the bottom bar has the size controls (- / slider / +, shown for the icon views and Tiles: steps of x1.25 within
 16-320 px, the slider's middle is the view's own size, a double-click on it resets). Sizes are kept per view and tab,
 the session keys are Java's (`<side>.tab.<i>.view` = `xl-icons`, `large-icons`, ..., `.size` = `large-icons:2,tiles:-0.5`).
 Icons of 48 px and up show thumbnails of images (PNG, JPEG, GIF, BMP, Photoshop, camera raw, JPEG 2000, Netpbm) decoded by
@@ -400,7 +401,9 @@ closable, movable = drag to reorder, a "+" corner button, middle-click closes, a
 closed; new tabs inherit the active tab's folder and view). `MainWindow` owns two sides in a `QSplitter` (`sides_`),
 the second hidden until F9 (`set_dual`; hiding it while active hands the focus to the left), the active side
 (`active_side()`, an accent line on top of it only in dual mode) follows focus changes and any mouse press in a side,
-Tab switches (`switch_side`, only from the list or tree), F5/F6 (`transfer_to_other`) ask `dialogs::ask_target`
+Tab and Shift+Tab (only from the list or tree; C++ only: `cycle_focus` goes round the left tree, the left files and the
+right files when the second side shows, back with Shift+Tab; a click into the right tree counts as between the left and
+the right files; Java's Tab only switched sides, `switch_side`), F5/F6 (`transfer_to_other`) ask `dialogs::ask_target`
 (prefilled with the other side's folder, all selected) and check the folder in a `Jobs` job before running the
 operation. The F-key bar (`build_function_bar`, buttons named `fkey-F2` ... `fkey-Tab`, text "F2 Rename") sends the
 command and puts the focus in the list first; F5/F6 are disabled without the second side; F3 toggles the preview (M12). `refresh_dirs` and `show_created` refresh every tab and tree on both sides. The window title is
@@ -531,6 +534,40 @@ Showing the window hands the activation back to the main window and keys pressed
 - **Text tools (C++ only)**: a word wrap button (`preview-wrap`, off by default, kept for the next file) and a find
   bar (`preview-find`: every match marked, Enter / Shift+Enter step round, Escape closes; it stays on for the next text
   file without taking the focus from the list).
+  A line filter (`preview-line-filter`: only the lines that match, `*` and `?`, never a regex, case ignored, anywhere in
+  the line; "12 of 340 lines"; cleared when another file shows, Escape shows every line again). Log files (`*.log`,
+  `*.log.<n>`) colour their lines by their first level word (`core/preview_lines` `log_level`: errors red, warnings
+  yellow, debug green; colours `log-error`, `log-warning`, `log-debug` in `ui/mdi`'s defaults, which a theme may
+  retint). Programming languages and formats are coloured by syntax (`core/syntax`: the language by file name or
+  extension, a line scanner with a state for what goes on to the next line: block comments, Python's and TOML's triple
+  quotes, JavaScript templates, XML comments, CDATA and tags; C/C++, C#, Java, Kotlin, Scala, Groovy, JavaScript,
+  TypeScript, Go, Rust, Swift, Dart, PHP, CSS/SCSS, Python, Ruby, Lua, shell, PowerShell, batch, SQL, CMake, Makefile,
+  Dockerfile, ignore files; JSON keys, YAML, properties / INI / systemd units / .env, TOML, XML / HTML / SVG; colours
+  `syntax-comment`, `-string`, `-number`, `-keyword`, `-literal`, `-key`, `-tag`, `-attribute`, `-section`, `-meta` in
+  `ui/mdi`'s defaults). One highlighter (`TextHighlighter`) does both; one button (`preview-colours`, the palette, its
+  tooltip naming the language) switches them, on by default and kept. Markdown files show rendered by default
+  (`preview-markdown` switches to the text and back, kept; GitHub dialect, links not followed, nothing loaded).
+  The text's zoom is kept for the next text file.
+- **Quick edit (C++ only)**: `preview-edit` makes a text file editable (not a truncated one, not one whose lines end
+  in more than one way, not an Outlook message); Save or Ctrl+S saves, Cancel and Escape ask before dropping changes.
+  It works while the line filter shows some lines too: the edited view's lines go back among the hidden ones
+  (`preview::merge_filtered_edit`: unchanged shown lines are found again, changed ones replace theirs in place, new
+  ones follow the shown line above them, hidden lines stay as and where they are), so the save always writes the whole
+  file; another filter while editing is made from the edited whole text. The save (`PreviewWindow::save_text`, an I/O
+  job) reads the file again and refuses when it no longer reads as what was opened, then writes the edited text in the
+  file's own encoding (UTF-8 with or without its byte order mark, or Latin-1, refusing characters Latin-1 lacks) and
+  line ends (`preview::encode_edit`) through `ops::rewrite_file` (temp sibling, flushed, renamed). The editor's raw text
+  is used (`toPlainText` would turn non-breaking spaces into spaces). While there are unsaved changes, selecting another
+  item asks (once) whether to discard them (Discard shows the selection, Cancel keeps the edited file), and switching
+  the preview off, closing its window or quitting asks first.
+- **Word documents (C++ only)**: `preview::Kind::Word` (`docx docm dotx dotm`; not the old binary `.doc`).
+  `core/docx` reads `word/document.xml` through `ops::zip_entries` with a small XML pull reader: paragraphs, bold /
+  italic / underline / strikethrough runs, tabs and line breaks, headings by the paragraph styles' names in
+  `styles.xml` (localised ids such as "Kop1" work; "Title" and outline levels too), bullet and numbered lists from
+  `numbering.xml` (nested), tables; pictures show as "[picture]", deleted text is left out, `mc:Fallback` skipped. It
+  gives HTML for the rich text view (`PreviewPane::show_document`, the Markdown view and its rendered / text button,
+  with a Word icon) and plain text (cells split by tabs) for the text view, find and the line filter. Read-only;
+  bounded (`MAX_PART_BYTES` per part, `MAX_TEXT_BYTES` of text, then truncated).
 - **PDF (C++ only)**: `preview::Kind::Pdf`; the load job reads the file (up to `MAX_PDF_BYTES`, 256 MB) and the pane
   hands the bytes to a `QPdfDocument` in a `QPdfView` (Qt Pdf: `aqt ... -m qtpdf`; its libraries are deployed like the
   others, it has no plugins): pages one below the other, fitted to the width, the zoom buttons and Ctrl+wheel, the page
@@ -541,9 +578,25 @@ Showing the window hands the activation back to the main window and keys pressed
   `fixtures::outlook_msg` and cut and flip them.
 - **3MF (C++ only)**: `preview::Kind::Model3d`; `core/model3mf` reads the package's model parts through
   `ops::zip_entries` (start part from `_rels/.rels`, components in other parts as Bambu Studio and PrusaSlicer write
-  them, build transforms, units) and draws a shaded view (z-buffer, 2x supersampling, `MODEL_SIDE` 1600 px) shown as a
-  picture; the information popup has objects, triangles, size in mm and the metadata. A model it can't draw falls back
-  to the package's own `Metadata/*.png`. Tests use `fixtures::threemf` (stored ZIP, boxes).
+  them, build transforms, units); the information popup has objects, triangles, size in mm and the metadata. The model
+  shows in an interactive 3D view on the graphics card (`ui/model_view`, a `QRhiWidget`: Direct3D 11 on Windows, Metal
+  on macOS, OpenGL on Linux; made on first use, since it turns its whole window into one drawn through the card): drag
+  turns it, the wheel zooms towards the cursor, right / middle drag or Shift+drag pans, a double-click (or Fit) shows it
+  whole again, the zoom buttons zoom around the middle (no 100%, no Save). A row of 3D controls of its own
+  (`preview-3d-tools`, only for a model, in place of the picture's rotate buttons): turn left / right and tilt by 15°
+  (`orbit::tilt`), pan by a tenth of the view, and the standard views in the cube's menu (Front, Back, Left, Right, Top,
+  Bottom, `orbit::look_from`; "3D" is the starting view). The camera is `core/orbit_camera` (no Qt: orbit about a target, Z up, pitch within 89°,
+  perspective with near/far around the bounding sphere, OpenGL clip space corrected by `clipSpaceCorrMatrix`). The load
+  job bakes the placed copies into chunks of at most `CHUNK_TRIANGLES` (`model3mf::bake`: centred, each chunk only its
+  own vertices; refused past `MAX_SHOWN_TRIANGLES`); the shaders (`ui/shaders/model.vert/.frag`, compiled by
+  `qt_add_shaders`: Qt Shader Tools at build time, `aqt ... -m qtshadertools`) shade flat from the screen-space
+  derivatives of the view position, both sides lit, in the software picture's blue-grey. When the card can't be used
+  (`renderFailed`, a buffer refused) `ModelView::gpu_failed()` holds for the session and the file loads again as the
+  shaded picture, its summary ending "picture only (no 3D graphics)" (z-buffer, 2x supersampling, `MODEL_SIDE` 1600 px). A model it can't draw falls back to the package's
+  own `Metadata/*.png`. Tests use `fixtures::threemf` (stored ZIP, boxes); the offscreen platform has no QRhi at all, so
+  the UI tests use `ModelView::set_headless_for_tests` (the view stays without drawing) for the mouse and buttons, and the
+  fallback test runs the real failure. The drawing itself is checked by hand on a display:
+  `FILEEM_TEST_QPA=xcb build/<preset>/tests/unit/fileem_unit_tests "[.gpu]"` (`FILEEM_GPU_SHOT=<png>` keeps the frame).
 - **Tests**: `preview_pane_test` (`[preview]`, `[video]`), the 14 scenarios of `ui/preview` (`steps/ui_preview_steps.cpp`);
   `rotate_test` (`[rotate]`, `[exif]`, `[info]`, `[rewrite]`: all eight orientations against `img::oriented`, crafted
   Exif blocks in both byte orders, hostile offsets, failed and read-only rewrites).
@@ -556,19 +609,22 @@ Right click (or Menu key / Shift+F10, at the focused row) opens the file menu of
 on empty space; the tree has one per item. The rules are `ui/menu_model` (no Qt; unit tests in `ui_menus_test.cpp`):
 a file, a folder, one zip, several items, the empty space, a tree folder, Quick access, a bookmark, a drive. Shortcuts
 (Quick access, bookmarks, drives) never offer cut, rename, delete or duplicate; drives not even Copy and Compress.
-`ui/context_menu` renders items into a `QMenu` (labels literal: `&` is doubled, shortcut hints after a tab) and the
-window maps item ids to commands (`run_file_command`, `run_tree_command`, shared ones in `run_common_command`).
-A menu is built per request by a provider (`FileTable::set_menu_provider`, `FolderTree::set_menu_provider`, set
-through `ExplorerSide::set_menus`), never filled in a showing handler. A right click selects the row it hits unless
-it is selected already, clears the selection on empty space; in the tree it never selects or navigates and the item
-is outlined while the menu is open. Commands: Duplicate, Compress / Extract here / Extract to folder (the result is
-selected), Paste into folder, Copy path, Open in new tab / other side / terminal, Show in file manager, Copy / Move to
-other side (enabled with the second side), New > Folder / Text file, Sort by, Show hidden files, bookmarks
-(`MainWindow::bookmarks()`, Ctrl+D). Rename moves the tabs of both sides and the bookmarks. Disabled until their
-milestones: Search in folder (M13), Eject (M14); the View submenu has the eight views since M11.
-Paste is left out of a file's menu while the clipboard has no files (as in Java); the empty-space and tree menus show it disabled. Ctrl+D toggles the folder's bookmark from any focus.
-Test steps: `tests/bdd/steps/ui_menu_steps.cpp` read menus two ways: the model (`the file menu offers ...`, no popup)
-and the `QMenu` a real right click opened (`I choose ... in the menu of ...`; `Driver::right_click_row`).
+The search results' menu also has Open in terminal (C++ only: in the result's folder, or in a folder result itself).
+
+**Recent files (C++ only)**: the tree's first section, always there (a muted "Files you open appear here" row,
+`TreeNode::Kind::Note`, while it is empty). It merges two lists newest first (`RecentFiles::merged`, at most 15):
+the files opened from fileEm (the list's Open / Enter / double-click, search results, the section itself; the last 10
+with their times, session `recent.files.<i>` / `recent.times.<i>`) and the desktop's own list
+(`platform/recent_system`: freedesktop's `recently-used.xbel` in `$XDG_DATA_HOME` or `~/.local/share`, which GNOME and
+KDE Plasma programs write, parsed by `recent::parse_xbel`; files that no longer exist are left out; none on Windows
+and macOS yet), read in a job at start, after each open and every minute. Remove and Clear never touch the desktop's
+file: a removed entry is remembered as hidden (`recent.hidden.<i>`, until it is opened here again) and Clear hides the
+desktop's entries up to then (`recent.cleared`). `MainWindow::recent_changed` updates both trees, `open_file` opens
+and records. Picking an entry selects it in the section and previews it (`FolderTree::recent_picked` →
+`MainWindow::preview_recent`, the entry read in a job; a newer pick in the list wins); the tab stays where it is. A
+double-click or Enter opens it; Open containing folder shows it selected in its folder. Its menu: Open, Open containing folder, Open in terminal,
+Remove from recent files, Clear recent files, Copy path, Properties; the header's menu: Clear recent files. Tests never
+read the user's list: `qt_app()` and the BDD runner install an empty one (`recent_system::set_reader_for_tests`).
 
 ## CI
 

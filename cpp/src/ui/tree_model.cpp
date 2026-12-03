@@ -9,6 +9,7 @@
 #include <mutex>
 #include <unordered_map>
 
+#include "core/file_types.h"
 #include "core/formats.h"
 #include "core/fs_util.h"
 #include "core/listing.h"
@@ -17,6 +18,10 @@
 #include "ui/qt_text.h"
 
 namespace fileem::ui {
+
+namespace {
+constexpr const char* kRecentHint = "Files you open appear here";
+}
 
 namespace fs = std::filesystem;
 
@@ -80,6 +85,14 @@ TreeModel::TreeModel(Services& services, std::function<bool()> show_hidden, QObj
     auto quick = std::make_unique<TreeNode>(TreeNode::Kind::Header, fs::path(), "Quick access");
     auto volumes = std::make_unique<TreeNode>(TreeNode::Kind::Header, fs::path(),
                                               platform::volumes::section_title(os::is_windows()));
+    // C++ only: Recent files, always first (filled by set_recent; a hint row while empty)
+    auto recent = std::make_unique<TreeNode>(TreeNode::Kind::Header, fs::path(), "Recent files");
+    recent->icon = "mdi2h-history";
+    recent_header_ = recent.get();
+    recent->parent = root_.get();
+    root_->children.push_back(std::move(recent));
+    recent_header_->children.push_back(std::make_unique<TreeNode>(TreeNode::Kind::Note, fs::path(), kRecentHint));
+    recent_header_->children.back()->parent = recent_header_;
     quick->icon = "mdi2s-star";
     volumes->icon = "mdi2l-laptop";
     quick_header_ = quick.get();
@@ -137,7 +150,7 @@ bool TreeModel::hasChildren(const QModelIndex& parent) const {
 
 Qt::ItemFlags TreeModel::flags(const QModelIndex& index) const {
     const TreeNode* n = node(index);
-    if (!index.isValid() || !n->is_folder()) {
+    if (!index.isValid() || !(n->is_folder() || n->kind == TreeNode::Kind::Recent)) {
         return Qt::ItemIsEnabled;  // headers and "Loading..." rows can't be selected
     }
     return Qt::ItemIsEnabled | Qt::ItemIsSelectable;
@@ -181,6 +194,11 @@ QVariant TreeModel::data(const QModelIndex& index, int role) const {
     switch (role) {
         case Qt::DisplayRole:
             return n->kind == TreeNode::Kind::Loading ? QStringLiteral("Loading…") : qstr(n->label);
+        case Qt::ForegroundRole:
+            if (n->kind == TreeNode::Kind::Note) {
+                return mdi::color("muted");  // a hint, not an item
+            }
+            return {};
         case Qt::DecorationRole:
             // Java's TreeNode icons and colour classes
             switch (n->kind) {
@@ -194,6 +212,10 @@ QVariant TreeModel::data(const QModelIndex& index, int role) const {
                     return mdi::for_category(file_types::Category::Folder);
                 case TreeNode::Kind::Bookmark:
                     return mdi::icon("mdi2b-bookmark", "icon-bookmark");
+                case TreeNode::Kind::Recent: {
+                    const std::string name = fs_util::to_utf8(n->path.filename());
+                    return mdi::for_category(file_types::category(file_types::extension(name, false), false));
+                }
                 default:
                     return {};
             }
@@ -471,10 +493,7 @@ void TreeModel::set_bookmarks(const std::vector<std::pair<fs::path, std::string>
         wanted.push_back(b.first);
     }
     if (!wanted.empty() && !bookmarks_shown()) {  // in first (empty), so the rows below arrive as model inserts
-        beginInsertRows({}, 1, 1);
-        detached_bookmarks_->parent = root_.get();
-        root_->children.insert(root_->children.begin() + 1, std::move(detached_bookmarks_));
-        endInsertRows();
+        attach_section(detached_bookmarks_, quick_header_->row() + 1);
     }
     if (bookmarks_shown()) {
         sync_children(
@@ -491,13 +510,50 @@ void TreeModel::set_bookmarks(const std::vector<std::pair<fs::path, std::string>
             });
     }
     if (wanted.empty() && bookmarks_shown()) {  // out last, once its rows went as model removals
-        const int row = bookmarks_header_->row();
-        forget(bookmarks_header_);
-        beginRemoveRows({}, row, row);
-        detached_bookmarks_ = std::move(root_->children[static_cast<std::size_t>(row)]);
-        root_->children.erase(root_->children.begin() + row);
-        detached_bookmarks_->parent = nullptr;
+        detach_section(detached_bookmarks_, bookmarks_header_);
+    }
+}
+
+void TreeModel::attach_section(std::unique_ptr<TreeNode>& detached, int row) {
+    beginInsertRows({}, row, row);
+    detached->parent = root_.get();
+    root_->children.insert(root_->children.begin() + row, std::move(detached));
+    endInsertRows();
+}
+
+void TreeModel::detach_section(std::unique_ptr<TreeNode>& detached, TreeNode* header) {
+    const int row = header->row();
+    forget(header);
+    beginRemoveRows({}, row, row);
+    detached = std::move(root_->children[static_cast<std::size_t>(row)]);
+    root_->children.erase(root_->children.begin() + row);
+    detached->parent = nullptr;
+    endRemoveRows();
+}
+
+void TreeModel::set_recent(const std::vector<fs::path>& files) {
+    auto& rows = recent_header_->children;
+    const bool hint = rows.size() == 1 && rows[0]->kind == TreeNode::Kind::Note;
+    const QModelIndex header = index_of(recent_header_);
+    if (hint && files.empty()) {
+        return;  // the hint stays
+    }
+    if (hint && !files.empty()) {  // the hint goes before the files come
+        beginRemoveRows(header, 0, 0);
+        rows.clear();
         endRemoveRows();
+    }
+    sync_children(
+        recent_header_, files,
+        [&](std::size_t i) {
+            return std::make_unique<TreeNode>(TreeNode::Kind::Recent, files[i], fs_util::to_utf8(files[i].filename()));
+        },
+        [](TreeNode&, std::size_t) {});
+    if (files.empty() && rows.empty()) {
+        beginInsertRows(header, 0, 0);
+        rows.push_back(std::make_unique<TreeNode>(TreeNode::Kind::Note, fs::path(), kRecentHint));
+        rows.back()->parent = recent_header_;
+        endInsertRows();
     }
 }
 

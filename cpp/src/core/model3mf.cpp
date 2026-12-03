@@ -638,4 +638,87 @@ Picture render(const Model& model, int side, std::stop_token stop) {
     return pic;
 }
 
+Scene bake(const Model& model, std::size_t chunk_triangles, std::stop_token stop) {
+    if (model.triangles() > MAX_SHOWN_TRIANGLES) {
+        throw std::runtime_error("too many triangles to show");
+    }
+    chunk_triangles = std::max<std::size_t>(1, chunk_triangles);
+    Scene scene;
+    // the bounding box of what is placed
+    std::array<double, 3> lo{}, hi{};
+    bool any = false;
+    for (const Instance& in : model.instances) {
+        const auto& v = model.meshes[in.mesh].vertices;
+        for (std::size_t k = 0; k + 2 < v.size(); k += 3) {
+            const auto p = apply(in.transform, v[k], v[k + 1], v[k + 2]);
+            for (std::size_t d = 0; d < 3; ++d) {
+                lo[d] = any ? std::min(lo[d], p[d]) : p[d];
+                hi[d] = any ? std::max(hi[d], p[d]) : p[d];
+            }
+            any = true;
+        }
+    }
+    if (!any) {
+        return scene;
+    }
+    double diagonal = 0;
+    for (std::size_t d = 0; d < 3; ++d) {
+        scene.center[d] = (lo[d] + hi[d]) / 2;
+        diagonal += (hi[d] - lo[d]) * (hi[d] - lo[d]);
+    }
+    scene.radius = std::sqrt(diagonal) / 2;
+
+    // each copy's triangles, its vertices placed and numbered per chunk (a vertex goes into a chunk once)
+    constexpr std::uint32_t NONE = std::numeric_limits<std::uint32_t>::max();
+    std::vector<std::uint32_t> slot;      // mesh vertex -> its index in the current chunk, or NONE
+    std::vector<std::uint32_t> touched;   // the slots set for the current chunk and copy, to clear them again
+    Chunk chunk;
+    const auto clear_slots = [&] {
+        for (const std::uint32_t v : touched) {
+            slot[v] = NONE;
+        }
+        touched.clear();
+    };
+    const auto finish_chunk = [&] {
+        if (!chunk.indices.empty()) {
+            scene.triangles += chunk.indices.size() / 3;
+            scene.chunks.push_back(std::move(chunk));
+        }
+        chunk = Chunk{};
+        clear_slots();
+    };
+    std::size_t done = 0;
+    for (const Instance& in : model.instances) {
+        const Mesh& mesh = model.meshes[in.mesh];
+        const std::size_t vertices = mesh.vertices.size() / 3;
+        if (slot.size() < vertices) {
+            slot.resize(vertices, NONE);
+        }
+        for (std::size_t t = 0; t + 2 < mesh.triangles.size(); t += 3) {
+            if ((++done & 0xFFFF) == 0 && stop.stop_requested()) {
+                return {};
+            }
+            if (chunk.indices.size() / 3 >= chunk_triangles) {
+                finish_chunk();
+            }
+            for (std::size_t k = 0; k < 3; ++k) {
+                const std::uint32_t v = mesh.triangles[t + k];
+                if (slot[v] == NONE) {
+                    slot[v] = static_cast<std::uint32_t>(chunk.positions.size() / 3);
+                    touched.push_back(v);
+                    const auto p = apply(in.transform, mesh.vertices[v * 3], mesh.vertices[v * 3 + 1],
+                                         mesh.vertices[v * 3 + 2]);
+                    chunk.positions.insert(chunk.positions.end(), {static_cast<float>(p[0] - scene.center[0]),
+                                                                    static_cast<float>(p[1] - scene.center[1]),
+                                                                    static_cast<float>(p[2] - scene.center[2])});
+                }
+                chunk.indices.push_back(slot[v]);
+            }
+        }
+        clear_slots();  // the next copy places the vertices differently
+    }
+    finish_chunk();
+    return scene;
+}
+
 }  // namespace fileem::model3mf

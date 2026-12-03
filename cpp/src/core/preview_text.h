@@ -10,7 +10,7 @@
 
 namespace fileem::preview {
 
-enum class Kind { Image, Psd, Raw, ImageIo, Video, Pdf, Mail, Model3d, Text, Folder, Other };
+enum class Kind { Image, Psd, Raw, ImageIo, Video, Pdf, Mail, Model3d, Word, Text, Folder, Other };
 
 /// PDFs are read whole into memory for the preview up to this size; bigger ones only get their facts.
 inline constexpr std::size_t MAX_PDF_BYTES = 256 * 1024 * 1024;
@@ -21,6 +21,10 @@ inline constexpr std::size_t MAX_TEXT_BYTES = 256 * 1024;
 /// The kind judged from the name alone (`extension` lower case, may be empty). Unknown files are
 /// Other; read_text may still find text in them.
 Kind kind_of(std::string_view extension, bool directory);
+
+/// Markdown files (`extension` lower case: md, markdown, mdown, mkd, mkdn): the preview shows them rendered, with a
+/// button back to the text (C++ only).
+bool is_markdown(std::string_view extension);
 
 /// Text read for the preview: the content (UTF-8) and whether the file is longer than what was read.
 struct Text {

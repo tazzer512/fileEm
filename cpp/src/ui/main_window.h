@@ -12,6 +12,7 @@
 #include <QSplitter>
 #include <QToolBar>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -23,6 +24,7 @@
 
 #include "core/autosave.h"
 #include "core/bookmarks.h"
+#include "core/recent_files.h"
 #include "core/search_history.h"
 #include "core/jobs.h"
 #include "platform/volumes.h"
@@ -143,6 +145,8 @@ public:
     /// "Copy path": the paths as text on the clipboard, one per line.
     void copy_paths(const std::vector<std::filesystem::path>& paths);
     void open_terminal(const std::filesystem::path& dir);
+    /// Tab / Shift+Tab: the focus goes round the tree, the files and the second side's files (when it shows).
+    void cycle_focus(bool back);
     void reveal(const std::filesystem::path& p);
     /// Ctrl+D's toggle: bookmarks the folder, or removes its bookmark.
     void toggle_bookmark(const std::filesystem::path& dir);
@@ -208,6 +212,15 @@ public:
     std::vector<SearchWindow*> searches() const;
     /// The last search patterns, shared by every search window.
     SearchHistory& search_history() { return *search_history_; }
+    RecentFiles& recent_files() { return *recent_; }
+    /// Opens a file with its program and puts it first in the recent files (C++ only). `on_error` gets the reason.
+    void open_file(const std::filesystem::path& file, std::function<void(const std::string&)> on_error);
+    /// Reads the desktop's recent files again (in a job; the section follows when they changed).
+    void load_system_recent();
+    /// Previews a recent file picked in `side`'s tree (read in a job), without moving the tab.
+    void preview_recent(ExplorerSide* side, const std::filesystem::path& file);
+    /// A command of a recent file's menu (or the Recent files header's, `file` empty).
+    void run_recent_command(const std::string& id, ExplorerSide* side, const std::filesystem::path& file);
 
     // ---- context menus (built per request; the model is ui/menu_model) ----
     /// What a right click in the tab's list offers right now: the selection's menu, or the folder's when
@@ -309,6 +322,8 @@ private:
     QAction* add_action(const QString& name, const QString& text, const QIcon& icon, const QString& tip);
     void start_volumes(platform::volumes::VolumeMonitor::Lister lister, std::chrono::milliseconds interval);
     void bookmarks_changed();
+    /// The recent files changed: both trees show them.
+    void recent_changed();
     void ejecting_changed();
     void eject_finished(const std::vector<std::filesystem::path>& roots);
     /// Runs `then` once no tab of `tabs` shows a folder on `roots`, or after `tries` x 100 ms.
@@ -319,6 +334,7 @@ private:
     bool show_hidden_ = false;
     std::unique_ptr<Bookmarks> bookmarks_;
     bool quit_confirmed_ = false;
+    bool discard_edits_confirmed_ = false;  // quitting drops the preview's unsaved edit (asked)
     bool stopping_ = false;
     bool abandoned_ = false;
     std::chrono::milliseconds quit_timeout_{15000};
@@ -327,6 +343,13 @@ private:
     std::vector<QPointer<PropertiesWindow>> properties_;
     std::vector<QPointer<SearchWindow>> searches_;
     std::unique_ptr<SearchHistory> search_history_;
+    std::unique_ptr<RecentFiles> recent_;
+    /// The desktop's recent files as last read (platform/recent_system, in a job), merged into the section.
+    std::vector<RecentEntry> system_recent_;
+    JobHandle recent_job_;
+    bool recent_reading_ = false;
+    std::uint64_t recent_preview_ = 0;  // the latest recent-file preview; older reads are dropped
+    QTimer* recent_timer_ = nullptr;
     std::vector<JobHandle> target_jobs_;
     QPointer<QDialog> quit_dialog_;
     std::optional<std::chrono::steady_clock::time_point> terminate_deadline_;

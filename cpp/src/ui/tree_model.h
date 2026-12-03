@@ -33,7 +33,7 @@ enum TreeRole {
 };
 
 struct TreeNode {
-    enum class Kind { Header, Quick, Volume, Folder, Loading, Bookmark };
+    enum class Kind { Header, Quick, Volume, Folder, Loading, Bookmark, Recent, Note };  // C++ only: Recent (a file), Note (a hint row)
 
     TreeNode(Kind k, std::filesystem::path p, std::string l) : kind(k), path(std::move(p)), label(std::move(l)) {}
     ~TreeNode();
@@ -93,6 +93,8 @@ public:
     /// The Bookmarks header: in the tree (row 1) only while there are bookmarks.
     TreeNode* bookmarks_header() const { return bookmarks_header_; }
     bool bookmarks_shown() const { return bookmarks_header_->parent != nullptr; }
+    /// The Recent files header (C++ only): always first in the tree; while it has no files, a hint row.
+    TreeNode* recent_header() const { return recent_header_; }
     /// The first loaded folder item showing `dir` (Quick access items too), or null. Items in the Bookmarks section
     /// count only when no other item shows it: a bookmark is a shortcut to a folder, not the folder's own item.
     TreeNode* find(const std::filesystem::path& dir) const;
@@ -105,6 +107,8 @@ public:
     void set_volumes(const std::vector<platform::Volume>& volumes);
     /// Mirrors the bookmark list (label = the bookmark's name); the section leaves the tree while it is empty.
     void set_bookmarks(const std::vector<std::pair<std::filesystem::path, std::string>>& bookmarks);
+    /// Mirrors the recent files (newest first); with none the section shows "Files you open appear here".
+    void set_recent(const std::vector<std::filesystem::path>& files);
     /// The drives' eject state changed: redraws them and starts or stops the watches (a watch can keep a drive busy).
     void ejecting_changed();
     /// The folders being watched now (their watch asked for or registered).
@@ -150,6 +154,10 @@ private:
     TreeNode* bookmarks_header_ = nullptr;
     /// Owns the Bookmarks header while it is out of the tree.
     std::unique_ptr<TreeNode> detached_bookmarks_;
+    TreeNode* recent_header_ = nullptr;
+    /// Puts a detached section header into the tree at `row`, or takes it out (keeping it in `detached`).
+    void attach_section(std::unique_ptr<TreeNode>& detached, int row);
+    void detach_section(std::unique_ptr<TreeNode>& detached, TreeNode* header);
     TreeNode* current_ = nullptr;
     TreeNode* context_ = nullptr;
     TreeNode* drop_ = nullptr;

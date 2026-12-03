@@ -34,6 +34,8 @@ public:
     void sync_volumes(const std::vector<platform::Volume>& volumes);
     /// Mirrors the bookmarks (path, name) in their own section, shown only while there are any.
     void sync_bookmarks(const std::vector<std::pair<std::filesystem::path, std::string>>& bookmarks);
+    /// Mirrors the recent files in their section at the top (C++ only), shown only while there are any.
+    void sync_recent(const std::vector<std::filesystem::path>& files);
     /// The drives' eject state changed (redraw, watches).
     void ejecting_changed() { model_->ejecting_changed(); }
     /// The eject button of a removable drive's row, in viewport coordinates; empty when it has none or is scrolled away.
@@ -71,6 +73,10 @@ public:
 
 signals:
     void navigate_requested(const std::filesystem::path& dir);
+    /// A recent file was picked (C++ only): it is previewed; the tab doesn't move.
+    void recent_picked(const std::filesystem::path& file);
+    /// A recent file was double-clicked or Enter was pressed on it: it opens.
+    void open_file_requested(const std::filesystem::path& file);
     void open_in_new_tab_requested(const std::filesystem::path& dir);
     /// The eject button of a drive was pressed.
     void eject_requested(const std::filesystem::path& root, const std::string& label);
@@ -125,6 +131,7 @@ private:
     /// The folder a press armed for a file drag (cleared by the release or when the drag starts).
     std::optional<std::filesystem::path> drag_path_;
     QPoint press_pos_;
+    bool recent_opened_ = false;
 };
 
 }  // namespace fileem::ui

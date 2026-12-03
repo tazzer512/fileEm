@@ -15,7 +15,13 @@
 #include <QPdfView>
 #include <QPlainTextEdit>
 #include <QWheelEvent>
+#include <QSet>
+#include <QMenu>
 #include <QTest>
+#include <QTextBlock>
+#include <QTextCursor>
+#include <QPushButton>
+#include <QTextBrowser>
 #include <QMediaPlayer>
 #include <QSlider>
 #include <QToolButton>
@@ -27,6 +33,8 @@
 
 #include "../fixtures/fixtures_qt.h"
 #include "core/fs_util.h"
+#include "core/model3mf.h"
+#include "core/preview_text.h"
 #include "core/preview_zoom.h"
 #include "core/session.h"
 #include "qt_app.h"
@@ -37,6 +45,8 @@
 #include "ui/main_window.h"
 #include "ui/properties_window.h"
 #include "ui/preview_window.h"
+#include "ui/mdi.h"
+#include "ui/model_view.h"
 #include "ui/video_view.h"
 
 #ifndef _WIN32
@@ -637,6 +647,495 @@ TEST_CASE("Ctrl+wheel zooms text by the same steps as the buttons", "[ui][qt][pr
     CHECK(f.pane().zoom() == pv::MIN_ZOOM);
 }
 
+// C++ only (asked for 2026-12-02): the size text was read at stays for the next text file; Fit goes back to normal.
+TEST_CASE("the text's zoom is kept for the next text file", "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "a.txt", "first");
+    write(f.dir / "b.txt", "second");
+    f.start();
+    f.on();
+    f.select("a.txt");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("first"); }));
+    f.pane().button(QStringLiteral("preview-zoom-in"))->click();
+    f.pane().button(QStringLiteral("preview-zoom-in"))->click();
+    REQUIRE(f.pane().zoom() == Catch::Approx(1.5625));
+
+    f.select("b.txt");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("second"); }));
+    CHECK(f.pane().zoom() == Catch::Approx(1.5625));
+    CHECK(f.pane().text_point_size() == Catch::Approx(pv::TEXT_POINTS * 1.5625));
+
+    // a picture in between zooms on its own and leaves the text's size alone
+    f.pane().show_image(QImage(8, 8, QImage::Format_RGB32));
+    f.pane().set_zoom(4);
+    f.select("a.txt");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("first"); }));
+    CHECK(f.pane().zoom() == Catch::Approx(1.5625));
+
+    f.pane().button(QStringLiteral("preview-fit"))->click();  // back to the normal size, also for the next one
+    f.select("b.txt");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("second"); }));
+    CHECK(f.pane().zoom() == 1);
+}
+
+// C++ only (asked for 2026-12-02): Markdown shows rendered by default; the button switches to the text and back.
+// C++ only (asked for 2026-12-02): a Word document shows as rich text, with the button to its plain text; read-only.
+TEST_CASE("a Word document shows as rich text, with its plain text a click away", "[ui][qt][preview][docx]") {
+    Fixture f;
+    const std::string ns = R"(xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main")";
+    const std::string document = "<w:document " + ns +
+                                 "><w:body><w:p><w:pPr><w:pStyle w:val=\"Kop1\"/></w:pPr><w:r><w:t>Report</w:t></w:r>"
+                                 "</w:p><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Bold</w:t></w:r><w:r><w:t> text</w:t>"
+                                 "</w:r></w:p></w:body></w:document>";
+    const std::string styles = "<w:styles " + ns +
+                               "><w:style w:styleId=\"Kop1\"><w:name w:val=\"heading 1\"/></w:style></w:styles>";
+    write_bytes(f.dir / "report.docx", fixtures::zip_store({{"word/document.xml", fixtures::text(document)},
+                                                           {"word/styles.xml", fixtures::text(styles)}}));
+    write_bytes(f.dir / "broken.docx", fixtures::text("not a zip"));
+    f.start();
+    f.on();
+    f.select("report.docx");
+    REQUIRE(wait_for([&] { return f.pane().shows_document(); }));
+    CHECK(f.pane().content() == PreviewPane::Content::Markdown);  // the rich text view
+    CHECK(f.pane().markdown_text().contains(QStringLiteral("Bold text")));
+    CHECK(f.pane().markdown_view()->toHtml().contains(QStringLiteral("font-weight")));  // bold kept
+    QToolButton* toggle = f.pane().button(QStringLiteral("preview-markdown"));
+    REQUIRE(toggle->isVisibleTo(&f.pane()));
+    toggle->click();
+    CHECK(f.pane().content() == PreviewPane::Content::Text);
+    CHECK(f.pane().text() == QStringLiteral("Report\nBold text\n"));
+    QToolButton* edit = f.pane().button(QStringLiteral("preview-edit"));
+    CHECK_FALSE(edit->isEnabled());  // never written back
+    CHECK(edit->toolTip() == QStringLiteral("A Word document can't be edited here."));
+    toggle->click();
+
+    f.select("broken.docx");  // not a package: a message, no crash
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Message; }));
+}
+
+TEST_CASE("a Markdown file shows rendered, with a button to its text that is kept for the next one",
+          "[ui][qt][preview]") {
+    Fixture f;
+    write(f.dir / "a.md", "# Title\n\nSome **bold** text and a [link](https://example.com).\n\n- one\n- two\n");
+    write(f.dir / "b.markdown", "## Second\n");
+    write(f.dir / "c.txt", "# not markdown\n");
+    write_bytes(f.dir / "pic.png", fixtures::png(8, 8, 200, 10, 10));
+    f.start();
+    f.on();
+
+    f.select("a.md");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Markdown; }));
+    QToolButton* toggle = f.pane().button(QStringLiteral("preview-markdown"));
+    REQUIRE(toggle != nullptr);
+    CHECK(toggle->isVisibleTo(&f.pane()));
+    CHECK(toggle->isChecked());
+    CHECK(toggle->toolTip() == QStringLiteral("Show as text"));
+    const QString shown = f.pane().markdown_text();
+    CHECK(shown.contains(QStringLiteral("Title")));
+    CHECK_FALSE(shown.contains(QStringLiteral("# Title")));  // rendered: no marks
+    CHECK_FALSE(shown.contains(QStringLiteral("**")));
+    CHECK(f.pane().text().startsWith(QStringLiteral("# Title")));  // the file's text is still there
+    // the text's tools are for the text
+    CHECK_FALSE(f.pane().button(QStringLiteral("preview-wrap"))->isVisibleTo(&f.pane()));
+    CHECK_FALSE(f.pane().button(QStringLiteral("preview-find"))->isVisibleTo(&f.pane()));
+    // nothing is followed or loaded from the file's references
+    QTextBrowser* view = f.pane().markdown_view();
+    CHECK_FALSE(view->openLinks());
+    CHECK_FALSE(view->openExternalLinks());
+    CHECK(view->loadResource(QTextDocument::ImageResource, QUrl::fromLocalFile(QString::fromStdString(fs_util::to_utf8(f.dir / "pic.png")))).isNull());
+
+    // the zoom works on the rendered text and is the text's zoom
+    f.pane().button(QStringLiteral("preview-zoom-in"))->click();
+    CHECK(view->document()->defaultFont().pointSizeF() == Catch::Approx(pv::TEXT_POINTS * pv::ZOOM_STEP));
+
+    toggle->click();  // to the text
+    CHECK(f.pane().content() == PreviewPane::Content::Text);
+    CHECK_FALSE(toggle->isChecked());
+    CHECK(toggle->toolTip() == QStringLiteral("Show rendered"));
+    CHECK(f.pane().button(QStringLiteral("preview-wrap"))->isVisibleTo(&f.pane()));
+    CHECK(f.pane().text_point_size() == Catch::Approx(pv::TEXT_POINTS * pv::ZOOM_STEP));
+
+    f.select("b.markdown");  // the choice is kept
+    REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("## Second")); }));
+    CHECK(f.pane().content() == PreviewPane::Content::Text);
+    CHECK(f.pane().shows_markdown());
+    toggle->click();  // back to rendered
+    CHECK(f.pane().content() == PreviewPane::Content::Markdown);
+    CHECK(f.pane().markdown_text().trimmed() == QStringLiteral("Second"));
+
+    f.select("c.txt");  // plain text: no button, never rendered
+    REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("# not")); }));
+    CHECK(f.pane().content() == PreviewPane::Content::Text);
+    CHECK_FALSE(toggle->isVisibleTo(&f.pane()));
+    CHECK_FALSE(f.pane().shows_markdown());
+
+    f.select("a.md");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Markdown; }));
+}
+
+namespace {
+
+/// The open modal dialog's button ("dialog-ok", "dialog-cancel"), clicked; false when there is no such dialog.
+bool answer_dialog(const char* button) {
+    if (!wait_for([] { return QApplication::activeModalWidget() != nullptr; })) {
+        return false;
+    }
+    auto* b = QApplication::activeModalWidget()->findChild<QPushButton*>(QString::fromLatin1(button));
+    if (b == nullptr) {
+        return false;
+    }
+    b->click();
+    return wait_for([] { return QApplication::activeModalWidget() == nullptr; });
+}
+
+std::string read_all(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+}  // namespace
+
+// C++ only (asked for 2026-12-02): the line filter shows only matching lines, wildcards, never a regex.
+TEST_CASE("the text's line filter shows only the lines that match, with wildcards", "[ui][qt][preview][lines]") {
+    Fixture f;
+    write(f.dir / "a.txt", "alpha one\nbeta two\nalpha three\ngamma (x)\n");
+    write(f.dir / "b.txt", "nothing\nalpha again\n");
+    f.start();
+    f.on();
+    f.select("a.txt");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text; }));
+    QToolButton* button = f.pane().button(QStringLiteral("preview-line-filter"));
+    REQUIRE(button->isVisibleTo(&f.pane()));
+    button->click();
+    CHECK(f.pane().line_filter_open());
+    QTest::keyClicks(f.pane().line_filter_field(), QStringLiteral("ALPHA"));
+    CHECK(f.pane().text() == QStringLiteral("alpha one\nalpha three"));
+    CHECK(f.pane().line_filter_count() == QStringLiteral("2 of 4 lines"));
+    f.pane().set_line_filter(QStringLiteral("a*t"));
+    CHECK(f.pane().text() == QStringLiteral("beta two\nalpha three"));
+    f.pane().set_line_filter(QStringLiteral("(x)"));  // not a regex group
+    CHECK(f.pane().text() == QStringLiteral("gamma (x)"));  // no empty line after the last one shown
+    CHECK(f.pane().button(QStringLiteral("preview-edit"))->isEnabled());  // filtered lines can be edited too
+
+    // another file is shown whole: the filter goes (asked for 2026-12-02)
+    f.pane().set_line_filter(QStringLiteral("alpha"));
+    f.select("b.txt");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("nothing\nalpha again\n"); }));
+    CHECK_FALSE(f.pane().line_filter_open());
+    CHECK_FALSE(f.pane().line_filtered());
+    CHECK(f.pane().line_filter_field()->text().isEmpty());
+    CHECK_FALSE(button->isChecked());
+    button->click();
+    f.pane().set_line_filter(QStringLiteral("alpha"));
+    CHECK(f.pane().line_filter_count() == QStringLiteral("1 of 2 lines"));
+
+    // Escape in the field closes the bar and every line shows again
+    QTest::keyClick(f.pane().line_filter_field(), Qt::Key_Escape);
+    CHECK_FALSE(f.pane().line_filter_open());
+    CHECK(f.pane().text() == QStringLiteral("nothing\nalpha again\n"));
+    CHECK_FALSE(button->isChecked());
+}
+
+// C++ only (asked for 2026-12-02): log files show errors red, warnings yellow, debug green, switchable.
+// C++ only (asked for 2026-12-02): programming languages and formats are coloured; the colours button (shared with
+// log files) switches them, on by default.
+TEST_CASE("code and formats are coloured by syntax, switched with the colours button", "[ui][qt][preview][syntax]") {
+    Fixture f;
+    write(f.dir / "a.json", "{\n  \"name\": \"fileEm\",\n  \"n\": 3\n}\n");
+    write(f.dir / "b.py", "\"\"\"doc\nmore\"\"\"\ndef f(): return None\n");
+    write(f.dir / "notes.txt", "def plain\n");
+    f.start();
+    f.on();
+    f.select("a.json");
+    REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("{")); }));
+    QToolButton* toggle = f.pane().button(QStringLiteral("preview-colours"));
+    REQUIRE(toggle->isVisibleTo(&f.pane()));
+    CHECK(toggle->isChecked());
+    CHECK(toggle->toolTip() == QStringLiteral("JSON colours: on"));
+    CHECK(f.pane().colour_at(1, 2) == ui::mdi::color("syntax-key"));       // "name"
+    CHECK(f.pane().colour_at(1, 10) == ui::mdi::color("syntax-string"));   // "fileEm"
+    CHECK(f.pane().colour_at(2, 7) == ui::mdi::color("syntax-number"));    // 3
+    CHECK_FALSE(f.pane().colour_at(0, 0).isValid());                      // { is plain
+
+    f.select("b.py");  // a string over two lines, then a keyword
+    REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("\"\"\"doc")); }));
+    CHECK(f.pane().colour_at(1, 0) == ui::mdi::color("syntax-string"));
+    CHECK(f.pane().colour_at(2, 0) == ui::mdi::color("syntax-keyword"));
+    CHECK(f.pane().colour_at(2, 18) == ui::mdi::color("syntax-literal"));
+
+    // typing while editing colours as it goes
+    f.pane().start_edit();
+    auto* text = f.pane().findChild<QPlainTextEdit*>(QStringLiteral("preview-text"));
+    QTextCursor c(text->document()->findBlockByNumber(2));
+    c.insertText(QStringLiteral("# note\n"));
+    CHECK(f.pane().colour_at(2, 0) == ui::mdi::color("syntax-comment"));
+    f.pane().discard_edit();
+
+    toggle->click();  // off, and kept for the next file
+    CHECK_FALSE(f.pane().colours());
+    CHECK_FALSE(f.pane().colour_at(2, 0).isValid());
+    CHECK(toggle->toolTip() == QStringLiteral("Python colours: off"));
+    f.select("a.json");
+    REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("{")); }));
+    CHECK_FALSE(f.pane().colour_at(1, 2).isValid());
+    toggle->click();
+    CHECK(f.pane().colour_at(1, 2) == ui::mdi::color("syntax-key"));
+
+    f.select("notes.txt");  // no language: nothing coloured, no button
+    REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("def plain")); }));
+    CHECK_FALSE(f.pane().colour_at(0, 0).isValid());
+    CHECK_FALSE(toggle->isVisibleTo(&f.pane()));
+}
+
+TEST_CASE("a log file's lines are coloured by level, and the colours switch off and stay off", "[ui][qt][preview][lines]") {
+    Fixture f;
+    write(f.dir / "app.log", "INFO start\nERROR broke\nWARN low\nDEBUG detail\n");
+    write(f.dir / "b.log", "ERROR again\n");
+    write(f.dir / "notes.txt", "ERROR in a note\n");
+    f.start();
+    f.on();
+    f.select("app.log");
+    REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("INFO")); }));
+    QToolButton* toggle = f.pane().button(QStringLiteral("preview-colours"));
+    REQUIRE(toggle->isVisibleTo(&f.pane()));
+    CHECK(toggle->isChecked());
+    CHECK_FALSE(f.pane().line_colour(0).isValid());
+    CHECK(f.pane().line_colour(1) == ui::mdi::color("log-error"));
+    CHECK(f.pane().line_colour(2) == ui::mdi::color("log-warning"));
+    CHECK(f.pane().line_colour(3) == ui::mdi::color("log-debug"));
+    CHECK(f.pane().line_colour(1).red() > f.pane().line_colour(1).green());    // red
+    CHECK(f.pane().line_colour(3).green() > f.pane().line_colour(3).red());    // green
+
+    toggle->click();
+    CHECK_FALSE(f.pane().colours());
+    CHECK_FALSE(f.pane().line_colour(1).isValid());
+    f.select("b.log");  // kept for the next log
+    REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("ERROR again")); }));
+    CHECK_FALSE(f.pane().line_colour(0).isValid());
+    toggle->click();
+    CHECK(f.pane().line_colour(0) == ui::mdi::color("log-error"));
+
+    f.select("notes.txt");  // not a log: no colours, no switch
+    REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("ERROR in")); }));
+    CHECK_FALSE(f.pane().line_colour(0).isValid());
+    CHECK_FALSE(toggle->isVisibleTo(&f.pane()));
+}
+
+// C++ only (asked for 2026-12-02): a quick edit of a text file, saved in its own encoding and line ends.
+TEST_CASE("a text file can be edited in the preview and saved in one step, keeping its line ends",
+          "[ui][qt][preview][edit]") {
+    Fixture f;
+    write(f.dir / "a.txt", "one\r\ntwo\r\n");
+    write(f.dir / "other.txt", "other");
+    f.start();
+    f.on();
+    f.select("a.txt");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text; }));
+    QToolButton* edit = f.pane().button(QStringLiteral("preview-edit"));
+    QToolButton* save = f.pane().button(QStringLiteral("preview-text-save"));
+    REQUIRE(edit->isVisibleTo(&f.pane()));
+    REQUIRE(edit->isEnabled());
+    CHECK_FALSE(save->isVisibleTo(&f.pane()));
+    edit->click();
+    REQUIRE(f.pane().editing());
+    auto* text = f.pane().findChild<QPlainTextEdit*>(QStringLiteral("preview-text"));
+    CHECK_FALSE(text->isReadOnly());
+    CHECK_FALSE(save->isEnabled());  // nothing changed yet
+    QTextCursor c = text->textCursor();
+    c.movePosition(QTextCursor::End);
+    text->setTextCursor(c);
+    QTest::keyClicks(text, QStringLiteral("three"));
+    CHECK(f.pane().has_unsaved_edits());
+    CHECK(save->isEnabled());
+
+    // the selection moves on: asked whether to drop the changes (once); Cancel keeps the edited file shown
+    f.select("other.txt");
+    REQUIRE(answer_dialog("dialog-cancel"));
+    QTest::qWait(pv::SETTLE_MS * 3);
+    CHECK(QApplication::activeModalWidget() == nullptr);  // not asked again for the same move
+    CHECK(f.pane().editing());
+    CHECK(f.pane().text().endsWith(QStringLiteral("three")));
+
+    // Ctrl+S saves: the file keeps its \r\n, editing ends, and the preview follows the selection again
+    QTest::keyClick(text, Qt::Key_S, Qt::ControlModifier);
+    REQUIRE(wait_for([&] { return !f.pane().editing(); }));
+    CHECK(read_all(f.dir / "a.txt") == "one\r\ntwo\r\nthree");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("other"); }));
+    for (const auto& entry : fs::directory_iterator(f.dir)) {
+        CHECK(entry.path().filename().string().find(".part") == std::string::npos);  // no temp file left
+    }
+}
+
+// C++ only (asked for 2026-12-02): moving off an edited file asks; Discard shows what is selected now.
+TEST_CASE("moving the selection off an edited file asks, and Discard follows the selection", "[ui][qt][preview][edit]") {
+    Fixture f;
+    write(f.dir / "a.txt", "mine\n");
+    write(f.dir / "other.txt", "other");
+    f.start();
+    f.on();
+    f.select("a.txt");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("mine\n"); }));
+    f.pane().start_edit();
+    auto* text = f.pane().findChild<QPlainTextEdit*>(QStringLiteral("preview-text"));
+    QTest::keyClicks(text, QStringLiteral("x"));
+    f.select("other.txt");
+    REQUIRE(answer_dialog("dialog-ok"));
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("other"); }));
+    CHECK_FALSE(f.pane().editing());
+    CHECK(read_all(f.dir / "a.txt") == "mine\n");
+}
+
+// C++ only (asked for 2026-12-02): editing while the line filter shows some lines; the save writes the whole file,
+// the hidden lines as they were.
+TEST_CASE("an edit made while lines are filtered saves the whole file", "[ui][qt][preview][edit][lines]") {
+    Fixture f;
+    write(f.dir / "a.log", "INFO start\r\nERROR one\r\nINFO middle\r\nERROR two\r\nINFO end\r\n");
+    f.start();
+    f.on();
+    f.select("a.log");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text; }));
+    f.pane().set_line_filter_open(true);
+    f.pane().set_line_filter(QStringLiteral("error"));
+    REQUIRE(f.pane().text() == QStringLiteral("ERROR one\nERROR two"));
+    QToolButton* edit = f.pane().button(QStringLiteral("preview-edit"));
+    REQUIRE(edit->isEnabled());
+    edit->click();
+    REQUIRE(f.pane().editing());
+    auto* text = f.pane().findChild<QPlainTextEdit*>(QStringLiteral("preview-text"));
+    const auto replace_all = [&](const QString& with) {  // as typing does (setPlainText clears "modified")
+        QTextCursor c(text->document());
+        c.select(QTextCursor::Document);
+        c.insertText(with);
+    };
+    replace_all(QStringLiteral("ERROR one fixed\nERROR two"));
+    CHECK(f.pane().has_unsaved_edits());
+    CHECK(f.pane().edited_text() == QStringLiteral("INFO start\nERROR one fixed\nINFO middle\nERROR two\nINFO end\n"));
+
+    // another filter while editing keeps the edit: it is made from the edited whole text
+    f.pane().set_line_filter(QStringLiteral("middle"));
+    CHECK(f.pane().text() == QStringLiteral("INFO middle"));
+    CHECK(f.pane().has_unsaved_edits());
+    replace_all(QStringLiteral("INFO middle!"));
+    f.pane().set_line_filter(QString());  // every line again
+    CHECK(f.pane().text() == QStringLiteral("INFO start\nERROR one fixed\nINFO middle!\nERROR two\nINFO end\n"));
+    f.pane().set_line_filter(QStringLiteral("error"));
+
+    QTest::keyClick(text, Qt::Key_S, Qt::ControlModifier);
+    REQUIRE(wait_for([&] { return !f.pane().editing(); }));
+    // the whole file, its \r\n kept, whatever the filter showed
+    CHECK(read_all(f.dir / "a.log") == "INFO start\r\nERROR one fixed\r\nINFO middle!\r\nERROR two\r\nINFO end\r\n");
+    CHECK(f.pane().text() == QStringLiteral("ERROR one fixed\nERROR two"));  // still filtered
+}
+
+TEST_CASE("a quick edit never overwrites a file changed meanwhile, and cancelling puts the text back",
+          "[ui][qt][preview][edit]") {
+    Fixture f;
+    write(f.dir / "a.txt", "original\n");
+    f.start();
+    f.on();
+    f.select("a.txt");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("original\n"); }));
+    f.pane().start_edit();
+    auto* text = f.pane().findChild<QPlainTextEdit*>(QStringLiteral("preview-text"));
+    QTest::keyClicks(text, QStringLiteral("mine "));
+    write(f.dir / "a.txt", "someone else's\n");  // changed on disk while editing
+    f.pane().button(QStringLiteral("preview-text-save"))->click();
+    REQUIRE(wait_for([] { return QApplication::activeModalWidget() != nullptr; }));
+    auto* message = QApplication::activeModalWidget()->findChild<QLabel*>(QStringLiteral("dialog-message"));
+    if (message != nullptr) {
+        CHECK(message->text().contains(QStringLiteral("changed since it was opened")));
+    }
+    qobject_cast<QDialog*>(QApplication::activeModalWidget())->reject();
+    REQUIRE(wait_for([] { return QApplication::activeModalWidget() == nullptr; }));
+    CHECK(read_all(f.dir / "a.txt") == "someone else's\n");  // theirs is kept
+    CHECK(f.pane().editing());                               // and so is the edit
+    CHECK(f.pane().has_unsaved_edits());
+
+    // Escape in the editor asks like Cancel; it never closes the preview, and "Cancel" keeps the edit
+    QTest::keyClick(text, Qt::Key_Escape);
+    REQUIRE(answer_dialog("dialog-cancel"));
+    CHECK(f.preview().enabled());
+    CHECK(f.pane().has_unsaved_edits());
+
+    // Cancel asks; "Cancel" keeps the edit, "Discard" puts the file's text back
+    f.pane().button(QStringLiteral("preview-edit-cancel"))->click();
+    REQUIRE(answer_dialog("dialog-cancel"));
+    CHECK(f.pane().editing());
+    f.pane().button(QStringLiteral("preview-edit-cancel"))->click();
+    REQUIRE(answer_dialog("dialog-ok"));
+    CHECK_FALSE(f.pane().editing());
+    CHECK(f.pane().text() == QStringLiteral("original\n"));
+    CHECK(text->isReadOnly());
+}
+
+TEST_CASE("switching the preview off or quitting asks before an unsaved edit is dropped", "[ui][qt][preview][edit]") {
+    Fixture f;
+    write(f.dir / "a.txt", "text\n");
+    f.start();
+    f.on();
+    f.select("a.txt");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text; }));
+    f.pane().start_edit();
+    QTest::keyClicks(f.pane().findChild<QPlainTextEdit*>(QStringLiteral("preview-text")), QStringLiteral("x"));
+
+    f.preview().set_enabled(false);
+    REQUIRE(answer_dialog("dialog-cancel"));
+    CHECK(f.preview().enabled());
+    CHECK(f.pane().has_unsaved_edits());
+
+    f.window->close();
+    REQUIRE(answer_dialog("dialog-cancel"));
+    CHECK(f.window->isVisible());
+    CHECK(f.pane().has_unsaved_edits());
+
+    f.preview().set_enabled(false);
+    REQUIRE(answer_dialog("dialog-ok"));
+    CHECK_FALSE(f.preview().enabled());
+    CHECK(read_all(f.dir / "a.txt") == "text\n");  // nothing was saved
+}
+
+TEST_CASE("only whole text files with one kind of line end can be edited; Latin-1 stays Latin-1",
+          "[ui][qt][preview][edit]") {
+    Fixture f;
+    write(f.dir / "mixed.txt", "a\r\nb\n");
+    write(f.dir / "big.txt", std::string(preview::MAX_TEXT_BYTES + 10, 'x'));
+    write(f.dir / "latin.txt", "caf\xE9\n");
+    write(f.dir / "nbsp.txt", "a\xC2\xA0" "b\n");
+    f.start();
+    f.on();
+    QToolButton* edit = f.pane().button(QStringLiteral("preview-edit"));
+
+    f.select("mixed.txt");
+    REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("a")); }));
+    CHECK_FALSE(edit->isEnabled());
+    CHECK(edit->toolTip().contains(QStringLiteral("different ways")));
+
+    f.select("big.txt");
+    REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("xxx")); }));
+    CHECK_FALSE(edit->isEnabled());
+
+    f.select("latin.txt");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("café\n"); }));
+    REQUIRE(edit->isEnabled());
+    edit->click();
+    auto* text = f.pane().findChild<QPlainTextEdit*>(QStringLiteral("preview-text"));
+    text->moveCursor(QTextCursor::Start);
+    text->insertPlainText(QStringLiteral("\u00E0 "));  // QTest types ASCII only
+    f.pane().button(QStringLiteral("preview-text-save"))->click();
+    REQUIRE(wait_for([&] { return !f.pane().editing(); }));
+    CHECK(read_all(f.dir / "latin.txt") == "\xE0 caf\xE9\n");
+
+    // a non-breaking space in a line nobody touched stays one
+    f.select("nbsp.txt");
+    REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("a")); }));
+    edit->click();
+    text->moveCursor(QTextCursor::End);
+    QTest::keyClicks(text, QStringLiteral("c"));
+    f.pane().button(QStringLiteral("preview-text-save"))->click();
+    REQUIRE(wait_for([&] { return !f.pane().editing(); }));
+    CHECK(read_all(f.dir / "nbsp.txt") == "a\xC2\xA0" "b\nc");
+}
+
 TEST_CASE("Properties windows are raised with the main window too", "[ui][qt][preview]") {
     Fixture f;
     write(f.dir / "a.txt");
@@ -1166,8 +1665,142 @@ TEST_CASE("the text preview finds: every match marked, Enter and Shift+Enter ste
     CHECK(f.pane().find_matches() == 1);
 }
 
-TEST_CASE("a 3MF model previews as a shaded picture with its facts; else its own thumbnail; a damaged one says why",
+namespace {
+
+/// Headless 3D views (they stay without drawing: offscreen has no graphics API) while it lives; earlier failures
+/// of the graphics card are forgotten, before and after.
+struct Headless3d {
+    explicit Headless3d(bool on) { ui::ModelView::set_headless_for_tests(on); }
+    ~Headless3d() { ui::ModelView::set_headless_for_tests(false); }
+};
+
+}  // namespace
+
+TEST_CASE("a 3MF model shows in the 3D view: drag turns it, the wheel zooms, right-drag pans, double-click fits",
+          "[ui][qt][preview][3d]") {
+    const Headless3d headless(true);
+    Fixture f;
+    fixtures::ThreeMfSpec model;
+    model.boxes = {{10, 20, 30, 0, 0, 0}, {10, 10, 10, 40, 0, 0}};
+    write_bytes(f.dir / "blocks.3mf", fixtures::threemf(model));
+    write_bytes(f.dir / "a.txt", fixtures::text("text"));
+    f.start();
+    f.on();
+
+    f.select("blocks.3mf");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Model3d; }));
+    ui::ModelView* view = f.pane().model_view();
+    REQUIRE(view != nullptr);
+    CHECK(view->scene_triangles() == 24);  // both blocks (drawing them needs a graphics card: checked by hand)
+    CHECK(f.pane().info_summary() == QStringLiteral("2 objects · 50.0 × 20.0 × 30.0 mm"));
+    CHECK(f.pane().image().isNull());  // no picture drawn on the processor
+    CHECK_FALSE(ui::ModelView::gpu_failed());
+    CHECK(view->focusPolicy() == Qt::NoFocus);  // the keys keep driving the list
+
+    const orbit::Camera start = view->camera();
+    const QPoint mid(view->width() / 2, view->height() / 2);
+    const auto mouse = [&](QEvent::Type type, QPoint at, Qt::MouseButton button, Qt::MouseButtons held,
+                           Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        QMouseEvent e(type, QPointF(at), QPointF(view->mapToGlobal(at)), button, held, mods);
+        QApplication::sendEvent(view, &e);
+    };
+    // a drag with the left button turns it
+    mouse(QEvent::MouseButtonPress, mid, Qt::LeftButton, Qt::LeftButton);
+    mouse(QEvent::MouseMove, mid + QPoint(60, 25), Qt::NoButton, Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease, mid + QPoint(60, 25), Qt::LeftButton, Qt::NoButton);
+    CHECK(view->camera().yaw != start.yaw);
+    CHECK(view->camera().pitch > start.pitch);
+    CHECK(view->camera().target == start.target);
+
+    // the wheel zooms (no Ctrl needed: nothing scrolls here)
+    QWheelEvent wheel(QPointF(mid), QPointF(view->mapToGlobal(mid)), QPoint(), QPoint(0, 120), Qt::NoButton,
+                      Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(view, &wheel);
+    CHECK(view->camera().zoom == Catch::Approx(pv::ZOOM_STEP));
+
+    // a right drag pans, and so does Shift + left drag; turning stays as it was
+    const double yaw = view->camera().yaw;
+    mouse(QEvent::MouseButtonPress, mid, Qt::RightButton, Qt::RightButton);
+    mouse(QEvent::MouseMove, mid + QPoint(40, 0), Qt::NoButton, Qt::RightButton);
+    mouse(QEvent::MouseButtonRelease, mid + QPoint(40, 0), Qt::RightButton, Qt::NoButton);
+    const orbit::Vec3 panned = view->camera().target;
+    CHECK(panned != start.target);
+    mouse(QEvent::MouseButtonPress, mid, Qt::LeftButton, Qt::LeftButton, Qt::ShiftModifier);
+    mouse(QEvent::MouseMove, mid + QPoint(0, 40), Qt::NoButton, Qt::LeftButton, Qt::ShiftModifier);
+    mouse(QEvent::MouseButtonRelease, mid + QPoint(0, 40), Qt::LeftButton, Qt::NoButton, Qt::ShiftModifier);
+    CHECK(view->camera().target != panned);
+    CHECK(view->camera().yaw == yaw);
+
+    // a double-click shows it whole again
+    mouse(QEvent::MouseButtonDblClick, mid, Qt::LeftButton, Qt::LeftButton);
+    CHECK(view->camera().zoom == 1);
+    CHECK(view->camera().yaw == Catch::Approx(start.yaw));
+    CHECK(view->camera().target == start.target);
+
+    // the tool buttons: zoom, fit, turn; nothing to save, no 100%
+    f.pane().button(QStringLiteral("preview-zoom-in"))->click();
+    CHECK(view->camera().zoom == Catch::Approx(pv::ZOOM_STEP));
+    f.pane().button(QStringLiteral("preview-zoom-out"))->click();
+    CHECK(view->camera().zoom == Catch::Approx(1));
+    CHECK_FALSE(f.pane().button(QStringLiteral("preview-save"))->isEnabled());
+    CHECK_FALSE(f.pane().button(QStringLiteral("preview-actual"))->isEnabled());
+
+    // the 3D controls (C++ only, asked for 2026-12-02): a row of their own, the picture's rotate buttons hidden
+    REQUIRE(f.pane().model_tools()->isVisibleTo(&f.pane()));
+    CHECK_FALSE(f.pane().button(QStringLiteral("preview-rotate-right"))->isVisibleTo(&f.pane()));
+    const double deg = std::acos(-1.0) / 180;
+    f.pane().button(QStringLiteral("preview-3d-turn-right"))->click();
+    CHECK(view->camera().yaw == Catch::Approx(start.yaw - 15 * deg));
+    f.pane().button(QStringLiteral("preview-3d-turn-left"))->click();
+    CHECK(view->camera().yaw == Catch::Approx(start.yaw));
+    f.pane().button(QStringLiteral("preview-3d-tilt-down"))->click();
+    CHECK(view->camera().pitch == Catch::Approx(start.pitch + 15 * deg));
+    f.pane().button(QStringLiteral("preview-3d-tilt-up"))->click();
+    CHECK(view->camera().pitch == Catch::Approx(start.pitch));
+    for (const char* id : {"preview-3d-pan-left", "preview-3d-pan-right", "preview-3d-pan-up", "preview-3d-pan-down"}) {
+        const orbit::Vec3 before = view->camera().target;
+        f.pane().button(QString::fromLatin1(id))->click();
+        CHECK(view->camera().target != before);
+    }
+    CHECK(view->camera().target[0] == Catch::Approx(start.target[0]).margin(1e-9));  // left and right cancel out
+    // the standard views, from the cube's menu
+    QToolButton* views = f.pane().button(QStringLiteral("preview-3d-views"));
+    REQUIRE(views->menu() != nullptr);
+    const auto pick = [&](const QString& label) {
+        for (QAction* a : views->menu()->actions()) {
+            if (a->text() == label) {
+                a->trigger();
+                return true;
+            }
+        }
+        return false;
+    };
+    REQUIRE(pick(QStringLiteral("Top")));
+    CHECK(view->camera().pitch == Catch::Approx(orbit::MAX_PITCH_DEGREES * deg));
+    CHECK(view->camera().target == orbit::Vec3{0, 0, 0});
+    REQUIRE(pick(QStringLiteral("Right")));
+    CHECK(view->camera().yaw == Catch::Approx(std::acos(-1.0) / 2));
+    CHECK(view->camera().pitch == Catch::Approx(0).margin(1e-12));
+    REQUIRE(pick(QStringLiteral("3D (the starting view)")));
+    CHECK(view->camera().yaw == Catch::Approx(start.yaw));
+    CHECK(view->camera().pitch == Catch::Approx(start.pitch));
+    f.pane().button(QStringLiteral("preview-3d-turn-right"))->click();
+    f.pane().button(QStringLiteral("preview-fit"))->click();  // Fit is the starting view too
+    CHECK(view->camera().yaw == Catch::Approx(start.yaw));
+
+    // another file lets the model go (its buffers on the card too), and the 3D controls
+    f.select("a.txt");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text; }));
+    CHECK_FALSE(view->has_scene());
+    CHECK_FALSE(f.pane().model_tools()->isVisibleTo(&f.pane()));
+}
+
+// The offscreen platform has no graphics card (QRhi is not supported there): the 3D view fails and the preview
+// draws the model as a shaded picture instead, as on a computer without a usable driver.
+TEST_CASE("a 3MF model previews as a shaded picture with its facts when the 3D view can't draw; else its own "
+          "thumbnail; a damaged one says why",
           "[ui][qt][preview]") {
+    const Headless3d headless(false);
     Fixture f;
     fixtures::ThreeMfSpec model;
     model.boxes = {{10, 20, 30, 0, 0, 0}, {10, 10, 10, 40, 0, 0}};
@@ -1183,10 +1816,12 @@ TEST_CASE("a 3MF model previews as a shaded picture with its facts; else its own
 
     f.select("blocks.3mf");
     REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Image; }));
+    CHECK(ui::ModelView::gpu_failed());
     const QImage& img = f.pane().image();
     CHECK(std::max(img.width(), img.height()) == pv::MODEL_SIDE);
     CHECK(qAlpha(img.pixel(0, 0)) == 0);  // a clear background
-    CHECK(f.pane().info_summary() == QStringLiteral("2 objects · 50.0 × 20.0 × 30.0 mm"));
+    // it says why it can't be turned
+    CHECK(f.pane().info_summary() == QStringLiteral("2 objects · 50.0 × 20.0 × 30.0 mm · picture only (no 3D graphics)"));
     bool titled = false;
     for (const auto& [label, value] : f.pane().info_rows()) {
         titled = titled || (label == QStringLiteral("Title") && value == QStringLiteral("Two blocks"));
@@ -1203,4 +1838,57 @@ TEST_CASE("a 3MF model previews as a shaded picture with its facts; else its own
 
     f.select("broken.3mf");
     REQUIRE(wait_for([&] { return f.pane().message().contains(QStringLiteral("not a readable ZIP package")); }));
+}
+
+// Needs a graphics card and a display, so it is hidden and run by hand:
+//   FILEEM_TEST_QPA=xcb build/<preset>/tests/unit/fileem_unit_tests "[.gpu]"
+// (FILEEM_GPU_SHOT=<file.png> keeps the frame). The shaders, the clip-space correction and the upload are only
+// exercised here: the offscreen platform the other tests use has no graphics API.
+TEST_CASE("the 3D view draws the model on a real graphics card", "[.gpu]") {
+    testing::qt_app();
+    fixtures::ThreeMfSpec spec;
+    spec.boxes = {{20, 20, 20, 0, 0, 0}};
+    const auto m = model3mf::read([parts = fixtures::threemf_parts(spec)](const std::string& name)
+                                      -> std::optional<std::vector<std::uint8_t>> {
+        for (const auto& [n, bytes] : parts) {
+            if (n == name) {
+                return bytes;
+            }
+        }
+        return std::nullopt;
+    });
+    REQUIRE(m);
+    ui::ModelView view;
+    view.resize(400, 300);
+    view.set_scene(std::make_shared<model3mf::Scene>(model3mf::bake(*m)));
+    view.show();
+    REQUIRE(wait_for([&] { return view.frames() > 0 || ui::ModelView::gpu_failed(); }));
+    REQUIRE_FALSE(ui::ModelView::gpu_failed());
+    const QImage shot = view.grabFramebuffer();
+    REQUIRE_FALSE(shot.isNull());
+    if (const QString keep = qEnvironmentVariable("FILEEM_GPU_SHOT"); !keep.isEmpty()) {
+        shot.save(keep);
+    }
+    CHECK(view.drawn_triangles() == 12);
+    const QColor bg = view.palette().color(QPalette::Base);
+    const QColor corner = shot.pixelColor(2, 2);
+    const QColor middle = shot.pixelColor(shot.width() / 2, shot.height() / 2);
+    CHECK(corner.rgb() == bg.rgb());
+    CHECK(middle.rgb() != bg.rgb());  // the cube covers the middle
+    CHECK(middle.blue() > middle.red());  // in the model's blue-grey
+    // three faces in sight, in different light: more than one shade of the colour
+    QSet<QRgb> shades;
+    for (int y = 0; y < shot.height(); y += 4) {
+        for (int x = 0; x < shot.width(); x += 4) {
+            const QRgb px = shot.pixel(x, y);
+            if (px != bg.rgb()) {
+                shades.insert(px);
+            }
+        }
+    }
+    CHECK(shades.size() >= 3);
+    // turned a quarter, it still covers the middle
+    view.turn(90);
+    const QImage turned = view.grabFramebuffer();
+    CHECK(turned.pixelColor(turned.width() / 2, turned.height() / 2).rgb() != bg.rgb());
 }

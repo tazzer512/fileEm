@@ -23,6 +23,7 @@ add_library(fileem_core STATIC
     listing.cpp
     marquee.cpp
     model3mf.cpp
+    orbit_camera.cpp
     measure.cpp
     nav_history.cpp
     natural_order.cpp
@@ -30,6 +31,10 @@ add_library(fileem_core STATIC
     outlook_msg.cpp
     places.cpp
     preview_text.cpp
+    preview_lines.cpp
+    syntax.cpp
+    docx.cpp
+    recent_files.cpp
     preview_zoom.cpp
     progress_line.cpp
     properties.cpp

@@ -15,6 +15,11 @@ TEST_CASE("PreviewTest.kindsByName", "[preview]") {
     CHECK(preview::kind_of("psd", false) == Kind::Psd);
     CHECK(preview::kind_of("java", false) == Kind::Text);
     CHECK(preview::kind_of("md", false) == Kind::Text);
+    CHECK(preview::is_markdown("md"));  // C++ only: shown rendered
+    CHECK(preview::is_markdown("markdown"));
+    CHECK(preview::is_markdown("mkdn"));
+    CHECK_FALSE(preview::is_markdown("txt"));
+    CHECK_FALSE(preview::is_markdown(""));
     CHECK(preview::kind_of("zip", false) == Kind::Other);
     for (const char* video : {"mp4", "mkv", "avi", "mov", "webm", "m4v", "mpg", "wmv"}) {
         INFO(video);
@@ -25,6 +30,9 @@ TEST_CASE("PreviewTest.kindsByName", "[preview]") {
     CHECK(preview::kind_of("jp2", false) == Kind::ImageIo);
     CHECK(preview::kind_of("pdf", false) == Kind::Pdf);  // C++ only: Qt Pdf draws the pages
     CHECK(preview::kind_of("msg", false) == Kind::Mail);  // C++ only: an Outlook message as text
+    CHECK(preview::kind_of("docx", false) == Kind::Word);  // C++ only: a Word document as rich text
+    CHECK(preview::kind_of("dotm", false) == Kind::Word);
+    CHECK(preview::kind_of("doc", false) != Kind::Word);   // the old binary format isn't read
     CHECK(preview::kind_of("3mf", false) == Kind::Model3d);  // C++ only: a shaded view of the model
 }
 
