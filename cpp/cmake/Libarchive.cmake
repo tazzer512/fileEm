@@ -48,6 +48,9 @@ foreach(option ENABLE_MBEDTLS ENABLE_NETTLE ENABLE_OPENSSL ENABLE_MD ENABLE_LIBB
     set(${option} OFF CACHE BOOL "" FORCE)
 endforeach()
 set(ENABLE_LZMA ON CACHE BOOL "" FORCE)
+# No regular expressions (only for libarchive's file matching, which Extract doesn't use): with AUTO, a system
+# without POSIX regex (Windows) goes on to look for libgcc and stops the configure when that is off
+set(POSIX_REGEX_LIB NONE CACHE STRING "" FORCE)
 
 FetchContent_Declare(libarchive
     GIT_REPOSITORY https://github.com/libarchive/libarchive.git
