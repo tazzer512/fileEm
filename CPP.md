@@ -579,9 +579,12 @@ Showing the window hands the activation back to the main window and keys pressed
 - **3MF (C++ only)**: `preview::Kind::Model3d`; `core/model3mf` reads the package's model parts through
   `ops::zip_entries` (start part from `_rels/.rels`, components in other parts as Bambu Studio and PrusaSlicer write
   them, build transforms, units); the information popup has objects, triangles, size in mm and the metadata. The model
-  shows in an interactive 3D view on the graphics card (`ui/model_view`, a `QRhiWidget`: Direct3D 11 on Windows, Metal
-  on macOS, OpenGL on Linux; made on first use, since it turns its whole window into one drawn through the card, and made without a
-  parent, then added: one constructed with its parent inside a window already shown gets no QRhi and never draws): drag
+  shows in an interactive 3D view on the graphics card (`ui/model_view`: Direct3D 11 on Windows, Metal on macOS, OpenGL on
+  Linux, its own `QRhi` and swap chain in a native child window, `ModelSurface` in a `createWindowContainer`, that hands
+  the mouse to the view and takes no focus. Never a `QRhiWidget`: that turns its whole top-level window into one
+  composited through the card, and Qt does it to a shown window by destroying and recreating it, so the main window
+  vanished and came back when a model was picked with the preview docked. The child window draws only while visible and
+  exposed, and its swap chain goes when its native surface does): drag
   turns it, the wheel zooms towards the cursor, right / middle drag or Shift+drag pans, a double-click (or Fit) shows it
   whole again, the zoom buttons zoom around the middle (no 100%, no Save). A row of 3D controls of its own
   (`preview-3d-tools`, only for a model, in place of the picture's rotate buttons): turn left / right and tilt by 15°
@@ -592,13 +595,15 @@ Showing the window hands the activation back to the main window and keys pressed
   own vertices; refused past `MAX_SHOWN_TRIANGLES`); the shaders (`ui/shaders/model.vert/.frag`, compiled by
   `qt_add_shaders`: Qt Shader Tools at build time, `aqt ... -m qtshadertools`) shade flat from the screen-space
   derivatives of the view position, both sides lit, in the software picture's blue-grey. When the card can't be used
-  (`renderFailed`, a buffer refused) `ModelView::gpu_failed()` holds for the session and the file loads again as the
+  (no `QRhi`, a frame or a buffer refused; a lost device makes a new `QRhi` first) `ModelView::gpu_failed()` holds for the session and the file loads again as the
   shaded picture, its summary ending "picture only (no 3D graphics)" (z-buffer, 2x supersampling, `MODEL_SIDE` 1600 px). A model it can't draw falls back to the package's
   own `Metadata/*.png`. Tests use `fixtures::threemf` (stored ZIP, boxes); the offscreen platform has no QRhi at all, so
   the UI tests use `ModelView::set_headless_for_tests` (the view stays without drawing) for the mouse and buttons, and the
   fallback test runs the real failure. The drawing itself is checked by hand on a display:
   `FILEEM_TEST_QPA=xcb build/<preset>/tests/unit/fileem_unit_tests "[.gpu]"` (`FILEEM_GPU_SHOT=<png>` keeps the frame;
-  the second `[.gpu]` test shows a model in the real preview window, floating and docked).
+  the second shows a model in the real preview window, docked and floating, and checks that neither the main window
+  nor the preview window loses its native surface, that a drag on the child window turns the model and that a click
+  there leaves the keys with the list).
 - **Tests**: `preview_pane_test` (`[preview]`, `[video]`), the 14 scenarios of `ui/preview` (`steps/ui_preview_steps.cpp`);
   `rotate_test` (`[rotate]`, `[exif]`, `[info]`, `[rewrite]`: all eight orientations against `img::oriented`, crafted
   Exif blocks in both byte orders, hostile offsets, failed and read-only rewrites).

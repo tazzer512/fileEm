@@ -222,9 +222,10 @@ C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → les
   an empty reader). Picking a recent file only previews it (`MainWindow::preview_recent`); it never moves the tab.
 - C++ 3D preview (C++ only): `ui/model_view` draws through QRhi with shaders baked by Qt Shader Tools (`qtshadertools`
   in `aqt` and CI); the offscreen platform has no QRhi, so tests use `ModelView::set_headless_for_tests` and the real
-  GPU check is the hidden `[.gpu]` tests (`FILEEM_TEST_QPA=wayland` or `xcb`, run by hand on a display). A
-  `QRhiWidget` added to a window already shown is made without a parent and then added (`addWidget`/`setParent`):
-  constructed with its parent it gets no QRhi ("No QRhi") and the model falls back to a picture.
+  GPU check is the hidden `[.gpu]` tests (`FILEEM_TEST_QPA=wayland` or `xcb`, run by hand on a display). Never
+  use a `QRhiWidget` (or another texture widget): Qt recreates the whole shown window to composite it through the card
+  (the app vanishes and comes back). The view draws in its own native child window (`ModelSurface`, own QRhi and swap
+  chain); the `[.gpu]` test checks no top-level loses its native surface.
 - Regression tests must fail without the fix: check by reverting it once (a test that only
   passes by timing, like a row already gone, doesn't count). Click through the window system
   (`QTest::mouseClick(QWindow*, ...)`) when modality matters; widget clicks bypass it.

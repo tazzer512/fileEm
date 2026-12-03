@@ -1,10 +1,15 @@
 #include "ui/model_view.h"
 
+#include <QCoreApplication>
 #include <QFile>
 #include <QMatrix4x4>
 #include <QMouseEvent>
+#include <QOffscreenSurface>
 #include <QPalette>
+#include <QPlatformSurfaceEvent>
+#include <QVBoxLayout>
 #include <QWheelEvent>
+#include <QWindow>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -21,6 +26,8 @@ std::atomic<bool> g_headless{false};
 
 /// The uniform block of shaders/model.vert and .frag (std140): two matrices and two vectors.
 constexpr quint32 UNIFORM_BYTES = 64 + 64 + 16 + 16;
+/// Smooth edges, where the card offers it.
+constexpr int SAMPLES = 4;
 
 QShader load_shader(const QString& name) {
     QFile f(name);
@@ -33,18 +40,100 @@ QMatrix4x4 to_qt(const orbit::Mat4& m) {
     return q;
 }
 
+#if !defined(_WIN32) && !defined(__APPLE__)
+/// OpenGL: the window's own depth buffer and multisampling come from its format.
+QSurfaceFormat gl_format() {
+    QSurfaceFormat format = QSurfaceFormat::defaultFormat();
+    format.setDepthBufferSize(24);
+    format.setStencilBufferSize(8);
+    format.setSamples(SAMPLES);
+    return format;
+}
+#endif
+
 }  // namespace
 
-ModelView::ModelView(QWidget* parent) : QRhiWidget(parent) {
+/// The native child window the view draws into. It takes no focus (the keys keep driving the file list) and hands
+/// the mouse to the view, so the view's handlers serve both the real window and tests that send events to it.
+class ModelSurface : public QWindow {
+public:
+    explicit ModelSurface(ModelView* view) : view_(view) {
+        setFlag(Qt::WindowDoesNotAcceptFocus, true);
+#if defined(_WIN32)
+        setSurfaceType(QSurface::Direct3DSurface);
+#elif defined(__APPLE__)
+        setSurfaceType(QSurface::MetalSurface);
+#else
+        setSurfaceType(QSurface::OpenGLSurface);
+        setFormat(gl_format());
+#endif
+    }
+    /// The view is going: no more calls into it.
+    void detach() { view_ = nullptr; }
+
+protected:
+    void exposeEvent(QExposeEvent*) override {
+        if (view_ != nullptr && isExposed()) {
+            view_->render_frame();
+        }
+    }
+
+    bool event(QEvent* e) override {
+        switch (e->type()) {
+            case QEvent::UpdateRequest:
+                if (view_ != nullptr) {
+                    view_->render_frame();
+                }
+                return true;
+            case QEvent::PlatformSurface:
+                // the swap chain must go before its native surface does (hidden for good, another top-level)
+                if (view_ != nullptr && static_cast<QPlatformSurfaceEvent*>(e)->surfaceEventType() ==
+                                            QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed) {
+                    view_->release_swapchain();
+                }
+                break;
+            case QEvent::MouseButtonPress:
+            case QEvent::MouseButtonRelease:
+            case QEvent::MouseButtonDblClick:
+            case QEvent::MouseMove:
+            case QEvent::Wheel:
+                if (view_ != nullptr) {
+                    // the window fills the view from its corner: the same local positions
+                    const std::unique_ptr<QEvent> copy(e->clone());
+                    QCoreApplication::sendEvent(view_, copy.get());
+                    e->setAccepted(copy->isAccepted());
+                    return true;
+                }
+                break;
+            default:
+                break;
+        }
+        return QWindow::event(e);
+    }
+
+private:
+    ModelView* view_;
+};
+
+ModelView::ModelView(QWidget* parent) : QWidget(parent) {
     setObjectName(QStringLiteral("preview-model"));
     setFocusPolicy(Qt::NoFocus);  // the keys keep driving the file list
     setCursor(Qt::OpenHandCursor);
-    setSampleCount(4);  // smooth edges
     setToolTip(QStringLiteral("Drag to turn, wheel to zoom, right-drag or Shift+drag to pan, double-click to fit"));
-    connect(this, &QRhiWidget::renderFailed, this, [this] { fail(); });
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
 }
 
-ModelView::~ModelView() = default;
+ModelView::~ModelView() {
+    release_rhi();
+    if (surface_ != nullptr) {
+        surface_->detach();
+        surface_ = nullptr;
+    }
+    delete container_;  // and the window in it, while this view is still whole
+    container_ = nullptr;
+}
 
 bool ModelView::gpu_failed() {
     return g_gpu_failed.load();
@@ -55,13 +144,17 @@ void ModelView::set_headless_for_tests(bool on) {
     g_gpu_failed.store(false);
 }
 
+QWindow* ModelView::surface_window() const {
+    return surface_;
+}
+
 void ModelView::set_scene(std::shared_ptr<const model3mf::Scene> scene) {
     scene_ = std::move(scene);
     chunks_.clear();
     uploaded_ = false;
     drawn_triangles_ = 0;
     camera_ = orbit::fitted(scene_ ? scene_->radius : 1);
-    update();
+    changed();
 }
 
 void ModelView::clear() {
@@ -100,7 +193,9 @@ void ModelView::look_from(orbit::View view) {
 }
 
 void ModelView::changed() {
-    update();
+    if (surface_ != nullptr) {
+        surface_->requestUpdate();
+    }
     emit view_changed();
 }
 
@@ -110,49 +205,108 @@ void ModelView::fail() {
     }
     failed_ = true;
     g_gpu_failed.store(true);
-    // not inside the widget's own rendering: the preview replaces this view
+    // not inside a frame: the preview replaces this view
     QMetaObject::invokeMethod(this, [this] { emit failed(); }, Qt::QueuedConnection);
 }
 
-void ModelView::release_gpu() {
-    chunks_.clear();
-    pipeline_.reset();
-    bindings_.reset();
-    uniforms_.reset();
-    uploaded_ = false;
+void ModelView::set_drag_cursor(Qt::CursorShape shape) {
+    setCursor(shape);
+    if (surface_ != nullptr) {
+        surface_->setCursor(shape);
+    }
 }
 
-void ModelView::releaseResources() {
-    // another top-level window (docking) or the graphics device was lost: everything is made again for the new one
-    release_gpu();
-    rhi_ = nullptr;
+// ---- the child window and the graphics card ----
+
+void ModelView::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+    if (ensure_surface() && surface_->isExposed()) {
+        surface_->requestUpdate();
+    }
 }
 
-void ModelView::initialize(QRhiCommandBuffer*) {
-    if (rhi_ != rhi()) {
-        release_gpu();
-        rhi_ = rhi();
+bool ModelView::ensure_surface() {
+    if (g_headless.load() || failed_) {
+        return false;
     }
-    if (pipeline_ || rhi_ == nullptr) {
-        return;
+    if (surface_ == nullptr) {
+        surface_ = new ModelSurface(this);
+        surface_->setCursor(Qt::OpenHandCursor);
+        container_ = QWidget::createWindowContainer(surface_, this);
+        container_->setObjectName(QStringLiteral("preview-model-surface"));
+        container_->setFocusPolicy(Qt::NoFocus);
+        layout()->addWidget(container_);
     }
-    uniforms_.reset(rhi_->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, UNIFORM_BYTES));
-    if (!uniforms_->create()) {
+    if (!ensure_rhi()) {
         fail();
-        return;
+        return false;
     }
-    bindings_.reset(rhi_->newShaderResourceBindings());
-    bindings_->setBindings({QRhiShaderResourceBinding::uniformBuffer(
-        0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage, uniforms_.get())});
-    if (!bindings_->create()) {
-        fail();
-        return;
+    return true;
+}
+
+bool ModelView::ensure_rhi() {
+    if (rhi_) {
+        return true;
+    }
+#if defined(_WIN32)
+    QRhiD3D11InitParams params;
+    rhi_.reset(QRhi::create(QRhi::D3D11, &params));
+#elif defined(__APPLE__)
+    QRhiMetalInitParams params;
+    rhi_.reset(QRhi::create(QRhi::Metal, &params));
+#else
+    QRhiGles2InitParams params;
+    params.format = gl_format();
+    fallback_surface_.reset(QRhiGles2InitParams::newFallbackSurface(params.format));
+    params.fallbackSurface = fallback_surface_.get();
+    params.window = surface_;
+    rhi_.reset(QRhi::create(QRhi::OpenGLES2, &params));
+#endif
+    return rhi_ != nullptr;
+}
+
+bool ModelView::resize_swapchain() {
+    if (!swapchain_) {
+        const QList<int> counts = rhi_->supportedSampleCounts();
+        const int samples = counts.contains(SAMPLES) ? SAMPLES : 1;
+        swapchain_.reset(rhi_->newSwapChain());
+        depth_.reset(rhi_->newRenderBuffer(QRhiRenderBuffer::DepthStencil, QSize(), samples,
+                                           QRhiRenderBuffer::UsedWithSwapChainOnly));
+        swapchain_->setWindow(surface_);
+        swapchain_->setDepthStencil(depth_.get());
+        swapchain_->setSampleCount(samples);
+        swapchain_->setFlags(QRhiSwapChain::UsedAsTransferSource);  // grab_frame reads it back
+        pass_.reset(swapchain_->newCompatibleRenderPassDescriptor());
+        swapchain_->setRenderPassDescriptor(pass_.get());
+    }
+    if (swapchain_->surfacePixelSize().isEmpty()) {
+        swapchain_ready_ = false;
+        return false;
+    }
+    swapchain_ready_ = swapchain_->createOrResize();
+    return swapchain_ready_;
+}
+
+bool ModelView::ensure_pipeline() {
+    if (pipeline_) {
+        return true;
+    }
+    if (!uniforms_) {
+        uniforms_.reset(rhi_->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, UNIFORM_BYTES));
+        if (!uniforms_->create()) {
+            return false;
+        }
+        bindings_.reset(rhi_->newShaderResourceBindings());
+        bindings_->setBindings({QRhiShaderResourceBinding::uniformBuffer(
+            0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage, uniforms_.get())});
+        if (!bindings_->create()) {
+            return false;
+        }
     }
     const QShader vs = load_shader(QStringLiteral(":/shaders/model.vert.qsb"));
     const QShader fs = load_shader(QStringLiteral(":/shaders/model.frag.qsb"));
     if (!vs.isValid() || !fs.isValid()) {
-        fail();
-        return;
+        return false;
     }
     pipeline_.reset(rhi_->newGraphicsPipeline());
     pipeline_->setShaderStages({{QRhiShaderStage::Vertex, vs}, {QRhiShaderStage::Fragment, fs}});
@@ -165,22 +319,83 @@ void ModelView::initialize(QRhiCommandBuffer*) {
     pipeline_->setDepthTest(true);
     pipeline_->setDepthWrite(true);
     pipeline_->setDepthOp(QRhiGraphicsPipeline::Less);
-    pipeline_->setSampleCount(renderTarget()->sampleCount());
+    pipeline_->setSampleCount(swapchain_->sampleCount());
     pipeline_->setShaderResourceBindings(bindings_.get());
-    pipeline_->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
+    pipeline_->setRenderPassDescriptor(pass_.get());
     if (!pipeline_->create()) {
         pipeline_.reset();
-        fail();
+        return false;
     }
+    return true;
 }
 
-void ModelView::render(QRhiCommandBuffer* cb) {
-    QRhiResourceUpdateBatch* updates = rhi_ != nullptr ? rhi_->nextResourceUpdateBatch() : nullptr;
-    if (updates == nullptr) {
+void ModelView::release_swapchain() {
+    pipeline_.reset();  // made for the swap chain's render pass
+    if (swapchain_) {
+        swapchain_->destroy();
+    }
+    pass_.reset();
+    depth_.reset();
+    swapchain_.reset();
+    swapchain_ready_ = false;
+}
+
+void ModelView::release_buffers() {
+    chunks_.clear();
+    uploaded_ = false;
+    bindings_.reset();
+    uniforms_.reset();
+}
+
+void ModelView::release_rhi() {
+    release_swapchain();
+    release_buffers();
+    rhi_.reset();
+    fallback_surface_.reset();
+}
+
+void ModelView::render_frame(QImage* grab) {
+    // a hidden window can still say it is exposed for a moment (Wayland), with its surface already gone
+    if (failed_ || surface_ == nullptr || !surface_->isVisible() || !surface_->isExposed() || !rhi_) {
         return;
     }
-    // the scene goes to the card once (and again after a move to another window)
-    if (!uploaded_ && scene_ && pipeline_) {
+    if (!swapchain_ready_ || swapchain_->currentPixelSize() != swapchain_->surfacePixelSize()) {
+        if (!resize_swapchain()) {
+            return;  // no size yet: the next expose draws
+        }
+    }
+    if (!ensure_pipeline()) {
+        fail();
+        return;
+    }
+    QRhi::FrameOpResult begun = rhi_->beginFrame(swapchain_.get());
+    if (begun == QRhi::FrameOpSwapChainOutOfDate) {
+        if (!resize_swapchain()) {
+            return;
+        }
+        begun = rhi_->beginFrame(swapchain_.get());
+    }
+    if (begun == QRhi::FrameOpDeviceLost) {
+        // a reset driver or a removed card: everything again on a new device, at the next frame
+        release_rhi();
+        if (ensure_rhi()) {
+            surface_->requestUpdate();
+        } else {
+            fail();
+        }
+        return;
+    }
+    if (begun != QRhi::FrameOpSuccess) {
+        if (begun == QRhi::FrameOpError) {
+            fail();
+        }
+        return;
+    }
+    QRhiCommandBuffer* cb = swapchain_->currentFrameCommandBuffer();
+    QRhiResourceUpdateBatch* updates = rhi_->nextResourceUpdateBatch();
+
+    // the scene goes to the card once (and again after a lost device)
+    if (!uploaded_ && scene_) {
         chunks_.clear();
         for (const model3mf::Chunk& c : scene_->chunks) {
             GpuChunk g;
@@ -190,6 +405,7 @@ void ModelView::render(QRhiCommandBuffer* cb) {
             g.indices.reset(rhi_->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::IndexBuffer, ibytes));
             if (!g.vertices->create() || !g.indices->create()) {
                 updates->release();
+                rhi_->endFrame(swapchain_.get());
                 chunks_.clear();
                 fail();
                 return;
@@ -202,7 +418,7 @@ void ModelView::render(QRhiCommandBuffer* cb) {
         uploaded_ = true;
     }
 
-    const QSize px = renderTarget()->pixelSize();
+    const QSize px = swapchain_->currentPixelSize();
     const double aspect = px.height() > 0 ? static_cast<double>(px.width()) / px.height() : 1;
     const QMatrix4x4 view = to_qt(orbit::view_matrix(camera_, aspect));
     const QMatrix4x4 mvp = rhi_->clipSpaceCorrMatrix() * to_qt(orbit::projection_matrix(camera_, aspect)) * view;
@@ -211,17 +427,15 @@ void ModelView::render(QRhiCommandBuffer* cb) {
     QVector3D light(-0.45f, 0.55f, 0.70f);
     light.normalize();
     const float light4[4] = {light.x(), light.y(), light.z(), 0};
-    if (uniforms_) {
-        updates->updateDynamicBuffer(uniforms_.get(), 0, 64, mvp.constData());
-        updates->updateDynamicBuffer(uniforms_.get(), 64, 64, view.constData());
-        updates->updateDynamicBuffer(uniforms_.get(), 128, 16, color);
-        updates->updateDynamicBuffer(uniforms_.get(), 144, 16, light4);
-    }
+    updates->updateDynamicBuffer(uniforms_.get(), 0, 64, mvp.constData());
+    updates->updateDynamicBuffer(uniforms_.get(), 64, 64, view.constData());
+    updates->updateDynamicBuffer(uniforms_.get(), 128, 16, color);
+    updates->updateDynamicBuffer(uniforms_.get(), 144, 16, light4);
 
     const QColor bg = palette().color(QPalette::Base);
-    cb->beginPass(renderTarget(), bg, {1.0f, 0}, updates);
+    cb->beginPass(swapchain_->currentFrameRenderTarget(), bg, {1.0f, 0}, updates);
     drawn_triangles_ = 0;
-    if (pipeline_ && uploaded_) {
+    if (uploaded_) {
         cb->setGraphicsPipeline(pipeline_.get());
         cb->setViewport({0, 0, static_cast<float>(px.width()), static_cast<float>(px.height())});
         cb->setShaderResources();
@@ -232,8 +446,30 @@ void ModelView::render(QRhiCommandBuffer* cb) {
             drawn_triangles_ += g.index_count / 3;
         }
     }
-    cb->endPass();
+    QRhiReadbackResult readback;
+    if (grab != nullptr) {
+        QRhiResourceUpdateBatch* after = rhi_->nextResourceUpdateBatch();
+        after->readBackTexture(QRhiReadbackDescription(), &readback);  // the swap chain's back buffer
+        cb->endPass(after);
+    } else {
+        cb->endPass();
+    }
+    rhi_->endFrame(swapchain_.get());
     ++frames_;
+    if (grab != nullptr) {
+        rhi_->finish();
+        const QImage::Format format =
+            readback.format == QRhiTexture::BGRA8 ? QImage::Format_ARGB32 : QImage::Format_RGBA8888;
+        const QImage wrapped(reinterpret_cast<const uchar*>(readback.data.constData()), readback.pixelSize.width(),
+                             readback.pixelSize.height(), format);
+        *grab = rhi_->isYUpInFramebuffer() ? wrapped.mirrored(false, true) : wrapped.copy();
+    }
+}
+
+QImage ModelView::grab_frame() {
+    QImage shot;
+    render_frame(&shot);
+    return shot;
 }
 
 // ---- the mouse ----
@@ -244,16 +480,16 @@ void ModelView::mousePressEvent(QMouseEvent* event) {
     if (pan || event->button() == Qt::LeftButton) {
         drag_ = pan ? Drag::Pan : Drag::Turn;
         last_ = event->position();
-        setCursor(pan ? Qt::SizeAllCursor : Qt::ClosedHandCursor);
+        set_drag_cursor(pan ? Qt::SizeAllCursor : Qt::ClosedHandCursor);
         event->accept();
         return;
     }
-    QRhiWidget::mousePressEvent(event);
+    QWidget::mousePressEvent(event);
 }
 
 void ModelView::mouseMoveEvent(QMouseEvent* event) {
     if (drag_ == Drag::None) {
-        QRhiWidget::mouseMoveEvent(event);
+        QWidget::mouseMoveEvent(event);
         return;
     }
     const QPointF delta = event->position() - last_;
@@ -270,11 +506,11 @@ void ModelView::mouseMoveEvent(QMouseEvent* event) {
 void ModelView::mouseReleaseEvent(QMouseEvent* event) {
     if (drag_ != Drag::None) {
         drag_ = Drag::None;
-        setCursor(Qt::OpenHandCursor);
+        set_drag_cursor(Qt::OpenHandCursor);
         event->accept();
         return;
     }
-    QRhiWidget::mouseReleaseEvent(event);
+    QWidget::mouseReleaseEvent(event);
 }
 
 void ModelView::mouseDoubleClickEvent(QMouseEvent* event) {
@@ -283,13 +519,13 @@ void ModelView::mouseDoubleClickEvent(QMouseEvent* event) {
         event->accept();
         return;
     }
-    QRhiWidget::mouseDoubleClickEvent(event);
+    QWidget::mouseDoubleClickEvent(event);
 }
 
 void ModelView::wheelEvent(QWheelEvent* event) {
     const int dy = event->angleDelta().y();
     if (dy == 0) {
-        QRhiWidget::wheelEvent(event);
+        QWidget::wheelEvent(event);
         return;
     }
     // a notch is one zoom step, as in the picture preview; smooth wheels give fractions of it

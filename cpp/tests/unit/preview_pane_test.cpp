@@ -10,6 +10,7 @@
 #include <QFontInfo>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QPlatformSurfaceEvent>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QPdfView>
@@ -1864,7 +1865,7 @@ TEST_CASE("the 3D view draws the model on a real graphics card", "[.gpu]") {
     view.show();
     REQUIRE(wait_for([&] { return view.frames() > 0 || ui::ModelView::gpu_failed(); }));
     REQUIRE_FALSE(ui::ModelView::gpu_failed());
-    const QImage shot = view.grabFramebuffer();
+    const QImage shot = view.grab_frame();
     REQUIRE_FALSE(shot.isNull());
     if (const QString keep = qEnvironmentVariable("FILEEM_GPU_SHOT"); !keep.isEmpty()) {
         shot.save(keep);
@@ -1889,33 +1890,85 @@ TEST_CASE("the 3D view draws the model on a real graphics card", "[.gpu]") {
     CHECK(shades.size() >= 3);
     // turned a quarter, it still covers the middle
     view.turn(90);
-    const QImage turned = view.grabFramebuffer();
+    const QImage turned = view.grab_frame();
     CHECK(turned.pixelColor(turned.width() / 2, turned.height() / 2).rgb() != bg.rgb());
 }
 
-// Also by hand (see above). The pane makes its 3D view on first use, inside a window already shown: a QRhiWidget
-// constructed with its parent there found no QRhi ("No QRhi"), so every model fell back to a still picture.
-TEST_CASE("the preview's 3D view draws in a window already shown, floating and docked", "[.gpu]") {
+namespace {
+/// Counts the native surfaces a window loses (a window Qt destroys and makes again vanishes from the screen).
+struct SurfaceCounter : QObject {
+    int destroyed = 0;
+    bool eventFilter(QObject*, QEvent* e) override {
+        if (e->type() == QEvent::PlatformSurface && static_cast<QPlatformSurfaceEvent*>(e)->surfaceEventType() ==
+                                                        QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed) {
+            ++destroyed;
+        }
+        return false;
+    }
+};
+}  // namespace
+
+// Also by hand (see above). The view draws in a native child window of its own: as a QRhiWidget, Qt destroyed and
+// made again the whole window it was added to (the main window vanished and came back when a model was picked with
+// the preview docked), and one constructed in a shown window got no QRhi at all.
+TEST_CASE("the preview's 3D view draws in its own child window: the app's windows are never made again",
+          "[.gpu]") {
     Fixture f;
     ui::ModelView::set_headless_for_tests(false);  // forgets earlier failures; the real graphics card
     fixtures::ThreeMfSpec model;
     model.boxes = {{10, 20, 30, 0, 0, 0}};
     write_bytes(f.dir / "block.3mf", fixtures::threemf(model));
+    write_bytes(f.dir / "a.txt", fixtures::text("text"));
     f.start();
     f.on();
+    f.preview().set_docked(true);
+    f.wait_idle();
+    SurfaceCounter main_window, preview_window;
+    f.window->windowHandle()->installEventFilter(&main_window);
+    if (QWindow* w = f.preview().windowHandle()) {
+        w->installEventFilter(&preview_window);
+    }
+
     f.select("block.3mf");
     REQUIRE(wait_for([&] {
         return f.pane().content() == PreviewPane::Content::Model3d && f.pane().model_view()->frames() > 0;
     }));
+    ui::ModelView* view = f.pane().model_view();
     CHECK_FALSE(ui::ModelView::gpu_failed());
-    CHECK(f.pane().model_view()->drawn_triangles() == 12);
-    for (const bool dock : {true, false}) {
+    CHECK(view->drawn_triangles() == 12);
+    CHECK(main_window.destroyed == 0);
+
+    // a drag on the child window turns the model; a click there leaves the keys with the list
+    QWindow* surface = view->surface_window();
+    REQUIRE(surface != nullptr);
+    QWidget* focused = QApplication::focusWidget();
+    const double yaw = view->camera().yaw;
+    const QPoint mid(surface->width() / 2, surface->height() / 2);
+    QTest::mousePress(surface, Qt::LeftButton, {}, mid);
+    QMouseEvent move(QEvent::MouseMove, QPointF(mid + QPoint(50, 0)), QPointF(surface->mapToGlobal(mid + QPoint(50, 0))),
+                     Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(surface, &move);
+    QTest::mouseRelease(surface, Qt::LeftButton, {}, mid + QPoint(50, 0));
+    CHECK(view->camera().yaw != yaw);
+    QCoreApplication::processEvents();
+    CHECK(QApplication::focusWidget() == focused);
+
+    // floating and docked again: drawn each time, and still no window made again
+    for (const bool dock : {false, true}) {
         INFO("docked " << dock);
-        const int before = f.pane().model_view()->frames();
+        const int before = view->frames();
         f.preview().set_docked(dock);
-        f.pane().model_view()->turn(20);
-        CHECK(wait_for([&] { return f.pane().model_view()->frames() > before || ui::ModelView::gpu_failed(); }));
+        view->turn(20);
+        CHECK(wait_for([&] { return view->frames() > before || ui::ModelView::gpu_failed(); }));
         CHECK_FALSE(ui::ModelView::gpu_failed());
         CHECK(f.pane().content() == PreviewPane::Content::Model3d);
     }
+    // and away to a text file and back
+    f.select("a.txt");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text; }));
+    f.select("block.3mf");
+    const int before = view->frames();
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Model3d && view->frames() > before; }));
+    CHECK(main_window.destroyed == 0);
+    CHECK(preview_window.destroyed == 0);
 }
