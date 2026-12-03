@@ -1032,8 +1032,10 @@ void PreviewPane::show_model(std::shared_ptr<const model3mf::Scene> scene) {
     stop_video();
     release_pdf();
     if (model_view_ == nullptr) {
-        // made on first use: a graphics-card view turns its whole window into one drawn through the card
-        model_view_ = new ModelView(stack_);
+        // made on first use: a graphics-card view turns its whole window into one drawn through the card. Made
+        // without a parent and then added: Qt switches a shown window over to the card only when a texture widget
+        // is reparented into it; one constructed with its parent finds no QRhi there ("No QRhi") and never draws
+        model_view_ = new ModelView();
         stack_->addWidget(model_view_);
         connect(model_view_, &ModelView::failed, this, [this] {
             if (content_ == Content::Model3d) {

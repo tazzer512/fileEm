@@ -580,7 +580,8 @@ Showing the window hands the activation back to the main window and keys pressed
   `ops::zip_entries` (start part from `_rels/.rels`, components in other parts as Bambu Studio and PrusaSlicer write
   them, build transforms, units); the information popup has objects, triangles, size in mm and the metadata. The model
   shows in an interactive 3D view on the graphics card (`ui/model_view`, a `QRhiWidget`: Direct3D 11 on Windows, Metal
-  on macOS, OpenGL on Linux; made on first use, since it turns its whole window into one drawn through the card): drag
+  on macOS, OpenGL on Linux; made on first use, since it turns its whole window into one drawn through the card, and made without a
+  parent, then added: one constructed with its parent inside a window already shown gets no QRhi and never draws): drag
   turns it, the wheel zooms towards the cursor, right / middle drag or Shift+drag pans, a double-click (or Fit) shows it
   whole again, the zoom buttons zoom around the middle (no 100%, no Save). A row of 3D controls of its own
   (`preview-3d-tools`, only for a model, in place of the picture's rotate buttons): turn left / right and tilt by 15°
@@ -596,7 +597,8 @@ Showing the window hands the activation back to the main window and keys pressed
   own `Metadata/*.png`. Tests use `fixtures::threemf` (stored ZIP, boxes); the offscreen platform has no QRhi at all, so
   the UI tests use `ModelView::set_headless_for_tests` (the view stays without drawing) for the mouse and buttons, and the
   fallback test runs the real failure. The drawing itself is checked by hand on a display:
-  `FILEEM_TEST_QPA=xcb build/<preset>/tests/unit/fileem_unit_tests "[.gpu]"` (`FILEEM_GPU_SHOT=<png>` keeps the frame).
+  `FILEEM_TEST_QPA=xcb build/<preset>/tests/unit/fileem_unit_tests "[.gpu]"` (`FILEEM_GPU_SHOT=<png>` keeps the frame;
+  the second `[.gpu]` test shows a model in the real preview window, floating and docked).
 - **Tests**: `preview_pane_test` (`[preview]`, `[video]`), the 14 scenarios of `ui/preview` (`steps/ui_preview_steps.cpp`);
   `rotate_test` (`[rotate]`, `[exif]`, `[info]`, `[rewrite]`: all eight orientations against `img::oriented`, crafted
   Exif blocks in both byte orders, hostile offsets, failed and read-only rewrites).

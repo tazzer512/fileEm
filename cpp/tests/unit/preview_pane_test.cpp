@@ -1892,3 +1892,30 @@ TEST_CASE("the 3D view draws the model on a real graphics card", "[.gpu]") {
     const QImage turned = view.grabFramebuffer();
     CHECK(turned.pixelColor(turned.width() / 2, turned.height() / 2).rgb() != bg.rgb());
 }
+
+// Also by hand (see above). The pane makes its 3D view on first use, inside a window already shown: a QRhiWidget
+// constructed with its parent there found no QRhi ("No QRhi"), so every model fell back to a still picture.
+TEST_CASE("the preview's 3D view draws in a window already shown, floating and docked", "[.gpu]") {
+    Fixture f;
+    ui::ModelView::set_headless_for_tests(false);  // forgets earlier failures; the real graphics card
+    fixtures::ThreeMfSpec model;
+    model.boxes = {{10, 20, 30, 0, 0, 0}};
+    write_bytes(f.dir / "block.3mf", fixtures::threemf(model));
+    f.start();
+    f.on();
+    f.select("block.3mf");
+    REQUIRE(wait_for([&] {
+        return f.pane().content() == PreviewPane::Content::Model3d && f.pane().model_view()->frames() > 0;
+    }));
+    CHECK_FALSE(ui::ModelView::gpu_failed());
+    CHECK(f.pane().model_view()->drawn_triangles() == 12);
+    for (const bool dock : {true, false}) {
+        INFO("docked " << dock);
+        const int before = f.pane().model_view()->frames();
+        f.preview().set_docked(dock);
+        f.pane().model_view()->turn(20);
+        CHECK(wait_for([&] { return f.pane().model_view()->frames() > before || ui::ModelView::gpu_failed(); }));
+        CHECK_FALSE(ui::ModelView::gpu_failed());
+        CHECK(f.pane().content() == PreviewPane::Content::Model3d);
+    }
+}
