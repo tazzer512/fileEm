@@ -1,6 +1,11 @@
 // Extract of 7z and RAR archives (C++ only): libarchive behind the same checks as ZIP extraction (names that leave
 // the target, duplicates, the declared size, temp folder then rename). 7z archives are written here through
 // libarchive's 7z writer; the RAR files and a few 7-Zip-made 7z files are in tests/data (see their README.md).
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX  // archive_entry.h includes windows.h: no min / max macros
+#endif
+#endif
 #include <archive.h>
 #include <archive_entry.h>
 #include <catch2/catch_test_macros.hpp>

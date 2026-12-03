@@ -9,6 +9,11 @@
 #include <fstream>
 #include <limits>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX  // archive_entry.h includes windows.h: no min / max macros
+#endif
+#endif
 #include <archive.h>
 #include <archive_entry.h>
 #ifndef _WIN32
@@ -429,7 +434,7 @@ std::optional<ArchiveSize> Impl::archive_size(const fs::path& archive) {
     if (archive_formats::of(archive) == Format::Zip) {
         return zip_size(archive);
     }
-    const Utf8Names names;
+    [[maybe_unused]] const Utf8Names names;  // empty on Windows (wide names)
     LaReader reader;
     if (reader.open(archive_formats::volumes(archive, [](const fs::path& p) { return sys::exists_nofollow(p); })) !=
         ARCHIVE_OK) {
@@ -610,7 +615,7 @@ void Impl::unpack_zip(const fs::path& zip, const fs::path& root) {
 
 void Impl::unpack_libarchive(const std::vector<fs::path>& volumes, const fs::path& root,
                              const std::string& archive_name) {
-    const Utf8Names names;
+    [[maybe_unused]] const Utf8Names names;  // empty on Windows (wide names)
     LaReader reader;
     if (reader.open(volumes) != ARCHIVE_OK) {
         throw IoError(read_failure(reader));
