@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.28)
 
-# One version number for the whole project: pom.xml's app.version (see cmake/Version.cmake).
+# One version number: cpp/VERSION (see cmake/Version.cmake).
 include(cmake/Version.cmake)
-fileem_read_pom_version(FILEEM_VERSION)
+fileem_read_version(FILEEM_VERSION)
 
 project(fileEm VERSION ${FILEEM_VERSION} LANGUAGES CXX)
 
@@ -29,7 +29,7 @@ option(FILEEM_BUILD_TESTS "Build the unit tests and the BDD runner" ON)
 set(FILEEM_BDD_MILESTONE 16 CACHE STRING
     "Scenarios whose highest @M tag is <= this run in the blocking 'bdd' test; the rest in 'bdd-pending'")
 
-# Git-independent repository root (the spec/ folder, pom.xml and Cargo.toml live there).
+# Git-independent repository root (the spec/ folder lives there).
 get_filename_component(FILEEM_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 
 include(GNUInstallDirs)

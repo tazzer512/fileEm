@@ -1,9 +1,9 @@
-# fileEm in C++ (branch `cplus`)
+# fileEm in C++ (branch `main`)
 
-A port of the app to C++20 and Qt 6 Widgets for Linux and macOS (Apple Silicon). Windows was dropped on 2026-12-04:
-its sources, presets, packaging and CI job are gone (the Java and Rust apps still build for Windows). The Java app in `src/`
-stays the reference (and the Rust app in `crates/` the second port). This file is the
-build/test/layout reference; the plan, the milestones and their status are in `CPP_MIGRATION.md`,
+fileEm in C++20 and Qt 6 Widgets for Linux and macOS (Apple Silicon). It began as a port of the Java app and is fileEm
+now: since 2026-12-04 it is the only app on `main`, and all work goes into it. The Java app (the port's reference) is
+on the `java` branch and the Rust port on `rust`; both are frozen. Windows was dropped on 2026-12-04 (the Java and Rust
+apps still build for it). This file is the build/test/layout reference; the plan, the milestones and their status are in `CPP_MIGRATION.md`,
 the acceptance tests are the Gherkin features in `spec/features` (see `spec/README.md`).
 
 What exists: all milestones of the plan, M0 to M16: core, file operations, platform services, the main window with
@@ -63,18 +63,17 @@ build/linux-gcc-debug/src/app/fileem          # the app, with your own settings 
 
 ## One version number
 
-`cmake/Version.cmake` reads `<app.version>` from `pom.xml` and generates `version.h` (with the
-build date) from `src/core/version.h.in`; `core/app_info.h` exposes it. It must equal the
-workspace `version` in `Cargo.toml`; the unit test (`app_info_test.cpp`, port of `AppInfoTest`) and
-the scenario "One version number" check both. Bump the pom, `Cargo.toml` together; CMake re-runs
-when the pom changes.
+`cpp/VERSION` (one line, like `0.1.0`) is the version. `cmake/Version.cmake` reads it and generates `version.h` (with
+the build date) from `src/core/version.h.in`; `core/app_info.h` exposes it, `packaging/linux/make-deb.sh` reads the same
+file. The unit test (`app_info_test.cpp`) and the scenario "One version number" check that they agree; CMake re-runs when
+the file changes. (Until 2026-12-04 it was the Java pom's `app.version`, shared with the Rust app.)
 
 ## Layout
 
 ```
 cpp/
   CMakeLists.txt, CMakePresets.json, vcpkg.json, .clang-format, .clang-tidy
-  cmake/       Version.cmake (pom -> version), Warnings.cmake, FindFileemQt.cmake
+  cmake/       Version.cmake (VERSION -> version.h), Warnings.cmake, FindFileemQt.cmake
   src/
     core/      fileem_core: no Qt (text, natural_order, formats, os, fs_util, file_entry, listing, eta,
                jobs + dispatcher, properties + session + autosave, bookmarks, search_history,
@@ -137,7 +136,6 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
 - Running part of it: `build/<preset>/tests/bdd/fileem_bdd --features ../spec/features
   --feature <path or name part> --scenario <name part> --select all -v` (`--select
   finished|open|all`, `--milestone <n>`, `--report-only`).
-- `python3 spec/check_coverage.py` must stay OK (Java tests traced, structure of the features).
 
 ## Jobs, session and test data (M2)
 
@@ -466,7 +464,7 @@ application style sheet and palette, the app icon). The sheets live in `src/ui/t
 are `@token`s and `<id>-light.colors` / `<id>-dark.colors` (`token: colour;` per line) that define them. A new colour:
 add the token to both colour sheets of every family (`theme_test` checks they define the same tokens and every one the
 shapes use); a new text colour on a surface: add the pair to `theme::text_pairs()` (contrast at least 4.5). The app
-icon's PNGs are the Java app's (`src/main/resources/com/fileem/icons`, drawn by `tools/make-icon.py`). Tests:
+icon's PNGs and the macOS `.icns` are in `cpp/packaging/icons`, drawn by `cpp/tools/make-icon.py` (Pillow). Tests:
 `theme_test`, `ui_theme_test`, `steps/ui_theme_steps.cpp`. Visual check: `fileem --snapshot <out>` also writes
 `<out>-theme-<id>-<mode>.png` (+ `-menu.png`, `-about.png`) for the ten looks.
 
@@ -488,9 +486,9 @@ table); names from tables (`file_types`, `view_mode`, `places`, `menu::icon_for`
 `ui_icons_test` checks every one.
 
 - **Adding an icon**: put its ikonli name (as in the Java code) in `src/ui/icons/mdi-names.txt`, then regenerate the
-  font and the table (`mdi_table.inc`) from the ikonli jar the Maven build downloads:
+  font and the table (`mdi_table.inc`) from ikonli's jar (`https://repo1.maven.org/maven2/org/kordamp/ikonli/ikonli-materialdesign2-pack/12.3.1/ikonli-materialdesign2-pack-12.3.1.jar`):
   `python3 -m venv /tmp/venv && /tmp/venv/bin/pip install fonttools && /tmp/venv/bin/python cpp/tools/make-icon-font.py`
-  (`--jar <ikonli-materialdesign2-pack-12.3.1.jar>` when it is not in `~/.m2`). The script takes the code points from
+  (`--jar <the downloaded jar>`, or a copy in `~/.m2` is found by itself). The script takes the code points from
   ikonli's own enum classes, cross-checks them against the font's glyph names, renames the family ("fileEm MDI") and fixes
   the webfont's left side bearings (all 0, which FreeType trusts); the same input gives the same file.
 - The F-key bar keeps its text, as in Java. Widgets that show an icon carry its name as the `icon-id` property (tests).
@@ -658,10 +656,9 @@ read the user's list: `qt_app()` and the BDD runner install an empty one (`recen
 ## CI
 
 `.github/workflows/cpp.yml`: `ubuntu-24.04` (GCC) and `macos-15` (Clang, Apple Silicon),
-Release presets, warnings as errors, `ctest` (unit + bdd), the packages (Linux folder + .deb, macOS dmg + zip), plus `check_coverage.py`. Qt 6.8.3 comes from
+Release presets, warnings as errors, `ctest` (unit + bdd), the packages (Linux folder + .deb, macOS dmg + zip). Qt 6.8.3 comes from
 `jurplel/install-qt-action` (official binaries; vcpkg would build qtbase from source on every run).
-It runs on pushes and pull requests that touch `cpp/**`, `spec/**`, `pom.xml`, `Cargo.toml` or the
-workflow. The Java and Rust workflows are unchanged.
+It runs on pushes and pull requests that touch `cpp/**`, `spec/**` or the workflow.
 
 ## macOS
 
@@ -696,7 +693,7 @@ Built like the other systems from `cpp/` (`cmake --preset macos-clang-release`, 
 - Icon: no application-wide icon on macOS (`themes::set_application_icon`): Qt would replace the Dock icon with one
   drawn from the PNGs at a fixed size, blurry next to the bundle's `fileem.icns` (up to 1024 px). Every window sets
   its own icon instead (`ui_theme_test` checks with the application icon removed).
-- Package: `fileEm.app` (bundle id `com.fileem.FileEm`, `src/app/macos/Info.plist.in`, `src/packaging/fileem.icns`).
+- Package: `fileEm.app` (bundle id `com.fileem.FileEm`, `src/app/macos/Info.plist.in`, `cpp/packaging/icons/fileem.icns`).
   `cmake --install build/macos-clang-release --component fileem --prefix "$PWD/build/dist"` runs macdeployqt and signs
   the bundle ad hoc (Apple Silicon runs nothing unsigned; the executable's install rpath is
   `@executable_path/../Frameworks`, where macdeployqt puts Qt); `FILEEM_DIST="$PWD/build/dist" packaging/macos/make-dmg.sh`

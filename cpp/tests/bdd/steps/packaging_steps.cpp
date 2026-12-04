@@ -151,27 +151,28 @@ const fileem::bdd::Step app_id("the app sets its desktop file name / Wayland app
 
 // ---- icons ----
 
+// Linux's PNG set and, the C++ app having no Windows build, macOS's .icns in place of the .ico.
 const fileem::bdd::Step icon_files("a non-empty PNG icon set exists for Linux and an .ico for Windows",
                                    [](World&, const StepArgs&) {
                                        for (int px : {16, 24, 32, 48, 64, 128, 256, 512}) {
-                                           const fs::path p = kRepo / "src/main/resources/com/fileem/icons" /
+                                           const fs::path p = kCpp / "packaging/icons" /
                                                               ("fileem-" + std::to_string(px) + ".png");
                                            const QImage img(QString::fromStdU16String(p.u16string()));
                                            expect(img.width() == px && img.height() == px,
                                                   p.string() + " is not a " + std::to_string(px) + " px picture");
                                        }
-                                       const std::string ico = read(kRepo / "src/packaging/fileem.ico");
-                                       expect(ico.size() > 1000 && ico.compare(0, 4, std::string("\0\0\1\0", 4)) == 0,
-                                              "src/packaging/fileem.ico is not an icon");
+                                       const std::string icns = read(kCpp / "packaging/icons/fileem.icns");
+                                       expect(icns.size() > 1000 && icns.compare(0, 4, "icns") == 0,
+                                              "cpp/packaging/icons/fileem.icns is not an icon");
                                    });
 
 const fileem::bdd::Step scripts_use_icons("the packaging scripts use them", [](World&, const StepArgs&) {
-    const std::string pngs = "src/main/resources/com/fileem/icons/fileem-";
+    const std::string pngs = "cpp/packaging/icons/fileem-";
     for (const char* script : {"install.sh", "make-deb.sh"}) {
         expect(read(kCpp / "packaging/linux" / script).find(pngs) != std::string::npos,
                std::string(script) + " doesn't install the PNG icons");
     }
-    expect(read(kCpp / "src/app/CMakeLists.txt").find("src/packaging/fileem.icns") != std::string::npos,
+    expect(read(kCpp / "src/app/CMakeLists.txt").find("cpp/packaging/icons/fileem.icns") != std::string::npos,
            "the macOS app bundle doesn't carry fileem.icns");
 });
 

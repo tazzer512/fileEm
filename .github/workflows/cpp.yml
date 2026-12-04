@@ -1,23 +1,18 @@
 name: C++
 
-# The C++/Qt port (cpp/, see CPP_MIGRATION.md and CPP.md). Qt comes from install-qt-action
-# (the official binaries, 6.8.3), not from vcpkg: building qtbase there takes far too long
-# without a binary cache. Catch2 is fetched by CMake (pinned tag). Linux and macOS only: the C++ app dropped Windows
-# on 2026-12-04.
+# fileEm (cpp/, see CPP.md). Qt comes from install-qt-action (the official binaries, 6.8.3), not from vcpkg:
+# building qtbase there takes far too long without a binary cache. Catch2 is fetched by CMake (pinned tag). Linux and
+# macOS only (Windows was dropped on 2026-12-04). The Java and Rust apps live on the `java` and `rust` branches.
 on:
   push:
     paths:
       - 'cpp/**'
       - 'spec/**'
-      - 'pom.xml'
-      - 'Cargo.toml'
       - '.github/workflows/cpp.yml'
   pull_request:
     paths:
       - 'cpp/**'
       - 'spec/**'
-      - 'pom.xml'
-      - 'Cargo.toml'
       - '.github/workflows/cpp.yml'
 
 jobs:
@@ -107,10 +102,3 @@ jobs:
             cpp/build/*.dmg
             cpp/build/fileem-qt-*-macos-*.zip
           if-no-files-found: warn
-
-  version-and-specs:
-    name: Specs trace the Java tests
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - run: python3 spec/check_coverage.py

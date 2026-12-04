@@ -21,8 +21,8 @@ if [[ ! -x "$dist/bin/fileem" ]]; then
 fi
 command -v dpkg-deb >/dev/null || { echo "dpkg-deb is missing" >&2; exit 1; }
 
-# one version number: the pom's app.version (cmake/Version.cmake reads the same)
-version="$(sed -n 's|.*<app.version>\(.*\)</app.version>.*|\1|p' "$repo/pom.xml" | head -1)"
+# one version number: cpp/VERSION (cmake/Version.cmake reads the same)
+version="$(tr -d '[:space:]' < "$repo/cpp/VERSION")"
 arch="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
 
 root="$(mktemp -d)"
@@ -35,7 +35,7 @@ mkdir -p "$root/usr/share/applications"
 sed "s|^Exec=fileem |Exec=/opt/fileem-qt/bin/fileem |" "$here/$app_id.desktop" > "$root/usr/share/applications/$app_id.desktop"
 chmod 644 "$root/usr/share/applications/$app_id.desktop"
 for size in 16 24 32 48 64 128 256 512; do
-    install -Dm644 "$repo/src/main/resources/com/fileem/icons/fileem-$size.png" \
+    install -Dm644 "$repo/cpp/packaging/icons/fileem-$size.png" \
         "$root/usr/share/icons/hicolor/${size}x${size}/apps/$app_id.png"
 done
 # directories 755 whatever the umask (dpkg keeps them as they are)

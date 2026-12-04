@@ -5,7 +5,7 @@
 
 namespace fileem::app_info {
 
-/// The version, like "0.1.0": the pom's app.version, shared with the Java and Rust apps.
+/// The version, like "0.1.0": cpp/VERSION.
 std::string_view version();
 
 /// The build date (yyyy-mm-dd, UTC), the day CMake configured the build.

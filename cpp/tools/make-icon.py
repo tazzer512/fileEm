@@ -1,6 +1,5 @@
 """Draws the fileEm app icon and writes every size and format the app and its packages use."""
 import os
-import shutil
 from PIL import Image, ImageDraw, ImageFilter
 
 S = 1024  # master canvas, downscaled per size
@@ -81,24 +80,12 @@ def master():
     d.rounded_rectangle([478, 500, 492, 740], 7, fill=(214, 120, 0, 140))
     return img
 
-# Run from the repository root: python3 tools/make-icon.py
+# Run from the repository root: python3 cpp/tools/make-icon.py
 big = master()
-res = os.path.join("src", "main", "resources", "com", "fileem", "icons")
-pkg = os.path.join("src", "packaging")
-os.makedirs(res, exist_ok=True)
-os.makedirs(pkg, exist_ok=True)
-# Window icons, loaded by Icons.appIcons()
+out = os.path.join("cpp", "packaging", "icons")
+os.makedirs(out, exist_ok=True)
+# The window icon (a Qt resource, ui/CMakeLists.txt) and the Linux launcher icons (packaging/linux)
 for s in (16, 24, 32, 48, 64, 128, 256, 512):
-    big.resize((s, s), Image.LANCZOS).save(os.path.join(res, f"fileem-{s}.png"), optimize=True)
-# Packaging icons for jpackage: PNG (Linux), ICO (Windows), ICNS (macOS)
-big.resize((512, 512), Image.LANCZOS).save(os.path.join(pkg, "fileem.png"), optimize=True)
-big.resize((256, 256), Image.LANCZOS).save(os.path.join(pkg, "fileem.ico"),
-                                          sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
-big.save(os.path.join(pkg, "fileem.icns"))
-# The Rust app (crates/fileem): the same sizes for its window icon and packages
-rust = os.path.join("crates", "fileem", "icons")
-os.makedirs(rust, exist_ok=True)
-for s in (16, 24, 32, 48, 64, 128, 256, 512):
-    shutil.copy(os.path.join(res, f"fileem-{s}.png"), rust)
-for f in ("fileem.ico", "fileem.icns"):
-    shutil.copy(os.path.join(pkg, f), rust)
+    big.resize((s, s), Image.LANCZOS).save(os.path.join(out, f"fileem-{s}.png"), optimize=True)
+# The macOS app bundle's icon
+big.save(os.path.join(out, "fileem.icns"))

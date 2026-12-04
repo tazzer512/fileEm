@@ -36,7 +36,7 @@ target_link_libraries(fileem_ui PUBLIC fileem_platform fileem_img_qt fileem_img 
     PRIVATE Qt6::GuiPrivate)
 fileem_warnings(fileem_ui)
 
-# The theme sheets and the app icon (the Java app's PNGs, drawn by tools/make-icon.py) as resources.
+# The theme sheets and the app icon (the PNGs in packaging/icons, drawn by tools/make-icon.py) as resources.
 set(FILEEM_THEME_FILES_REL themes/app.qss)
 foreach(family windows macos adwaita aurora)
     list(APPEND FILEEM_THEME_FILES_REL themes/${family}.qss themes/${family}-light.colors themes/${family}-dark.colors)
@@ -44,7 +44,7 @@ endforeach()
 qt_add_resources(fileem_ui "fileem_themes" PREFIX "/themes"
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/themes"
     FILES ${FILEEM_THEME_FILES_REL})
-set(FILEEM_ICON_DIR "${FILEEM_REPO_ROOT}/src/main/resources/com/fileem/icons")
+set(FILEEM_ICON_DIR "${FILEEM_REPO_ROOT}/cpp/packaging/icons")
 set(FILEEM_ICON_FILES)
 foreach(size 16 24 32 48 64 128 256 512)
     list(APPEND FILEEM_ICON_FILES "${FILEEM_ICON_DIR}/fileem-${size}.png")

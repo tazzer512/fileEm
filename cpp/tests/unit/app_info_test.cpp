@@ -2,6 +2,7 @@
 #include "core/app_info.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <regex>
@@ -20,18 +21,13 @@ std::string read_file(const std::filesystem::path& path) {
 
 }  // namespace
 
-TEST_CASE("the version is the packaged app version from the pom", "[app_info]") {
-    const std::string pom = read_file(std::filesystem::path(FILEEM_REPO_ROOT) / "pom.xml");
-    std::smatch m;
-    REQUIRE(std::regex_search(pom, m, std::regex("<app.version>([^<]+)</app.version>")));
-    CHECK(fileem::app_info::version() == m[1].str());
-}
-
-TEST_CASE("the version is the Rust workspace version too", "[app_info]") {
-    const std::string cargo = read_file(std::filesystem::path(FILEEM_REPO_ROOT) / "Cargo.toml");
-    std::smatch m;
-    REQUIRE(std::regex_search(cargo, m, std::regex("\nversion = \"([^\"]+)\"")));
-    CHECK(fileem::app_info::version() == m[1].str());
+TEST_CASE("the version is cpp/VERSION, the one the packages use", "[app_info]") {
+    std::string v = read_file(std::filesystem::path(FILEEM_REPO_ROOT) / "cpp" / "VERSION");
+    while (!v.empty() && std::isspace(static_cast<unsigned char>(v.back())) != 0) {
+        v.pop_back();
+    }
+    REQUIRE(std::regex_match(v, std::regex("\\d+\\.\\d+\\.\\d+.*")));
+    CHECK(fileem::app_info::version() == v);
 }
 
 TEST_CASE("the build date is yyyy-mm-dd", "[app_info]") {

@@ -32,18 +32,13 @@ std::string first_group(const std::string& text, const char* pattern, const std:
 
 const fileem::bdd::Step version_step(
     "the C++ app's version equals \"app.version\" in pom.xml and the workspace version in Cargo.toml",
+    // The Java and Rust apps live on their own branches now: the one version number is cpp/VERSION.
     [](fileem::bdd::World&, const fileem::bdd::StepArgs&) {
         const std::filesystem::path root = FILEEM_REPO_ROOT;
         const std::string ours(fileem::app_info::version());
-        const std::string pom =
-            first_group(read_file(root / "pom.xml"), "<app.version>([^<]+)</app.version>", "app.version in pom.xml");
-        const std::string cargo =
-            first_group(read_file(root / "Cargo.toml"), "\nversion = \"([^\"]+)\"", "version in Cargo.toml");
-        if (ours != pom) {
-            throw std::runtime_error("C++ version \"" + ours + "\" != pom.xml app.version \"" + pom + "\"");
-        }
-        if (ours != cargo) {
-            throw std::runtime_error("C++ version \"" + ours + "\" != Cargo.toml version \"" + cargo + "\"");
+        const std::string file = first_group(read_file(root / "cpp" / "VERSION"), "^\\s*(\\S+)", "cpp/VERSION");
+        if (ours != file) {
+            throw std::runtime_error("C++ version \"" + ours + "\" != cpp/VERSION \"" + file + "\"");
         }
     });
 

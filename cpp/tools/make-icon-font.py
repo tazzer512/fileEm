@@ -13,7 +13,8 @@ To add an icon: put its ikonli name ("mdi2x-...", as in the Java code) in mdi-na
   python3 -m venv /tmp/venv && /tmp/venv/bin/pip install fonttools
   /tmp/venv/bin/python cpp/tools/make-icon-font.py [--jar path/to/ikonli-materialdesign2-pack-12.3.1.jar]
 
-The jar is looked up in ~/.m2 when --jar is not given (`mvn compile` downloads it). Licence: the font is Apache 2.0
+The jar is looked up in ~/.m2 when --jar is not given (download it from Maven Central:
+https://repo1.maven.org/maven2/org/kordamp/ikonli/ikonli-materialdesign2-pack/12.3.1/). Licence: the font is Apache 2.0
 (cpp/src/ui/icons/LICENSE-materialdesignicons.txt).
 """
 
@@ -42,7 +43,7 @@ def find_jar():
     root = pathlib.Path.home() / ".m2" / "repository" / "org" / "kordamp" / "ikonli" / "ikonli-materialdesign2-pack"
     jars = sorted(root.glob("*/ikonli-materialdesign2-pack-*.jar"))
     if not jars:
-        sys.exit("ikonli-materialdesign2-pack jar not found in ~/.m2: pass --jar (or run mvn compile once)")
+        sys.exit("ikonli-materialdesign2-pack jar not found in ~/.m2: pass --jar (download it from Maven Central)")
     return jars[-1]
 
 

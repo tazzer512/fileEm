@@ -1,18 +1,17 @@
-# Reads <app.version> from the repository's pom.xml (the single source of the version number).
+# Reads cpp/VERSION (the single source of the version number: one line, like "0.1.0").
 set(_fileem_cmake_dir "${CMAKE_CURRENT_LIST_DIR}")
-function(fileem_read_pom_version out)
-    set(pom "${_fileem_cmake_dir}/../../pom.xml")
-    if(NOT EXISTS "${pom}")
-        message(FATAL_ERROR "pom.xml not found at ${pom}")
+function(fileem_read_version out)
+    set(file "${_fileem_cmake_dir}/../VERSION")
+    if(NOT EXISTS "${file}")
+        message(FATAL_ERROR "cpp/VERSION not found at ${file}")
     endif()
-    # Re-run CMake when the pom changes, so version.h follows.
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pom}")
-    file(READ "${pom}" content)
-    string(REGEX MATCH "<app\\.version>([^<]+)</app\\.version>" _ "${content}")
-    if(NOT CMAKE_MATCH_1)
-        message(FATAL_ERROR "pom.xml defines no <app.version>")
+    # Re-run CMake when the file changes, so version.h follows.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${file}")
+    file(READ "${file}" content)
+    string(STRIP "${content}" v)
+    if(v STREQUAL "")
+        message(FATAL_ERROR "cpp/VERSION is empty")
     endif()
-    string(STRIP "${CMAKE_MATCH_1}" v)
     # project(VERSION) wants numbers; the full string (maybe with a suffix) goes to version.h.
     set(FILEEM_VERSION_FULL "${v}" PARENT_SCOPE)
     string(REGEX MATCH "^[0-9]+(\\.[0-9]+)*" numeric "${v}")

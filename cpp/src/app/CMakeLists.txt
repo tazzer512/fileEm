@@ -8,7 +8,7 @@ if(APPLE)
     # app's bundle) from Info.plist
     set(FILEEM_APP_ID "com.fileem.FileEm")  # app_info::app_id(); packaging_test checks they agree
     configure_file(macos/Info.plist.in "${CMAKE_CURRENT_BINARY_DIR}/Info.plist" @ONLY)
-    set(FILEEM_ICNS "${FILEEM_REPO_ROOT}/src/packaging/fileem.icns")
+    set(FILEEM_ICNS "${FILEEM_REPO_ROOT}/cpp/packaging/icons/fileem.icns")
     set_source_files_properties("${FILEEM_ICNS}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     target_sources(fileem PRIVATE "${FILEEM_ICNS}")
     # INSTALL_RPATH: the installed app finds the frameworks macdeployqt puts into the bundle

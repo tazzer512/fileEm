@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Installs the C++ build of fileEm for the current user (no root needed): copies the self-contained folder of
 # make-dist.sh to ~/.local/share/fileem-cpp, adds the icons and the launcher entry, so fileEm shows up in the app grid /
-# menu and the dock shows its icon. Next to the Java app's install (tools/install-linux.sh), not over it. The Rust app
-# uses the same app id, so its launcher entry and icons are replaced by these (and the other way round).
+# menu and the dock shows its icon. The Rust app (branch `rust`) uses the same app id, so its launcher entry and icons are
+# replaced by these (and the other way round); the Java app's install (branch `java`) is a different id and stays.
 #
 #   cpp/packaging/linux/make-dist.sh && cpp/packaging/linux/install.sh
 #   cpp/packaging/linux/install.sh --uninstall
@@ -50,7 +50,7 @@ mv "$app_dir.new" "$app_dir"
 
 for size in 16 24 32 48 64 128 256 512; do
     mkdir -p "$icons/${size}x${size}/apps"
-    cp "$repo/src/main/resources/com/fileem/icons/fileem-$size.png" "$icons/${size}x${size}/apps/$app_id.png"
+    cp "$repo/cpp/packaging/icons/fileem-$size.png" "$icons/${size}x${size}/apps/$app_id.png"
 done
 
 mkdir -p "$data/applications"

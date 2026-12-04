@@ -132,7 +132,7 @@ TEST_CASE("the .deb holds the app folder, the entry and the icons, owned by root
 }
 
 TEST_CASE("the macOS bundle carries the app id and version", "[packaging]") {
-    // the Dock, Finder and the Rust app's bundle know fileEm by this id: Info.plist must not drift from app_id()
+    // the Dock and Finder know fileEm by this id: Info.plist must not drift from app_id()
     const std::string cmake = read(fs::path(FILEEM_REPO_ROOT) / "cpp" / "src" / "app" / "CMakeLists.txt");
     CHECK(cmake.find("set(FILEEM_APP_ID \"" + std::string(fileem::app_info::app_id()) + "\")") != std::string::npos);
     const std::string plist = read(fs::path(FILEEM_REPO_ROOT) / "cpp" / "src" / "app" / "macos" / "Info.plist.in");
@@ -140,6 +140,6 @@ TEST_CASE("the macOS bundle carries the app id and version", "[packaging]") {
     CHECK(plist.find("<key>CFBundleShortVersionString</key><string>@PROJECT_VERSION@</string>") != std::string::npos);
     CHECK(plist.find("<key>CFBundleExecutable</key><string>fileEm</string>") != std::string::npos);
     CHECK(cmake.find("OUTPUT_NAME fileEm") != std::string::npos);
-    CHECK(fs::exists(fs::path(FILEEM_REPO_ROOT) / "src" / "packaging" / "fileem.icns"));
+    CHECK(fs::exists(fs::path(FILEEM_REPO_ROOT) / "cpp" / "packaging" / "icons" / "fileem.icns"));
 }
 
