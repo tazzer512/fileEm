@@ -214,8 +214,9 @@ C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → les
   to open it the first time (right-click → Open, or `xattr -dr com.apple.quarantine fileEm.app`). Same version
   everywhere (pom `app.version`); a release doesn't bump it unless asked.
 - C++ archives (C++ only for 7z and RAR): ZIP is minizip-ng, 7z and RAR are libarchive (`cmake/Libarchive.cmake`, with
-  xz's liblzma; FindLibLZMA's results are given up front because the fetched xz isn't built at configure time). Keep
-  every other optional library of libarchive off (a system zlib or OpenSSL would become a runtime dependency of the
+  xz's liblzma, zlib and bzip2; the find modules' results are given up front because the fetched libraries aren't built
+  at configure time; zlib and bzip2 are our own targets `fileem_zlib` / `fileem_bzip2` built from their sources, since
+  zlib's CMake would clash with zlib-ng's `zlib` target). Keep every other optional library of libarchive off (a system zlib or OpenSSL would become a runtime dependency of the
   package). Both readers go through `Impl::prepare_entry` / `write_entry` (name checks, duplicates, the declared
   size); a new format does too. RAR can't be written by any open tool: RAR tests use libarchive's test files in
   `tests/data/rar`, 7z tests write their archives with libarchive's 7z writer.

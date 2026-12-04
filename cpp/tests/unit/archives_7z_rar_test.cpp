@@ -1,11 +1,6 @@
 // Extract of 7z and RAR archives (C++ only): libarchive behind the same checks as ZIP extraction (names that leave
 // the target, duplicates, the declared size, temp folder then rename). 7z archives are written here through
 // libarchive's 7z writer; the RAR files and a few 7-Zip-made 7z files are in tests/data (see their README.md).
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX  // archive_entry.h includes windows.h: no min / max macros
-#endif
-#endif
 #include <archive.h>
 #include <archive_entry.h>
 #include <catch2/catch_test_macros.hpp>
@@ -60,7 +55,7 @@ SevenZipEntry symlink_entry(std::string name, std::string target) {
     return {std::move(name), {}, SevenZipEntry::Type::Link, std::move(target), 1'600'000'000};
 }
 
-/// A 7z archive written by libarchive with `compression` ("lzma2", "lzma1", "ppmd", "copy").
+/// A 7z archive written by libarchive with `compression` ("lzma2", "lzma1", "ppmd", "deflate", "bzip2", "copy").
 std::string seven_zip(const std::vector<SevenZipEntry>& entries, const char* compression = "lzma2") {
     std::size_t capacity = 1 << 16;
     for (const auto& e : entries) {
@@ -153,7 +148,7 @@ TEST_CASE("a RAR volume reads the whole set from part 1; the folder drops the ex
 TEST_CASE("a 7z archive is extracted with its folders, contents and times", "[ops][archives][7z-rar]") {
     OpFixture f;
     const std::string big = random_bytes(300'000, 11);
-    for (const char* compression : {"lzma2", "lzma1", "ppmd", "copy"}) {
+    for (const char* compression : {"lzma2", "lzma1", "ppmd", "deflate", "bzip2", "copy"}) {
         INFO(compression);
         const fs::path out_dir = f.make(std::string("out-") + compression);
         write_file(out_dir / "Pack.7z", seven_zip({folder("docs"), file("docs/readme.txt", "hello"), folder("docs/empty"),
@@ -220,7 +215,7 @@ TEST_CASE("links in a 7z archive are left out and reported, never created", "[op
     f.check_no_temp_files();
 }
 
-TEST_CASE("7z files made by 7-Zip: LZMA2 and the ARM64 filter", "[ops][archives][7z-rar]") {
+TEST_CASE("7z files made by 7-Zip: LZMA2, Deflate, BZip2 and the ARM64 filter", "[ops][archives][7z-rar]") {
     OpFixture f;
     copy_in("7z/lzma2.7z", f.dst);
     copy_in("7z/arm64-lzma2.7z", f.dst);
@@ -236,6 +231,18 @@ TEST_CASE("7z files made by 7-Zip: LZMA2 and the ARM64 filter", "[ops][archives]
     const std::string program = read_file(f.dst / "hw-arm64");
     CHECK(program.size() == 70368);
     CHECK(fnv(program) == 0xca988922c759d9aaULL);
+    // the same file1, packed with Deflate and with BZip2 (libarchive needs zlib and bzip2 for them)
+    for (const char* name : {"deflate", "bzip2"}) {
+        INFO(name);
+        const fs::path out_dir = f.make(name);
+        copy_in(std::string("7z/") + name + ".7z", out_dir);
+        const Handle h = f.run(Kind::Extract, {out_dir / (std::string(name) + ".7z")}, out_dir);
+        CHECK(joined(h.errors()).empty());
+        CHECK(h.state() == State::Succeeded);
+        const std::string same = read_file(out_dir / "file1");
+        CHECK(same.size() == 2844);
+        CHECK(fnv(same) == 0x7c1396d4c2c38544ULL);
+    }
     f.check_no_temp_files();
 }
 
@@ -279,20 +286,19 @@ TEST_CASE("encrypted archives are refused with a message and leave nothing behin
     f.check_no_temp_files();
 }
 
-TEST_CASE("damaged, cut off and unsupported 7z archives fail without leaving anything", "[ops][archives][7z-rar]") {
+TEST_CASE("damaged and cut off 7z archives fail without leaving anything", "[ops][archives][7z-rar]") {
     OpFixture f;
     const std::string good = seven_zip({file("a.txt", random_bytes(50'000, 3)), file("b.txt", "b")});
     write_file(f.dst / "cut.7z", good.substr(0, good.size() / 2));
     write_file(f.dst / "garbage.7z", "7z\xBC\xAF\x27\x1C but not really");
-    copy_in("7z/deflate.7z", f.dst);  // Deflate: this build has no zlib for libarchive
-    for (const char* name : {"cut.7z", "garbage.7z", "deflate.7z"}) {
+    for (const char* name : {"cut.7z", "garbage.7z"}) {
         INFO(name);
         const Handle h = f.run(Kind::Extract, {f.dst / name}, f.dst);
         INFO(h.failure() << " / " << joined(h.errors()));
         CHECK((h.state() == State::Failed || !h.errors().empty()));
         CHECK(!h.result().has_value());
     }
-    CHECK(tree(f.dst) == "cut.7z,deflate.7z,garbage.7z");
+    CHECK(tree(f.dst) == "cut.7z,garbage.7z");
     f.check_no_temp_files();
 }
 

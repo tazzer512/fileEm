@@ -16,9 +16,9 @@ not signed with a Developer ID.
 
 - CMake 3.28+, Ninja, a C++20 compiler: GCC 13+ or Clang 17+ (Linux), Apple Clang (macOS).
 - Qt 6.8 or newer (Core, Widgets, Multimedia with its FFmpeg plugin, for video in the preview; Shader Tools at build
-  time only, for the 3D view's shaders). Catch2 v3, minizip-ng, zlib-ng, OpenJPEG, libarchive and xz (liblzma) are
-  fetched by CMake at pinned tags (needs network and git on the first configure; no system zlib, minizip, libarchive
-  or liblzma headers are used). libarchive's configure checks add about 3 minutes to a first configure.
+  time only, for the 3D view's shaders). Catch2 v3, minizip-ng, zlib-ng, OpenJPEG, libarchive, xz (liblzma), zlib and
+  bzip2 are fetched by CMake at pinned tags (needs network and git on the first configure; no system zlib, bzip2,
+  minizip, libarchive or liblzma headers are used). libarchive's configure checks add about 3 minutes to a first configure.
 - **Qt without sudo** (Linux): `pip install aqtinstall`, then
   `aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtmultimedia qtpdf qtshadertools -O ~/Qt` (to add the modules to
   an existing install: `-m qtmultimedia qtpdf qtshadertools --noarchives`). CMake finds
@@ -168,16 +168,18 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
 
 - **7z and RAR (C++ only)**: Extract here / Extract to folder take `.7z` and `.rar` (RAR 4 and 5) besides `.zip`
   (`ops/archive_formats`: the format by extension, the volumes, the folder name). They are read by libarchive
-  (`v3.8.11`, static, with liblzma from xz `v5.8.4` for 7z's LZMA and LZMA2; every other optional library off, so the
-  app depends on nothing new, and only the 7zip, rar and rar5 readers are registered) behind the same rules as ZIP
+  (`v3.8.11`, static, with liblzma from xz `v5.8.4` for 7z's LZMA and LZMA2, zlib `v1.3.1` for Deflate and bzip2
+  `1.0.8` for BZip2, all three built from their sources as static libraries with hidden symbols, so Qt's own zlib is
+  never replaced; every other optional library off, so the app depends on nothing new, and only the 7zip, rar and rar5
+  readers are registered) behind the same rules as ZIP
   (`Impl::prepare_entry` / `write_entry`, shared with `unpack_zip`): a temp folder renamed into place, names that leave
   the target or aren't valid paths skipped and reported, duplicates skipped, never more written than an entry
   declares, the free space check over the declared sizes. Links are left out and reported (a later entry written
   through one could land outside the target); a RAR hard link becomes a copy of its file, already extracted before
   it. An encrypted archive (data or names) is refused: "This archive is encrypted: fileEm can't extract
   password-protected archives." A RAR split into volumes (`name.part1.rar`, `.part01.rar`, ...) is read from part 1
-  to the last one present, whichever part was picked; the folder drops `.partN`. 7z entries packed with Deflate or
-  BZip2 (rare; libarchive has no zlib or bzip2 here) and old-style `.r00` volumes are not supported. Tests:
+  to the last one present, whichever part was picked; the folder drops `.partN`. 7z entries may be packed with LZMA, LZMA2, PPMd, Deflate,
+  BZip2 or stored, with the BCJ / ARM64 filters (C++ only). Old-style `.r00` volumes are not supported. Tests:
   `archives_7z_rar_test.cpp` (7z archives written by libarchive's 7z writer at test time; RAR and 7-Zip-made files in
   `tests/data/rar` and `tests/data/7z` from libarchive's test suite, see their README.md).
 
