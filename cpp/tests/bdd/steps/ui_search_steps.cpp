@@ -10,9 +10,7 @@
 #include <chrono>
 #include <fstream>
 #include <thread>
-#ifndef _WIN32
 #include <unistd.h>
-#endif
 
 #include "core/fs_util.h"
 #include "core/natural_order.h"
@@ -627,11 +625,6 @@ const fileem::bdd::Step order_reversed("the order is reversed", [](World& w, con
 // ---- unreadable folders ----
 
 const fileem::bdd::Step locked_folder("a folder {string} that can't be read", [](World& w, const StepArgs& a) {
-#ifdef _WIN32
-    static_cast<void>(w);
-    static_cast<void>(a);
-    throw fileem::bdd::SkipScenario{"folder permissions are POSIX here"};
-#else
     if (::geteuid() == 0) {
         throw fileem::bdd::SkipScenario{"root reads every folder"};
     }
@@ -649,7 +642,6 @@ const fileem::bdd::Step locked_folder("a folder {string} that can't be read", []
     w.state<fileem::bdd::SearchDispatch>().run = [](World& world, const std::string& pattern) {
         run_search(world, open_search(world, world.tmp()), pattern);
     };
-#endif
 });
 
 const fileem::bdd::Step one_unreadable("the status mentions {int} folder that couldn't be read", [](World& w,

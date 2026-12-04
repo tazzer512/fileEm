@@ -12,10 +12,6 @@ list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")
 
 # Windows has no RPATH: the test programs find Qt's DLLs through the PATH, both when Catch2 lists their tests right
 # after linking and when ctest runs them.
-set(FILEEM_TEST_DL_PATHS "")
-if(WIN32)
-    set(FILEEM_TEST_DL_PATHS "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS}")
-endif()
 
 add_subdirectory(fixtures)
 add_subdirectory(unit)

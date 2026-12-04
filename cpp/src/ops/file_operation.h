@@ -172,15 +172,6 @@ public:
     static std::string archive_name(const std::vector<std::filesystem::path>& items);
     /// Whether `p` is a drive or file system root (operations refuse to move, delete or trash those).
     static bool is_root(const std::filesystem::path& p);
-    /// Whether Windows path text names a root, lexically: "C:\\", "\\\\server\\share", "\\\\?\\UNC\\server\\share",
-    /// "\\\\?\\C:\\", "\\\\?\\Volume{...}\\" ('/' counts as '\\'; "." and ".." resolved). Used by is_root on Windows.
-    static bool is_windows_root_text(std::string_view text);
-
-    /// Called on the operation's thread before an item is moved, deleted or put in the Trash; what it returns is held
-    /// while that item is worked on. The app releases the folder watches there, which block those changes on Windows
-    /// (platform::DirWatcher::releaser). Call before run() / start().
-    using ChangeGuard = std::function<std::shared_ptr<void>(const std::filesystem::path&)>;
-    void set_change_guard(ChangeGuard guard);
 
     // ---- seams for tests; call before run() / start() ----
 

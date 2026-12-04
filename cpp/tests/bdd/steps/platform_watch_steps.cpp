@@ -119,16 +119,6 @@ const fileem::bdd::Step s_new_folder("a change of {string} is reported for the n
 const fileem::bdd::Step s_watch_both("I watch {string} and {string}", [](World& w, const StepArgs& a) {
     auto& s = st(w);
     fs::create_directories(w.path(a.str(1)));  // the link's target (the link may have been made before it existed)
-#ifdef _WIN32
-    // made before its target existed, the link is a file link, which Windows won't open as a folder: make it again
-    const fs::path link = w.path(a.str(0));
-    std::error_code ec;
-    if (fs::is_symlink(fs::symlink_status(link, ec)) && !fs::is_directory(link, ec)) {
-        const fs::path target = fs::read_symlink(link, ec);
-        fs::remove(link, ec);
-        fs::create_directory_symlink(target, link, ec);
-    }
-#endif
     s.watch(w, a.str(0), "via " + a.str(0));
     s.watch(w, a.str(1), "direct " + a.str(1));
 });

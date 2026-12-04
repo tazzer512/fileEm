@@ -25,9 +25,7 @@
 #include "qt_app.h"
 #include "temp_dir.h"
 
-#ifndef _WIN32
 #include <unistd.h>
-#endif
 
 using namespace fileem;
 using fileem::testing::TempDir;
@@ -453,7 +451,6 @@ TEST_CASE("a new file takes a free name and appears complete or not at all", "[o
     CHECK_THROWS_AS(ops::write_new_file(tmp.path() / "gone", "x.png", Bytes{1}), ops::IoError);
 }
 
-#ifndef _WIN32
 TEST_CASE("a read-only file is not rewritten; through a link the target changes and the link stays", "[ops][rewrite]") {
     TempDir tmp;
     const fs::path p = tmp.path() / "a.bin";
@@ -470,7 +467,6 @@ TEST_CASE("a read-only file is not rewritten; through a link the target changes 
     CHECK(read_file(p) == Bytes{5});
     CHECK(part_files(tmp.path()) == 0);
 }
-#endif
 
 TEST_CASE("a video's information: a summary with its length, and its facts", "[img][info]") {
     CHECK(img::info::clock(0) == "0:00");

@@ -84,7 +84,7 @@ TreeModel::TreeModel(Services& services, std::function<bool()> show_hidden, QObj
     root_ = std::make_unique<TreeNode>(TreeNode::Kind::Header, fs::path(), "");
     auto quick = std::make_unique<TreeNode>(TreeNode::Kind::Header, fs::path(), "Quick access");
     auto volumes = std::make_unique<TreeNode>(TreeNode::Kind::Header, fs::path(),
-                                              platform::volumes::section_title(os::is_windows()));
+                                              platform::volumes::section_title());
     // C++ only: Recent files, always first (filled by set_recent; a hint row while empty)
     auto recent = std::make_unique<TreeNode>(TreeNode::Kind::Header, fs::path(), "Recent files");
     recent->icon = "mdi2h-history";

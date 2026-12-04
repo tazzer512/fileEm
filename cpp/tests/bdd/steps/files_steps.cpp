@@ -14,12 +14,6 @@
 #include "steps.h"
 #include "world.h"
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
 
 namespace {
 
@@ -71,16 +65,9 @@ void make_folder(const fs::path& p) {
 }
 
 void set_attribute(const fs::path& p, unsigned long flag) {
-#ifdef _WIN32
-    const DWORD current = GetFileAttributesW(p.c_str());
-    if (current == INVALID_FILE_ATTRIBUTES || !SetFileAttributesW(p.c_str(), current | flag)) {
-        throw std::runtime_error("cannot set the attribute of " + p.string());
-    }
-#else
     (void)p;
     (void)flag;
     throw fileem::bdd::SkipScenario{"Windows file attributes"};
-#endif
 }
 
 const fileem::bdd::Step folder_step("a folder {string}",

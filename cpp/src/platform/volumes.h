@@ -95,14 +95,8 @@ private:
 std::vector<Volume> list();
 std::vector<Volume> list(StoreLookup& lookup);
 
-/// Windows: the kind of the drive `letter` ("C:"): the system drive, else removable (removable and
-/// optical drives) or local.
-VolumeKind windows_kind(const std::string& letter, bool removable);
-/// Windows: "Local Disk (D:)" or "Backup (E:)"; "Drive (D:)" when nothing is known about the drive.
-std::string windows_label(const std::string& letter, const std::optional<StoreInfo>& info);
-
-/// The drive section's name in the tree: "This PC" on Windows, "Computer" elsewhere.
-std::string section_title(bool windows);
+/// The drive section's name in the tree: "Computer".
+std::string section_title();
 
 // ---- Linux mount table ----
 

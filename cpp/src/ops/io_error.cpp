@@ -2,12 +2,6 @@
 
 #include <cerrno>
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
 
 namespace fileem::ops {
 
@@ -32,11 +26,7 @@ IoError::IoError(std::error_code code) : std::runtime_error(reason_for(code)), c
 IoError::IoError(std::string message) : std::runtime_error(std::move(message)) {}
 
 std::error_code last_error() {
-#ifdef _WIN32
-    return std::error_code(static_cast<int>(GetLastError()), std::system_category());
-#else
     return std::error_code(errno, std::generic_category());
-#endif
 }
 
 void throw_last_error() {

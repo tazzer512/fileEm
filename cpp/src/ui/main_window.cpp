@@ -839,7 +839,7 @@ void MainWindow::rename(const fs::path& src, std::function<void(const fs::path&,
             // Windows: a watched folder inside (a tab's, an open tree branch's) blocks the rename; released in the job
             // and given back there (watching the folders again touches the file system too)
             self->services_->jobs.io(
-                [src, target, name, release = self->services_->watcher.releaser()](std::stop_token) {
+                [src, target, name](std::stop_token) {
                     name_job_started(src);
                     NameOutcome r;
                     std::error_code ec;
@@ -849,31 +849,17 @@ void MainWindow::rename(const fs::path& src, std::function<void(const fs::path&,
                         r.taken = true;
                         return r;
                     }
-                    std::shared_ptr<void> released = release(src);
                     if (same) {
                         // a case-only rename on a case-insensitive file system: through a free name
                         const fs::path tmp =
                             fs_util::unique_name(src.parent_path() / fs_util::from_utf8(name + ".renaming"), false);
-                        ec = platform::retry_while_busy([&] {
-                            std::error_code e;
-                            fs::rename(src, tmp, e);
-                            return e;
-                        });
+                        fs::rename(src, tmp, ec);
                         if (!ec) {
-                            ec = platform::retry_while_busy([&] {
-                                std::error_code e;
-                                fs::rename(tmp, target, e);
-                                return e;
-                            });
+                            fs::rename(tmp, target, ec);
                         }
                     } else {
-                        ec = platform::retry_while_busy([&] {
-                            std::error_code e;
-                            fs::rename(src, target, e);
-                            return e;
-                        });
+                        fs::rename(src, target, ec);
                     }
-                    released.reset();
                     if (ec) {
                         r.error = ec.message();
                     }
@@ -1606,7 +1592,7 @@ void MainWindow::copy_paths(const std::vector<fs::path>& paths) {
     for (const fs::path& p : paths) {
         lines.push_back(fs_util::to_utf8(p));
     }
-    services_->clipboard.put_text(platform::clipboard::paths_text(lines, platform::current_os()));
+    services_->clipboard.put_text(platform::clipboard::paths_text(lines));
 }
 
 void MainWindow::open_terminal(const fs::path& dir) {

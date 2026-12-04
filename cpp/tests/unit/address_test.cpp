@@ -18,7 +18,6 @@ std::vector<std::string> labels(const std::vector<address::Crumb>& crumbs) {
 
 }  // namespace
 
-#ifndef _WIN32
 
 TEST_CASE("crumbs go from the root down", "[address]") {
     const auto c = address::crumbs("/home/u/2019_09_08");
@@ -47,12 +46,3 @@ TEST_CASE("normalize makes a path absolute without dots or a trailing separator"
     CHECK(address::normalize("/") == fs::path("/"));
 }
 
-#else
-
-TEST_CASE("crumbs of a Windows path show the drive as C:", "[address]") {
-    const auto c = address::crumbs("C:\\Users\\u");
-    CHECK(labels(c) == std::vector<std::string>{"C:", "Users", "u"});
-    CHECK(c[0].drive);
-}
-
-#endif

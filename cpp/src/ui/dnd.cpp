@@ -41,12 +41,8 @@ QMimeData* make_mime(const std::vector<fs::path>& paths) {
     QList<QUrl> urls;
     for (const fs::path& p : paths) {
         // the raw name: not every Linux name is UTF-8
-#ifdef _WIN32
-        urls.push_back(QUrl::fromLocalFile(QString::fromStdWString(p.native())));
-#else
         // percent-encoded bytes, so a name that is not UTF-8 survives (QFile::decodeName would lose it)
         urls.push_back(QUrl::fromEncoded(QByteArray("file://") + QByteArray::fromStdString(p.native()).toPercentEncoding("/")));
-#endif
     }
     auto* mime = new QMimeData;
     mime->setUrls(urls);
@@ -60,16 +56,12 @@ std::vector<fs::path> files(const QMimeData* mime) {
     }
     for (const QUrl& u : mime->urls()) {
         if (u.isLocalFile()) {
-#ifdef _WIN32
-            out.push_back(fileem::dnd::clean(u.toLocalFile().toStdWString()));
-#else
             // file://otherhost/path names a file on another machine, not our /path (Windows makes it a UNC path)
             const QString host = u.host();
             if (!host.isEmpty() && host.compare(QStringLiteral("localhost"), Qt::CaseInsensitive) != 0) {
                 continue;
             }
             out.push_back(fileem::dnd::clean(QByteArray::fromPercentEncoding(u.path(QUrl::FullyEncoded).toLatin1()).toStdString()));
-#endif
         }
     }
     return out;

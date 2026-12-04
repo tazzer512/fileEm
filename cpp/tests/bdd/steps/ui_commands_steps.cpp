@@ -4,9 +4,7 @@
 #include <QElapsedTimer>
 #include <filesystem>
 
-#ifndef _WIN32
 #include <unistd.h>
-#endif
 
 #include "core/fs_util.h"
 #include "ops_state.h"
@@ -95,12 +93,6 @@ const fileem::bdd::Step list_empty("the list is empty", [](World& w, const StepA
 
 const fileem::bdd::Step read_only_dir("a file {string} containing {string} in a read-only folder {string}",
                                       [](World& w, const StepArgs& a) {
-#ifdef _WIN32
-                                          (void)w;
-                                          (void)a;
-                                          throw fileem::bdd::SkipScenario{
-                                              "folder permissions work differently on Windows"};
-#else
                                           if (::geteuid() == 0) {
                                               throw fileem::bdd::SkipScenario{"root ignores folder permissions"};
                                           }
@@ -108,7 +100,6 @@ const fileem::bdd::Step read_only_dir("a file {string} containing {string} in a 
                                           const fs::path dir = w.path(a.str(2));
                                           fs::permissions(dir, fs::perms::owner_read | fs::perms::owner_exec);
                                           w.state<CommandsState>().restore.emplace_back(dir, fs::perms::owner_all);
-#endif
                                       });
 
 // ---- the Trash stand-in ----

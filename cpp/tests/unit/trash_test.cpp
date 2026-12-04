@@ -21,9 +21,6 @@ TEST_CASE("trashInfoPathsArePercentEncoded", "[ops][trash]") {
 }
 
 TEST_CASE("theFreedesktopFallbackWritesInfoAndMovesTheItem", "[ops][trash]") {
-    if (!os::is_posix()) {
-        SKIP("freedesktop trash");
-    }
     TempDir d;
     const fs::path data_home = d / "share";  // a temp "data home": never the real Trash
     fs::create_directory(data_home);

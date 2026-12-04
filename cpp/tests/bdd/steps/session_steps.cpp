@@ -7,9 +7,6 @@
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
-#ifdef _WIN32
-#include <stdlib.h>
-#endif
 #include <optional>
 #include <string>
 #include <vector>
@@ -284,15 +281,11 @@ const fileem::bdd::Step session_has("the session has {string} = {string}", [](Wo
 });
 
 void set_env(const char* name, const std::optional<std::string>& value) {
-#ifdef _WIN32
-    _putenv_s(name, value ? value->c_str() : "");  // an empty value removes the variable
-#else
     if (value) {
         ::setenv(name, value->c_str(), 1);
     } else {
         ::unsetenv(name);
     }
-#endif
 }
 
 std::optional<std::string> get_env(const char* name) {
@@ -344,15 +337,7 @@ const fileem::bdd::Step linux_config("on Linux the session lives in {string} (de
     });
 });
 
-// Not run on Linux; written for Windows CI, which is its first check.
-const fileem::bdd::Step windows_config("on Windows the session lives in {string}", [](World& w, const StepArgs&) {
-    if (!fileem::os::is_windows()) {
-        return;
-    }
-    const std::string app_data = w.path("appdata").string();
-    with_environment({{"APPDATA", app_data}}, [&] {
-        expect(fileem::os::config_dir() == fs::path(app_data) / "fileEm", "%APPDATA%\\fileEm is not used");
-    });
-});
+// The C++ app runs on Linux and macOS only: nothing to check.
+const fileem::bdd::Step windows_config("on Windows the session lives in {string}", [](World&, const StepArgs&) {});
 
 }  // namespace

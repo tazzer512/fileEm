@@ -129,7 +129,9 @@ remove or break it.
 
 ## C++ port (branch `cplus`)
 
-`CPP_MIGRATION.md` plans a C++/Qt 6 port for Windows 11 and Linux in milestones M0–M16 (macOS on Apple Silicon was added after M16); its
+`CPP_MIGRATION.md` plans a C++/Qt 6 port for Windows 11 and Linux in milestones M0–M16 (macOS on Apple Silicon was added after M16;
+**Windows was dropped on 2026-12-04**: the C++ app runs on Linux and macOS only, with no Windows sources, presets, packaging
+or CI job; don't add `_WIN32` code back, and `@windows` scenarios are always skipped); its
 acceptance tests are the Gherkin features in `spec/features` (see `spec/README.md`), written from
 the Java app before any C++ code. When a Java test is added or renamed, trace it in a scenario
 (`@java:<Class>.<method>`) and run `python3 spec/check_coverage.py`.
@@ -199,13 +201,13 @@ C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → les
   and crashes the exit).
 - C++ icons: Java's Material Design Icons by name through `ui/mdi` (`mdi::icon("mdi2f-folder", "<colour class>")`, drawn at
   paint time in the theme's colour, never a stored pixmap); the glyphs are a subset font, drawn through a `QRawFont`
-  and never added to Qt's font database (a fallback picked it for text on Windows), so a new name goes into
+  and never added to Qt's font database (a fallback picked it for text on an offscreen platform), so a new name goes into
   `src/ui/icons/mdi-names.txt` and `cpp/tools/make-icon-font.py` regenerates the font and table (`CPP.md` → "Icons").
 - C++ packaging: the app is packaged from the install component `fileem` (`cmake --install … --component fileem`),
   never the whole install (fetched projects add their headers). A Qt plugin the Linux app needs is added to the list in
   `src/app/CMakeLists.txt` (the generic deploy tool copies no plugins). Packaging tests use stand-in folders and
   `XDG_DATA_HOME` in a temp folder, never the real `~/.local`; the C++ and Rust launcher entries share the app id.
-- C++ releases (GitHub, public repo): CI only uploads packages as run artifacts (`fileem-qt-Linux`, `-Windows`,
+- C++ releases (GitHub, public repo): CI only uploads packages as run artifacts (`fileem-qt-Linux`,
   `-macOS`); a release is made by hand from a green `C++` run of the commit, only when the user asks:
   `gh run download <run> -n fileem-qt-macOS -D <scratch dir>`, then `gh release create cpp-v<version>-<yyyymmdd>
   --target <sha> --prerelease` with the dmg and zip. The macOS app is signed ad hoc, not notarized: the notes say how
@@ -217,11 +219,9 @@ C++ lessons that apply to every milestone (details in `CPP_MIGRATION.md` → les
   package). Both readers go through `Impl::prepare_entry` / `write_entry` (name checks, duplicates, the declared
   size); a new format does too. RAR can't be written by any open tool: RAR tests use libarchive's test files in
   `tests/data/rar`, 7z tests write their archives with libarchive's 7z writer.
-- C++ on Windows (MSVC): paths go through `fs_util::from_utf8` / `to_utf8`, never `path(std::string)` or `.string()`
-  (ANSI code page); never read a cursor in the same expression as a call that moves it (MSVC's evaluation order
-  differs); a change to a folder (rename, move, delete, Trash) releases the watches below it
-  (`DirWatcher::release_under`, `FileOperation::set_change_guard`); tests mark dot names hidden (`make_hidden`).
-- C++ on macOS (Apple Silicon, after M16): `#ifndef _WIN32` is not "Linux": Linux-only calls (statx, renameat2,
+- C++ paths: names go through `fs_util::from_utf8` / `to_utf8` (kept from the Windows build, which is gone: they keep
+  Linux's raw-byte names exact and are the one place to change if another system comes back).
+- C++ on macOS (Apple Silicon, after M16): `#ifndef __APPLE__` is "Linux"; Linux-only calls (statx, renameat2,
   copy_file_range, pipe2, inotify, /proc, sysfs) go under `__linux__` with a macOS branch, and `os::is_mac()` /
   `platform::Os::Mac` pick macOS behaviour (Java's `isMac` branches). The watcher is FSEvents (`dir_watcher_mac.cpp`),
   the Trash `ops/trash_mac.mm`; `install(TARGETS ...)` needs `COMPONENT` after each kind (RUNTIME and BUNDLE). Parse

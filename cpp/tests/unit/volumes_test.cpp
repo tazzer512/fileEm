@@ -80,11 +80,9 @@ TEST_CASE("listsAtLeastTheSystemVolumeWithUniqueExistingRoots", "[platform][volu
         CHECK(v.root.is_absolute());
     }
     CHECK(roots.size() == vols.size());
-    if (!os::is_windows()) {
-        CHECK(vols[0].root == fs::path("/"));
-        CHECK(fs::is_directory(vols[0].root));
-        CHECK(vols[0].total > 0);
-    }
+    CHECK(vols[0].root == fs::path("/"));
+    CHECK(fs::is_directory(vols[0].root));
+    CHECK(vols[0].total > 0);
 }
 
 TEST_CASE("linuxEjectUnmountsEveryPartitionThenPowersOffTheDisk", "[platform][volumes]") {
@@ -211,20 +209,6 @@ TEST_CASE("theMountTableDecidesWhatIsListedAndEjectable", "[platform][volumes]")
     CHECK(sys_path_is_hotplug("/sys/devices/pci0000:00/usb2/2-1/block/sdb/sdb1"));
     CHECK(sys_path_is_hotplug("/sys/devices/pci0000:00/0000:00:14.0/mmc_host/mmc0/block/mmcblk0"));
     CHECK(!sys_path_is_hotplug("/sys/devices/pci0000:00/nvme/nvme0/nvme0n1/nvme0n1p2"));
-}
-
-TEST_CASE("windowsDrivesAreNamedAndClassified", "[platform][volumes]") {
-    CHECK(windows_kind("C:", false) == VolumeKind::System);
-    CHECK(windows_kind("c:", true) == VolumeKind::System);
-    CHECK(windows_kind("E:", true) == VolumeKind::Removable);
-    CHECK(windows_kind("D:", false) == VolumeKind::Local);
-    CHECK(Volume("E:\\", "x", windows_kind("E:", true), 1, 2).ejectable);
-    CHECK(!Volume("D:\\", "x", windows_kind("D:", false), 1, 2).ejectable);
-    CHECK(windows_label("D:", std::nullopt) == "Drive (D:)");
-    CHECK(windows_label("D:", StoreInfo{"", 1, 2, false}) == "Local Disk (D:)");
-    CHECK(windows_label("E:", StoreInfo{"Backup", 1, 2, false}) == "Backup (E:)");
-    CHECK(section_title(true) == "This PC");
-    CHECK(section_title(false) == "Computer");
 }
 
 TEST_CASE("aHungLookupKeepsOneStuckThreadAndNeverBlocksThePoll", "[platform][volumes]") {

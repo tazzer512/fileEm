@@ -10,14 +10,12 @@
 #include "ops/durable.h"
 #include "ops/operation_impl.h"
 
-#ifndef _WIN32
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <cerrno>
-#endif
 
 namespace fileem::ops {
 
@@ -331,8 +329,6 @@ void Impl::work() {
     } else {
         for (const auto& src : work_list) {
             check_cancel();
-            // Windows: a watched folder in it can't be moved or deleted
-            const auto guard = kind != Kind::Copy && change_guard ? change_guard(src) : nullptr;
             try {
                 switch (kind) {
                     case Kind::Copy:
@@ -377,9 +373,6 @@ void Impl::tree_size_into(const fs::path& p, Measure& sum) {
     if (a->is_directory()) {
         check_cancel();
         sum.items++;
-        if (fs_util::is_junction(p)) {
-            return;
-        }
         std::vector<fs::path> children;
         try {
             children = sys::list_directory(p);
@@ -565,9 +558,6 @@ void Impl::transfer(const fs::path& src, fs::path dst, bool move) {
         exists = sys::exists_nofollow(dst);
     }
 
-    if ((a.is_directory() || a.is_other()) && fs_util::is_junction(src)) {
-        throw IoError("Junctions are not copied (move it within the same drive instead).");
-    }
     if (a.is_other()) {
         throw IoError("Special file skipped (pipe, socket or device).");
     }
@@ -865,12 +855,6 @@ void Impl::trash_all(const std::vector<fs::path>& work_list) {
         const std::vector<fs::path> batch(present.begin() + static_cast<std::ptrdiff_t>(i),
                                           present.begin() + static_cast<std::ptrdiff_t>(end));
         set_message(fs_util::to_utf8(batch.front()));
-        std::vector<std::shared_ptr<void>> guards;  // Windows: a watched folder in it can't be moved to the Trash
-        if (change_guard) {
-            for (const auto& p : batch) {
-                guards.push_back(change_guard(p));
-            }
-        }
         if (batch.size() > 1 && trash_backend->move_all(batch)) {
             advance(0, batch.size());
             continue;
@@ -915,32 +899,9 @@ void Impl::delete_tree(const fs::path& root, bool report_progress) {
         if (report_progress) {
             check_cancel();
         }
-        if (fs_util::is_junction(root)) {
-            // remove the junction itself, never what it points to; any failure is its own
-            try {
-                sys::remove_one(root);
-            } catch (const IoError& e) {
-                error(root, e);
-            }
-            if (report_progress) {
-                advance(0, 1);
-            }
-            return;
-        }
         if (before_listing) {
             before_listing(root);
         }
-#ifdef _WIN32
-        std::vector<fs::path> children;
-        try {
-            children = sys::list_directory(root);
-        } catch (const IoError& e) {
-            error(root, e);
-        }
-        for (const auto& child : children) {
-            delete_tree(child, report_progress);
-        }
-#else
         // opened without following a link: a folder swapped for a link after the stat is not walked
         const int fd = ::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
         if (fd < 0) {
@@ -962,7 +923,6 @@ void Impl::delete_tree(const fs::path& root, bool report_progress) {
             }
             ::close(fd);
         }
-#endif
         if (report_progress) {
             check_cancel();
         }
@@ -982,7 +942,6 @@ void Impl::delete_tree(const fs::path& root, bool report_progress) {
     }
 }
 
-#ifndef _WIN32
 
 /// Deletes everything in the open folder `dirfd` (`dir` is its path, for messages): names are read
 /// from the descriptor and removed relative to it, folders are opened with O_NOFOLLOW from it.
@@ -1083,7 +1042,6 @@ void Impl::delete_entry_at(int dirfd, const fs::path& dir, const std::string& na
     }
 }
 
-#endif
 
 // ---- Handle ----
 
@@ -1183,67 +1141,10 @@ std::string FileOperation::archive_name(const std::vector<fs::path>& items) {
 
 bool FileOperation::is_root(const fs::path& p) {
     fs::path abs = fs::absolute(p).lexically_normal();
-#ifdef _WIN32
-    // "\\server\share", "\\?\UNC\server\share", "\\?\Volume{...}\": std::filesystem sees a relative part there
-    if (is_windows_root_text(fs_util::to_utf8(abs))) {
-        return true;
-    }
-#endif
     if (!abs.has_filename() && abs.has_relative_path()) {
         abs = abs.parent_path();
     }
     return !abs.has_relative_path();
-}
-
-bool FileOperation::is_windows_root_text(std::string_view text) {
-    std::string s(text);
-    std::replace(s.begin(), s.end(), '/', '\\');
-    const auto starts = [&](std::string_view prefix) {
-        if (s.size() < prefix.size()) {
-            return false;
-        }
-        for (std::size_t i = 0; i < prefix.size(); ++i) {
-            const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
-            if (lower(s[i]) != lower(prefix[i])) {
-                return false;
-            }
-        }
-        return true;
-    };
-    // how many components the root itself has, and where they start
-    std::size_t root_parts = 0;
-    std::string_view rest;
-    if (starts("\\\\?\\UNC\\") || starts("\\\\.\\UNC\\")) {
-        rest = std::string_view(s).substr(8);
-        root_parts = 2;  // server, share
-    } else if (starts("\\\\?\\") || starts("\\\\.\\")) {
-        rest = std::string_view(s).substr(4);
-        root_parts = 1;  // "C:" or "Volume{...}"
-    } else if (starts("\\\\")) {
-        rest = std::string_view(s).substr(2);
-        root_parts = 2;  // server, share
-    } else if (s.size() >= 2 && s[1] == ':' && ((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z'))) {
-        rest = std::string_view(s).substr(2);
-    } else if (!s.empty() && s[0] == '\\') {
-        rest = std::string_view(s).substr(1);
-    } else {
-        return false;  // relative
-    }
-    std::size_t depth = 0;
-    std::size_t pos = 0;
-    while (pos <= rest.size()) {
-        const std::size_t end = std::min(rest.find('\\', pos), rest.size());
-        const std::string_view part = rest.substr(pos, end - pos);
-        if (part == "..") {
-            if (depth > root_parts) {
-                --depth;  // never above the root itself
-            }
-        } else if (!part.empty() && part != ".") {
-            ++depth;
-        }
-        pos = end + 1;
-    }
-    return depth <= root_parts;
 }
 
 void FileOperation::force_copy_moves() {
@@ -1260,9 +1161,6 @@ void FileOperation::set_trash_backend(std::shared_ptr<trash::Backend> backend) {
 }
 void FileOperation::set_free_space(FreeSpace probe) {
     impl_->free_space = std::move(probe);
-}
-void FileOperation::set_change_guard(ChangeGuard guard) {
-    impl_->change_guard = std::move(guard);
 }
 void FileOperation::set_root_check(std::function<bool(const fs::path&)> check) {
     impl_->root_check = std::move(check);

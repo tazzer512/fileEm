@@ -7,6 +7,9 @@ Status per finding is at the end: each fix lands with a regression test that fai
 Linux can reach it (Windows-only fixes are covered by Windows CI or, where no test can reach the OS behaviour,
 say so).
 
+Since 2026-12-04 the C++ app has no Windows build: the Windows-only findings below (and their fixes and tests) refer
+to code that was removed then. They are kept as the record of the review.
+
 ## Critical and high
 
 | ID | Class | Where | Problem | Fix |

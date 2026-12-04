@@ -50,9 +50,7 @@
 #include "ui/model_view.h"
 #include "ui/video_view.h"
 
-#ifndef _WIN32
 #include <unistd.h>
-#endif
 
 using namespace fileem;
 using fileem::testing::TempDir;
@@ -335,12 +333,10 @@ TEST_CASE("text: Latin-1, binary and unreadable files", "[ui][qt][preview]") {
     REQUIRE(wait_for([&] { return f.pane().text() == QString::fromUtf8("caf\xC3\xA9"); }));
     f.select("bin.dat");
     REQUIRE(wait_for([&] { return f.pane().message().contains(QStringLiteral("No preview available")); }));
-#ifndef _WIN32  // Windows: permissions() only sets read-only, the file stays readable
     if (!ec && ::geteuid() != 0) {
         f.select("locked.txt");
         REQUIRE(wait_for([&] { return f.pane().message().contains(QStringLiteral("Cannot read this file")); }));
     }
-#endif
     fs::permissions(f.dir / "locked.txt", fs::perms::owner_all, ec);
 }
 
@@ -1267,7 +1263,6 @@ TEST_CASE("saving a turned picture writes the file turned, in one step", "[ui][q
     CHECK(visible_dialog() == nullptr);
 }
 
-#ifndef _WIN32
 TEST_CASE("a save that fails says why and leaves the file as it was", "[ui][qt][preview]") {
     if (::geteuid() == 0) {
         SKIP("root writes read-only files");
@@ -1296,7 +1291,6 @@ TEST_CASE("a save that fails says why and leaves the file as it was", "[ui][qt][
     CHECK(f.pane().button(QStringLiteral("preview-save"))->isEnabled());
     fs::permissions(f.dir / "two.png", fs::perms::owner_read | fs::perms::owner_write);
 }
-#endif
 
 TEST_CASE("a picture type that can't be saved turned still turns; its Save says why", "[ui][qt][preview]") {
     Fixture f;

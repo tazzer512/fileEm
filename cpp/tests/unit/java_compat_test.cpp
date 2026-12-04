@@ -61,9 +61,7 @@ TEST_CASE("a session written by the Java app loads", "[java_compat]") {
     REQUIRE(bookmarks.items().size() == 3);
     CHECK(bookmarks.items()[0].name == "Projects");
     CHECK(bookmarks.items()[1].name == "Music \xC3\xA9t\xC3\xA9");  // stripped
-#ifndef _WIN32
     CHECK(bookmarks.items()[0].path == "/home/user/projects");
-#endif
 }
 
 TEST_CASE("loading and saving the Java file writes the same entries in the same format", "[java_compat]") {

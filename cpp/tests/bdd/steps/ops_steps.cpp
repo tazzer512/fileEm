@@ -7,12 +7,8 @@
 #include <fstream>
 #include <set>
 
-#ifdef _WIN32
-#include <cstdlib>
-#else
 #include <sys/stat.h>
 #include <unistd.h>
-#endif
 
 #include "core/fs_util.h"
 #include "core/os.h"
@@ -67,12 +63,6 @@ fs::perms perms_from(const std::string& rwx) {
     return out;
 }
 
-void require_posix(const char* what) {
-    if (!os::is_posix()) {
-        throw SkipScenario{std::string(what) + " are not available on this OS"};
-    }
-}
-
 // ---- running ----
 
 const Step copy_into("I copy {string} into {string}", [](World& w, const StepArgs& a) {
@@ -100,7 +90,6 @@ const Step move_into("I move {string} into {string}", [](World& w, const StepArg
     OpsState& s = ops_state(w);
     // remember which file is which, to tell a rename from a copy afterwards
     s.identities.clear();
-#ifndef _WIN32
     for (const auto& src : world_paths(w, a.str(0))) {
         std::error_code ec;
         if (fs::is_directory(src, ec)) {
@@ -116,7 +105,6 @@ const Step move_into("I move {string} into {string}", [](World& w, const StepArg
             s.identities[src] = st.st_ino;
         }
     }
-#endif
     run_now(w, ops::Kind::Move, world_paths(w, a.str(0)), w.path(a.str(1)));
 });
 
@@ -269,18 +257,12 @@ const Step is_link_not_folder("{string} is a link, not a copied folder", [](Worl
 
 const Step same_identity("{string} has the same file identity as the original {string}",
                          [](World& w, const StepArgs& a) {
-                             require_posix("inode numbers");
-#ifdef _WIN32
-                             (void)w;
-                             (void)a;
-#else
                              OpsState& s = ops_state(w);
                              const auto it = s.identities.find(w.path(a.str(1)));
                              expect(it != s.identities.end(), "no identity was recorded for \"" + a.str(1) + "\"");
                              struct stat st {};
                              expect(::stat(w.path(a.str(0)).c_str(), &st) == 0, "\"" + a.str(0) + "\" does not exist");
                              expect(st.st_ino == it->second, "\"" + a.str(0) + "\" is a copy, not the moved file");
-#endif
                          });
 
 const Step was_asked_once("I was asked once", [](World& w, const StepArgs&) {
@@ -317,36 +299,13 @@ const Step files_exist_in("the files {string} also exist in {string}", [](World&
     }
 });
 
-const Step junction("a junction {string} to {string}", [](World& w, const StepArgs& a) {
-#ifdef _WIN32
-    const fs::path link = w.path(a.str(0));
-    const fs::path target = w.path(a.str(1));
-    fs::create_directories(link.parent_path());
-    // a test helper: mklink /J needs neither elevation nor Developer Mode
-    const std::wstring command = L"mklink /J \"" + link.wstring() + L"\" \"" + target.wstring() + L"\" >nul";
-    const std::wstring shell = L"cmd.exe /c \"" + command + L"\"";
-    if (_wsystem(shell.c_str()) != 0) {
-        throw SkipScenario{"the OS refuses junctions"};
-    }
-#else
-    (void)w;
-    (void)a;
-    throw SkipScenario{"junctions exist only on Windows"};
-#endif
-});
-
 const Step folder_containing("a folder {string} containing {string}", [](World& w, const StepArgs& a) {
     write_all(w.path(a.str(0)) / fs_util::from_utf8(a.str(1)), "inner");
 });
 
 const Step file_cannot_be_read("a file {string} that cannot be read", [](World& w, const StepArgs& a) {
-    require_posix("permissions");
-    if (os::is_posix()) {
-#ifndef _WIN32
-        if (::geteuid() == 0) {
-            throw SkipScenario{"root can read any file"};
-        }
-#endif
+    if (::geteuid() == 0) {
+        throw SkipScenario{"root can read any file"};
     }
     const fs::path p = w.path(a.str(0));
     write_all(p, "secret");
@@ -355,7 +314,6 @@ const Step file_cannot_be_read("a file {string} that cannot be read", [](World& 
 });
 
 const Step file_with_permissions("a file {string} with permissions {string}", [](World& w, const StepArgs& a) {
-    require_posix("permissions");
     OpsState& s = ops_state(w);
     const fs::path p = w.path(a.str(0));
     write_all(p, "#!/bin/sh");
@@ -365,7 +323,6 @@ const Step file_with_permissions("a file {string} with permissions {string}", []
 
 const Step big_file_with_permissions("a file {string} of {int} bytes with permissions {string}",
                                      [](World& w, const StepArgs& a) {
-                                         require_posix("permissions");
                                          OpsState& s = ops_state(w);
                                          const fs::path p = w.path(a.str(0));
                                          write_all(p, std::string(static_cast<std::size_t>(a.integer(1)), 'x'));
@@ -384,22 +341,16 @@ const Step both_have_permissions("both copies have permissions {string}", [](Wor
 });
 
 const Step fifo_and_file("a FIFO {string} and a file {string} containing {string}", [](World& w, const StepArgs& a) {
-    require_posix("FIFOs");
-#ifndef _WIN32
     const fs::path pipe = w.path(a.str(0));
     fs::create_directories(pipe.parent_path());
     expect(::mkfifo(pipe.c_str(), 0600) == 0, "mkfifo failed");
-#endif
     write_all(w.path(a.str(1)), a.str(2));
 });
 
 const Step folder_read_only("the folder {string} is read-only", [](World& w, const StepArgs& a) {
-    require_posix("permissions");
-#ifndef _WIN32
     if (::geteuid() == 0) {
         throw SkipScenario{"root ignores folder permissions"};
     }
-#endif
     const fs::path p = w.path(a.str(0));
     fs::permissions(p, fs::perms::owner_read | fs::perms::owner_exec | fs::perms::group_read | fs::perms::group_exec |
                            fs::perms::others_read | fs::perms::others_exec);
@@ -433,7 +384,7 @@ const Step copy_into_target("I copy {string} into the target", [](World& w, cons
 /// The scenario names the real file system root; the engine is run on a harmless folder that the
 /// root check is told to treat as one, so nothing real is ever at risk.
 void root_refused(World& w, ops::Kind kind, const std::string& what) {
-    expect(ops::FileOperation::is_root(fs::path(os::is_windows() ? "C:\\" : "/")),
+    expect(ops::FileOperation::is_root(fs::path("/")),
            "the real root is not recognised as one");
     const fs::path fake = w.path("fakeroot");
     write_all(fake / "inner/keep.txt", "keep");

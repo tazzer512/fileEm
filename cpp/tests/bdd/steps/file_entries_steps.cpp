@@ -155,9 +155,7 @@ const fileem::bdd::Step link_entry_step(
         const FileEntry e = FileEntry::read(w.path(a.str(0)));
         expect(e.is_symlink(), "it is not a link");
         expect(e.size() == a.integer(1), "size is " + std::to_string(e.size()));
-        if (fileem::os::is_posix()) {
-            expect(e.attributes().rfind(a.str(2), 0) == 0, "attributes are \"" + e.attributes() + "\"");
-        }
+        expect(e.attributes().rfind(a.str(2), 0) == 0, "attributes are \"" + e.attributes() + "\"");
     });
 
 const fileem::bdd::Step link_folder_step("the entry {string} is a folder of type {string}",

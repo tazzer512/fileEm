@@ -15,7 +15,6 @@
 using fileem::testing::TempDir;
 namespace fs = std::filesystem;
 
-#ifndef _WIN32
 
 namespace {
 
@@ -144,4 +143,3 @@ TEST_CASE("the macOS bundle carries the app id and version", "[packaging]") {
     CHECK(fs::exists(fs::path(FILEEM_REPO_ROOT) / "src" / "packaging" / "fileem.icns"));
 }
 
-#endif

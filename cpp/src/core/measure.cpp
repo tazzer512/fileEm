@@ -37,11 +37,9 @@ Totals totals(const std::vector<fs::path>& paths, std::stop_token stop,
                 if (p != root || paths.size() > 1) {
                     ++t.folders;
                 }
-                if (!fs_util::is_junction(p)) {
-                    for (fs::directory_iterator it(p, fs::directory_options::skip_permission_denied, ec), end;
-                         !ec && it != end; it.increment(ec)) {
-                        stack.push_back(it->path());
-                    }
+                for (fs::directory_iterator it(p, fs::directory_options::skip_permission_denied, ec), end;
+                     !ec && it != end; it.increment(ec)) {
+                    stack.push_back(it->path());
                 }
             }
             if (report && std::chrono::steady_clock::now() - last >= kReportEvery) {

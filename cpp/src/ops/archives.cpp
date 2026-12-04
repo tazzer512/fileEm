@@ -9,19 +9,12 @@
 #include <fstream>
 #include <limits>
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX  // archive_entry.h includes windows.h: no min / max macros
-#endif
-#endif
 #include <archive.h>
 #include <archive_entry.h>
-#ifndef _WIN32
 #include <langinfo.h>
 #include <locale.h>
 #ifdef __APPLE__
 #include <xlocale.h>
-#endif
 #endif
 
 extern "C" {
@@ -171,9 +164,6 @@ NameCheck check_entry_name(const std::string& name, std::vector<std::string>& pa
             }
             parts.pop_back();
         } else {
-            if (os::is_windows() && fs_util::validate_name(part, true)) {
-                return NameCheck::Invalid;
-            }
             parts.push_back(part);
         }
         if (slash == std::string::npos) {
@@ -248,7 +238,7 @@ mz_zip_file make_info(const std::string& name, const sys::Attr& a, bool director
 void Impl::add_to_zip(void* writer, const fs::path& p, const std::string& entry_name_utf8) {
     check_cancel();
     const sys::Attr a = sys::stat_nofollow(p);
-    if (a.is_symlink() || a.is_other() || (a.is_directory() && fs_util::is_junction(p))) {
+    if (a.is_symlink() || a.is_other()) {
         add_error(fs_util::to_utf8(p) + ": Links and special files are not added to archives");
         advance(0, 1);
         return;
@@ -324,7 +314,6 @@ namespace {
 class Utf8Names {
 public:
     Utf8Names() {
-#ifndef _WIN32
         const char* codeset = nl_langinfo(CODESET);
         if (codeset != nullptr && (std::strcmp(codeset, "UTF-8") == 0 || std::strcmp(codeset, "utf8") == 0)) {
             return;
@@ -336,24 +325,19 @@ public:
                 return;
             }
         }
-#endif
     }
     ~Utf8Names() {
-#ifndef _WIN32
         if (locale_ != static_cast<locale_t>(nullptr)) {
             uselocale(previous_);
             freelocale(locale_);
         }
-#endif
     }
     Utf8Names(const Utf8Names&) = delete;
     Utf8Names& operator=(const Utf8Names&) = delete;
 
 private:
-#ifndef _WIN32
     locale_t locale_ = static_cast<locale_t>(nullptr);
     locale_t previous_ = static_cast<locale_t>(nullptr);
-#endif
 };
 
 /// libarchive's reader for 7z and RAR (4 and 5): only those formats, no filters (a smaller attack surface).
@@ -370,21 +354,12 @@ public:
 
     /// ARCHIVE_OK or an error; several volumes are read as one archive, in order.
     int open(const std::vector<fs::path>& volumes) {
-#ifdef _WIN32
-        std::vector<const wchar_t*> names;  // native paths: never the ANSI code page
-        for (const fs::path& v : volumes) {
-            names.push_back(v.c_str());
-        }
-        names.push_back(nullptr);
-        return archive_read_open_filenames_w(handle_, names.data(), kBuffer);
-#else
         std::vector<const char*> names;
         for (const fs::path& v : volumes) {
             names.push_back(v.c_str());
         }
         names.push_back(nullptr);
         return archive_read_open_filenames(handle_, names.data(), kBuffer);
-#endif
     }
     archive* get() const { return handle_; }
     std::string error() const {

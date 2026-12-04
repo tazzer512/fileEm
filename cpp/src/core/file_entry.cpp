@@ -9,18 +9,10 @@
 #include "core/fs_util.h"
 #include "core/os.h"
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <aclapi.h>
-#include <windows.h>
-#else
 #include <fcntl.h>
 #include <pwd.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#endif
 
 namespace fileem {
 
@@ -48,55 +40,6 @@ struct Stat {
     bool hidden_attribute = false;  // Windows: the flag decides; elsewhere the name does
 };
 
-#ifdef _WIN32
-
-std::optional<FileTime> from_filetime(const FILETIME& ft) {
-    return file_time::from_windows_ticks((static_cast<std::uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime);
-}
-
-void fill(Stat& s, DWORD attributes, const FILETIME& created, const FILETIME& accessed, const FILETIME& written,
-          std::uint64_t size) {
-    s.flags = attributes;
-    s.directory = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-    s.hidden_attribute = true;
-    s.size = static_cast<std::int64_t>(size);
-    s.created = from_filetime(created);
-    s.accessed = from_filetime(accessed);
-    s.modified = from_filetime(written);
-}
-
-bool stat_own(const fs::path& p, Stat& out) {
-    WIN32_FILE_ATTRIBUTE_DATA d{};
-    if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &d)) {
-        return false;
-    }
-    fill(out, d.dwFileAttributes, d.ftCreationTime, d.ftLastAccessTime, d.ftLastWriteTime,
-         (static_cast<std::uint64_t>(d.nFileSizeHigh) << 32) | d.nFileSizeLow);
-    if ((d.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-        std::error_code ec;
-        out.symlink = fs::is_symlink(fs::symlink_status(p, ec));
-    }
-    return true;
-}
-
-bool stat_target(const fs::path& p, Stat& out) {
-    const HANDLE h = CreateFileW(p.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                                 OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
-    if (h == INVALID_HANDLE_VALUE) {
-        return false;
-    }
-    BY_HANDLE_FILE_INFORMATION info{};
-    const bool ok = GetFileInformationByHandle(h, &info) != 0;
-    CloseHandle(h);
-    if (!ok) {
-        return false;
-    }
-    fill(out, info.dwFileAttributes, info.ftCreationTime, info.ftLastAccessTime, info.ftLastWriteTime,
-         (static_cast<std::uint64_t>(info.nFileSizeHigh) << 32) | info.nFileSizeLow);
-    return true;
-}
-
-#else
 
 FileTime from_timespec(std::int64_t sec, std::int64_t nsec) {
     return file_time::from_unix(sec, nsec);
@@ -139,9 +82,7 @@ bool stat_path(const fs::path& p, bool follow, Stat& out) {
     return true;
 }
 
-#endif
 
-#ifndef _WIN32
 std::string posix_owner(std::uint32_t uid) {
     ++g_owner_lookups;
     // getpwuid_r reads /etc/passwd (or NSS) on every call; a listing shows the same few owners
@@ -167,7 +108,6 @@ std::string posix_owner(std::uint32_t uid) {
     cache[uid] = name;
     return name;
 }
-#endif
 
 }  // namespace
 
@@ -232,11 +172,7 @@ FileEntry FileEntry::read(const fs::path& p) {
     e.lazy_ = std::make_shared<Lazy>();
 
     Stat own;
-#ifdef _WIN32
-    const bool ok = stat_own(p, own);
-#else
     const bool ok = stat_path(p, false, own);
-#endif
     if (!ok) {
         e.hidden_ = !e.name_.empty() && e.name_[0] == '.';
     } else {
@@ -244,11 +180,7 @@ FileEntry FileEntry::read(const fs::path& p) {
         e.symlink_ = own.symlink;
         if (own.symlink) {
             Stat target;
-#ifdef _WIN32
-            const bool followed = stat_target(p, target);
-#else
             const bool followed = stat_path(p, true, target);
-#endif
             if (followed) {  // a broken link keeps the link's own attributes
                 shown = target;
             }
@@ -279,18 +211,6 @@ const std::string& FileEntry::attributes() const {
         if (!has_raw_) {
             return;
         }
-#ifdef _WIN32
-        if ((flags_ & 0x1) != 0)
-            s += 'R';
-        if ((flags_ & 0x2) != 0)
-            s += 'H';
-        if ((flags_ & 0x4) != 0)
-            s += 'S';
-        if ((flags_ & 0x20) != 0)
-            s += 'A';
-        if (symlink_)
-            s += 'L';
-#else
         s += symlink_ ? 'l' : directory_ ? 'd' : '-';
         static const std::uint32_t bits[] = {0400, 0200, 0100, 040, 020, 010, 04, 02, 01};
         static const char letters[] = "rwxrwxrwx";
@@ -299,7 +219,6 @@ const std::string& FileEntry::attributes() const {
         }
         s += "  ";
         s += posix_owner(uid_);
-#endif
     });
     return lazy_->attributes;
 }
@@ -308,28 +227,7 @@ std::string FileEntry::owner() const {
     if (!has_raw_) {
         return "";
     }
-#ifdef _WIN32
-    ++g_owner_lookups;
-    PSID sid = nullptr;
-    PSECURITY_DESCRIPTOR descriptor = nullptr;
-    if (GetNamedSecurityInfoW(path_.c_str(), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &sid, nullptr, nullptr,
-                              nullptr, &descriptor) != ERROR_SUCCESS) {
-        return "";
-    }
-    std::string result;
-    wchar_t name[256];
-    wchar_t domain[256];
-    DWORD name_len = 256;
-    DWORD domain_len = 256;
-    SID_NAME_USE use{};
-    if (LookupAccountSidW(nullptr, sid, name, &name_len, domain, &domain_len, &use) != 0) {
-        result = fs_util::to_utf8(fs::path(std::wstring(name, name_len)));
-    }
-    LocalFree(descriptor);
-    return result;
-#else
     return posix_owner(uid_);
-#endif
 }
 
 std::uint64_t FileEntry::owner_lookups() {

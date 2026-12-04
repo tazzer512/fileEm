@@ -48,7 +48,4 @@ target_include_directories(fileem_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/.." "${CMAKE_CURRENT_BINARY_DIR}/generated")
 find_package(Threads REQUIRED)
 target_link_libraries(fileem_core PUBLIC Threads::Threads)
-if(WIN32)
-    target_link_libraries(fileem_core PRIVATE advapi32)
-endif()
 fileem_warnings(fileem_core)

@@ -1,12 +1,9 @@
 add_executable(fileem main.cpp)
 target_link_libraries(fileem PRIVATE fileem_ui)
-set_target_properties(fileem PROPERTIES WIN32_EXECUTABLE ON
+set_target_properties(fileem PROPERTIES
     INSTALL_RPATH "$<$<PLATFORM_ID:Linux>:$ORIGIN/../${CMAKE_INSTALL_LIBDIR}>")  # the deployed Qt next to it
 fileem_warnings(fileem)
-if(WIN32)
-    # the app icon in the exe (Explorer, the taskbar) and the manifest: per-monitor DPI v2, long paths, UTF-8 code page
-    target_sources(fileem PRIVATE fileem.rc fileem.manifest)
-elseif(APPLE)
+if(APPLE)
     # fileEm.app: the Dock and Finder take the name, the icon and the bundle id (the app id, shared with the Rust
     # app's bundle) from Info.plist
     set(FILEEM_APP_ID "com.fileem.FileEm")  # app_info::app_id(); packaging_test checks they agree
@@ -33,12 +30,7 @@ else()
     install(FILES "${CMAKE_SOURCE_DIR}/src/ui/icons/LICENSE-materialdesignicons.txt"
         DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/fileem COMPONENT fileem)
 endif()
-if(WIN32)
-    # windeployqt: qwindows, the image formats, the styles, the MSVC runtime, in plugins/ next to bin/ (with a qt.conf);
-    # offscreen too, for headless runs, as on Linux
-    qt_generate_deploy_app_script(TARGET fileem OUTPUT_SCRIPT fileem_deploy_script NO_UNSUPPORTED_PLATFORM_ERROR
-        DEPLOY_TOOL_OPTIONS --include-plugins qoffscreen)
-elseif(APPLE)
+if(APPLE)
     # macdeployqt: the Qt frameworks and the plugins of the modules we link (cocoa, image formats, FFmpeg for video)
     # into fileEm.app/Contents
     qt_generate_deploy_app_script(TARGET fileem OUTPUT_SCRIPT fileem_deploy_script NO_UNSUPPORTED_PLATFORM_ERROR

@@ -42,7 +42,7 @@ public:
     static std::vector<std::string> launched();
     static void clear_launched();
 
-    /// "Explorer" on Windows, "Finder" on macOS, "file manager" elsewhere.
+    /// "Finder" on macOS, "file manager" elsewhere.
     static std::string file_manager_name(Os os = current_os());
 
     /// The command that opens a terminal in `dir`, or nullopt when none is installed.
@@ -52,18 +52,9 @@ public:
                                                                     const std::string& env_terminal,
                                                                     const Installed& installed, Os os = current_os());
 
-    /// Windows Terminal splits its command line into commands at every `;`, also inside quotes: a
-    /// folder named `a;calc` would start `calc`. `\;` is its escape for a literal one.
-    static std::string windows_terminal_escape(const std::string& arg);
-
     /// The GVariant array literal for FileManager1.ShowItems: `['file:///home/u/it%27s.txt']`. The
     /// apostrophe is percent-encoded or it would end the quoted string early.
     static std::string show_items_argument(const std::filesystem::path& p);
-
-    /// The command line that shows `p` selected in Explorer: `explorer.exe /select,"<path>"`. Explorer reads its own
-    /// command line (not by CommandLineToArgvW's rules): the path is quoted after the comma, so spaces and commas in
-    /// it stay part of it. Windows names can't contain `"`. Pure, so it is tested on every OS.
-    static std::string reveal_command_line(const std::filesystem::path& p);
 
     /// The command that shows `p` selected in Finder: `open -R <path>` (an argument list).
     static std::vector<std::string> reveal_mac_command(const std::filesystem::path& p);

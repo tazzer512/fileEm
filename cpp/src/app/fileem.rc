@@ -1,3 +1,0 @@
-// The app icon in the executable (Explorer, the taskbar, Alt+Tab before the window sets its own): the Java app's .ico,
-// drawn by tools/make-icon.py.
-IDI_ICON1 ICON "../../../src/packaging/fileem.ico"

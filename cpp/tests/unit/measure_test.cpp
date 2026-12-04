@@ -28,7 +28,6 @@ TEST_CASE("measure counts files, folders and bytes", "[measure]") {
     CHECK(measure::totals({d / "a", d / "one.txt"}, {}) == Totals{108, 3, 2});  // with several paths each folder counts
 }
 
-#ifndef _WIN32
 TEST_CASE("measure does not follow links", "[measure]") {
     TempDir tmp;
     const fs::path d = tmp.path() / "top";
@@ -37,7 +36,6 @@ TEST_CASE("measure does not follow links", "[measure]") {
     fs::create_directory_symlink(tmp.path() / "outside", d / "link");
     CHECK(measure::totals({d}, {}) == Totals{0, 1, 0});  // the link counts as an item, its target doesn't
 }
-#endif
 
 TEST_CASE("measure stops when asked and skips missing paths", "[measure]") {
     TempDir tmp;

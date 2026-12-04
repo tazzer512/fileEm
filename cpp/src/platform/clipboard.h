@@ -5,8 +5,7 @@
 //
 // Linux file managers exchange `x-special/gnome-copied-files` ("copy" or "cut", then one URI per
 // line; Nautilus, Nemo, Caja, Thunar), `text/uri-list` and, for Dolphin, the KDE cut marker
-// `application/x-kde-cutselection` ("1" = cut). Windows: a CF_HDROP file list (Qt makes it from
-// `text/uri-list`) plus `Preferred DropEffect` (2 = move, 5 = copy|link).
+// `application/x-kde-cutselection` ("1" = cut).
 
 #include <filesystem>
 #include <map>
@@ -22,8 +21,6 @@ inline constexpr const char* kGnomeFiles = "x-special/gnome-copied-files";
 inline constexpr const char* kUriList = "text/uri-list";
 inline constexpr const char* kKdeCut = "application/x-kde-cutselection";
 inline constexpr const char* kText = "text/plain";
-/// Qt's spelling of a registered Windows clipboard format.
-inline constexpr const char* kDropEffect = "application/x-qt-windows-mime;value=\"Preferred DropEffect\"";
 
 /// Files on the clipboard, and whether they were cut (a paste moves them).
 struct ClipFiles {
@@ -36,8 +33,8 @@ struct ClipFiles {
 using Formats = std::map<std::string, std::string>;
 
 /// Everything we put on the clipboard for `paths`. Paths are given as UTF-8 / raw bytes.
-Formats encode(const std::vector<std::string>& paths, bool cut, Os os);
-Formats encode(const std::vector<std::filesystem::path>& paths, bool cut, Os os = current_os());
+Formats encode(const std::vector<std::string>& paths, bool cut);
+Formats encode(const std::vector<std::filesystem::path>& paths, bool cut);
 
 /// The files in what another program (or we) put on the clipboard; nullopt when there are none.
 /// Paths come back as UTF-8 / raw-byte strings in the syntax of `os`.
@@ -51,18 +48,14 @@ std::optional<ClipFiles> decode(const Formats& formats, Os os = current_os());
 // ---- the pieces ----
 
 /// "copy\nfile:///a\nfile:///b" (or "cut"): no trailing newline.
-std::string gnome_payload(const std::vector<std::string>& paths, bool cut, Os os);
+std::string gnome_payload(const std::vector<std::string>& paths, bool cut);
 /// nullopt when the first line is not copy/cut or there is no file.
-std::optional<DecodedFiles> parse_gnome(const std::string& text, Os os);
+std::optional<DecodedFiles> parse_gnome(const std::string& text);
 /// One URI per line, CRLF separated (RFC 2483).
-std::string uri_list(const std::vector<std::string>& paths, Os os);
+std::string uri_list(const std::vector<std::string>& paths);
 /// The file URIs of a text/uri-list (comments, blank lines and other URIs are skipped).
-std::vector<std::string> parse_uri_list(const std::string& text, Os os);
-/// The paths as text, one per line (the platform's line ending).
-std::string paths_text(const std::vector<std::string>& paths, Os os);
-/// The 4 bytes of `Preferred DropEffect`: 2 (move) when cut, else 5 (copy|link).
-std::string drop_effect(bool cut);
-/// Whether a `Preferred DropEffect` value asks for a move.
-bool drop_effect_is_move(const std::string& bytes);
+std::vector<std::string> parse_uri_list(const std::string& text);
+/// The paths as text, one per line.
+std::string paths_text(const std::vector<std::string>& paths);
 
 }  // namespace fileem::platform::clipboard

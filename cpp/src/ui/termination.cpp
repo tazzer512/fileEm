@@ -2,7 +2,6 @@
 
 #include "ui/main_window.h"
 
-#ifndef _WIN32
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -76,17 +75,3 @@ TerminationHandler::~TerminationHandler() {
 
 }  // namespace fileem::ui
 
-#else
-
-namespace fileem::ui {
-
-struct TerminationHandler::Impl {};
-
-TerminationHandler::TerminationHandler(MainWindow&) : QObject(nullptr), impl_(new Impl) {}
-TerminationHandler::~TerminationHandler() {
-    delete impl_;
-}
-
-}  // namespace fileem::ui
-
-#endif

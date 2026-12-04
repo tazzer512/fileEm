@@ -44,12 +44,6 @@ public:
         opened_.push_back(p);
         return {};
     }
-    std::string start_command_line(const std::string& line) override {  // recorded as one "argument"
-        const std::lock_guard lock(mutex_);
-        started_.push_back({line});
-        cwds_.emplace_back();
-        return {};
-    }
     // copies, taken under the lock (the jobs write while the test reads)
     std::vector<std::vector<std::string>> started() {
         const std::lock_guard l(mutex_);
@@ -86,17 +80,7 @@ struct NoLaunch {
 }  // namespace
 
 TEST_CASE("showInFileManagerQuotesApostrophesInTheItemUri", "[platform][shell]") {
-    if (!os::is_posix()) {
-        SKIP("posix paths");
-    }
     CHECK(Shell::show_items_argument("/home/u/it's here.txt") == "['file:///home/u/it%27s%20here.txt']");
-}
-
-TEST_CASE("explorerGetsTheRevealedPathQuotedAfterSelect", "[platform][shell]") {
-    // PLAT-5: "/select,C:\\a b,c.txt" as one CommandLineToArgvW argument came out quoted whole ("/select,...") and
-    // Explorer split it at the space and the comma; Explorer wants the path itself quoted
-    CHECK(Shell::reveal_command_line("C:\\My Files\\a, b.txt") == "explorer.exe /select,\"C:\\My Files\\a, b.txt\"");
-    CHECK(Shell::reveal_command_line("C:\\plain.txt") == "explorer.exe /select,\"C:\\plain.txt\"");
 }
 
 TEST_CASE("linuxPrefersTheTerminalEnvironmentVariable", "[platform][shell]") {
@@ -118,33 +102,19 @@ TEST_CASE("linuxPassesTheFolderToKnownTerminals", "[platform][shell]") {
 }
 
 TEST_CASE("macAlwaysHasTerminalApp", "[platform][shell]") {
-    // Java's ShellTest.macAndWindowsAlwaysHaveATerminal: Terminal.app through `open`, nothing to look up
+    // Java's ShellTest.macAndWindowsAlwaysHaveATerminal (its macOS half): Terminal.app through `open`, nothing to look
+    // up
     CHECK(*Shell::terminal_command(kDir, "foot", only({}), Os::Mac) ==
           std::vector<std::string>{"open", "-a", "Terminal", "/work/dir"});
-    CHECK(*Shell::terminal_command(kDir, "", only({}), Os::Windows) ==
-          std::vector<std::string>{"cmd.exe", "/c", "start", "cmd.exe"});
 }
 
 TEST_CASE("theFileManagerIsNamedPerSystem", "[platform][shell]") {
-    CHECK(Shell::file_manager_name(Os::Windows) == "Explorer");
     CHECK(Shell::file_manager_name(Os::Mac) == "Finder");
     CHECK(Shell::file_manager_name(Os::Linux) == "file manager");
 }
 
 TEST_CASE("finderRevealsTheItemAsOneArgument", "[platform][shell]") {
     CHECK(Shell::reveal_mac_command("/Users/u/a b;c.txt") == std::vector<std::string>{"open", "-R", "/Users/u/a b;c.txt"});
-}
-
-TEST_CASE("semicolonsInAFolderForWindowsTerminalAreEscaped", "[platform][shell]") {
-    CHECK(Shell::windows_terminal_escape("C:\\a;calc") == "C:\\a\\;calc");
-    CHECK(Shell::windows_terminal_escape("C:\\Users\\me") == "C:\\Users\\me");
-}
-
-TEST_CASE("macAndWindowsAlwaysHaveATerminal", "[platform][shell]") {
-    // C++ has no macOS target; Windows always has one, with or without Windows Terminal.
-    CHECK((*Shell::terminal_command("C:\\work", "", only({}), Os::Windows))[0] == "cmd.exe");
-    CHECK(*Shell::terminal_command("C:\\a;calc", "", only({"wt.exe"}), Os::Windows) ==
-          std::vector<std::string>{"wt.exe", "-d", "C:\\a\\;calc"});
 }
 
 TEST_CASE("launchingIsRecordedAndNothingStartsWithNoLaunch", "[platform][shell]") {
@@ -184,12 +154,6 @@ TEST_CASE("openAndRevealGoThroughArgumentLists", "[platform][shell]") {
     REQUIRE(ui.run_until([&] { return !launcher.opened().empty() && !launcher.started().empty(); },
                          std::chrono::seconds(10)));
     CHECK(launcher.opened() == std::vector<fs::path>{odd});  // one argument, whatever the name holds
-    if (os::is_windows()) {
-        // Explorer selects the item itself, from its own command line
-        CHECK(launcher.ran().empty());
-        CHECK(launcher.started()[0] == std::vector<std::string>{Shell::reveal_command_line(odd)});
-        return;
-    }
     if (os::is_mac()) {
         // Finder selects the item itself: `open -R`, no D-Bus
         CHECK(launcher.ran().empty());
@@ -205,9 +169,6 @@ TEST_CASE("openAndRevealGoThroughArgumentLists", "[platform][shell]") {
 }
 
 TEST_CASE("theRealLauncherDoesNotNeedAShellForOddNames", "[platform][shell]") {
-    if (!os::is_posix()) {
-        SKIP("posix");
-    }
     // `echo` runs as a program with one argument: nothing in it is interpreted.
     const auto result = system_launcher().run({"echo", "a b&c;$HOME `x`"}, std::chrono::seconds(10));
     REQUIRE(result.started);
@@ -217,9 +178,4 @@ TEST_CASE("theRealLauncherDoesNotNeedAShellForOddNames", "[platform][shell]") {
     CHECK(!system_launcher().start({"fileem-no-such-program"}, {}).empty());
     const auto slow = system_launcher().run({"sleep", "5"}, std::chrono::milliseconds(100));
     CHECK(slow.timed_out);
-}
-
-TEST_CASE("windowsCommandLinesQuoteEveryArgument", "[platform][shell]") {
-    CHECK(fileem::platform::windows_command_line({"wt.exe", "-d", "C:\\a b\\"}) == L"wt.exe -d \"C:\\a b\\\\\"");
-    CHECK(fileem::platform::windows_command_line({"x", "say \"hi\"", ""}) == L"x \"say \\\"hi\\\"\" \"\"");
 }

@@ -23,9 +23,7 @@
 #include "ops/io_error.h"
 #include "temp_dir.h"
 
-#ifndef _WIN32
 #include <unistd.h>
-#endif
 
 namespace fileem::testing {
 
@@ -67,9 +65,6 @@ inline std::string tree(const fs::path& root) {
     for (const auto& e : fs::recursive_directory_iterator(root)) {
         // UTF-8, never .generic_string(): on Windows that goes through the ANSI code page and throws for other names
         std::string name = fileem::fs_util::to_utf8(fs::relative(e.path(), root));
-#ifdef _WIN32
-        std::replace(name.begin(), name.end(), '\\', '/');  // a separator there; a name's own character elsewhere
-#endif
         names.push_back(std::move(name));
     }
     std::sort(names.begin(), names.end());
@@ -127,11 +122,7 @@ inline long long mtime_ns(const fs::path& p) {
 }
 
 inline bool running_as_root() {
-#ifdef _WIN32
-    return false;
-#else
     return ::geteuid() == 0;
-#endif
 }
 
 /// The fixture of FileOperationTest: base/src and base/dst.

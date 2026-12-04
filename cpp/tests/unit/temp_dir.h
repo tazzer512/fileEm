@@ -7,11 +7,7 @@
 #include <string>
 #include <system_error>
 
-#ifdef _WIN32
-#include <process.h>
-#else
 #include <unistd.h>
-#endif
 
 namespace fileem::testing {
 
@@ -19,11 +15,7 @@ class TempDir {
 public:
     TempDir() {
         static std::atomic<int> counter{0};
-#ifdef _WIN32
-        const long pid = static_cast<long>(_getpid());
-#else
         const long pid = static_cast<long>(::getpid());
-#endif
         path_ = std::filesystem::temp_directory_path() /
                 ("fileem-unit-" + std::to_string(pid) + "-" + std::to_string(++counter));
         std::filesystem::remove_all(path_);
@@ -59,9 +51,5 @@ inline bool make_symlink(const std::filesystem::path& target, const std::filesys
     }
     return !ec;
 }
-
-/// Hides an item whose name starts with a dot: on POSIX the name already does, Windows needs the attribute
-/// (temp_dir.cpp: windows.h stays out of this header, its macros clash with test names such as `small`).
-void make_hidden(const std::filesystem::path& p);
 
 }  // namespace fileem::testing

@@ -19,21 +19,13 @@ struct Result {
     std::string message;
 };
 
-constexpr bool on_windows() {
-#ifdef _WIN32
-    return true;
-#else
-    return false;
-#endif
-}
-
 /// Why this scenario never runs on this machine; empty when it runs.
 std::string skip_reason(const gherkin::Scenario& s) {
     if (s.has_tag("@manual")) {
         return "@manual";
     }
-    if (on_windows() ? s.has_tag("@linux") : s.has_tag("@windows")) {
-        return on_windows() ? "@linux scenario" : "@windows scenario";
+    if (s.has_tag("@windows")) {
+        return "@windows scenario (the C++ app runs on Linux and macOS only)";
     }
     return {};
 }

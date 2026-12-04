@@ -190,14 +190,8 @@ TEST_CASE("no search window opens without a folder", "[search][ui]") {
 // the label rendered a name like "<b>x" as markup ("<img src=...>" loads a local picture).
 TEST_CASE("search results, tooltips, the root label and the history show names as they are", "[search][ui]") {
     Fixture f;
-#ifdef _WIN32
-    // Windows names can't hold "<" or ">": entities show the same thing (rich text turns "&lt;b&gt;" into "<b>")
-    const std::string folder = "Tom & &lt;b&gt;Jerry";
-    const std::string name = "&lt;img src=x&gt; & &amp;y.txt";
-#else
     const std::string folder = "Tom & <b>Jerry";  // no closing tags: "/" can't be in a name
     const std::string name = "<img src=x> & <i>y.txt";
-#endif
     fs::create_directories(f.tmp.path() / folder);
     std::ofstream(f.tmp.path() / folder / name) << "x";
     f.window->search_history().add("a & b");

@@ -51,9 +51,6 @@ TEST_CASE("missingPathStillProducesARow", "[file_entry]") {
 }
 
 TEST_CASE("posixDotFilesAreHiddenAndAttributesShowPermissions", "[file_entry]") {
-    if (!os::is_posix()) {
-        SKIP("POSIX attributes only");
-    }
     TempDir dir;
     write_file(dir / ".secret", "x");
     const FileEntry e = FileEntry::read(dir / ".secret");
@@ -63,9 +60,6 @@ TEST_CASE("posixDotFilesAreHiddenAndAttributesShowPermissions", "[file_entry]") 
 }
 
 TEST_CASE("symlinksReportTheTargetAndBrokenLinksDoNotFail", "[file_entry]") {
-    if (!os::is_posix()) {
-        SKIP("POSIX links only");
-    }
     TempDir dir;
     write_file(dir / "t.txt", "abc");
     if (!testing::make_symlink(dir / "t.txt", dir / "link")) {
@@ -93,11 +87,9 @@ TEST_CASE("the owner is looked up only when asked for", "[file_entry]") {
     const FileEntry e = FileEntry::read(dir / "a");
     CHECK(FileEntry::owner_lookups() == before);
     const std::string attributes = e.attributes();
-    if (os::is_posix()) {
-        CHECK(FileEntry::owner_lookups() == before + 1);
-        CHECK(e.attributes() == attributes);  // built once
-        CHECK_FALSE(e.owner().empty());
-    }
+    CHECK(FileEntry::owner_lookups() == before + 1);
+    CHECK(e.attributes() == attributes);  // built once
+    CHECK_FALSE(e.owner().empty());
 }
 
 TEST_CASE("file names with raw bytes survive", "[file_entry]") {

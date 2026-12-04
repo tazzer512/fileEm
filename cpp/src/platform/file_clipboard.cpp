@@ -18,7 +18,7 @@ void MemoryClipboard::clear() {
 }
 
 void FileClipboard::put(const std::vector<std::filesystem::path>& paths, bool cut) {
-    backend_.set(clipboard::encode(paths, cut, os_));
+    backend_.set(clipboard::encode(paths, cut));
     cut_files_ = cut ? paths : std::vector<std::filesystem::path>{};
 }
 

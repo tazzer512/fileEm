@@ -3,7 +3,6 @@
 // atomically; macOS lacks pipe2, so the flag is set right after (no other thread forks between: the
 // launchers that use it fork on the same thread, and exec'd children of other threads may at worst
 // inherit an end for the life of that child).
-#ifndef _WIN32
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -29,4 +28,3 @@ inline int cloexec_pipe(int fds[2]) {
 }
 
 }  // namespace fileem::posix
-#endif

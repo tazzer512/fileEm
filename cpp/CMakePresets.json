@@ -64,25 +64,6 @@
       }
     },
     {
-      "name": "windows-base",
-      "hidden": true,
-      "inherits": "base",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
-      "cacheVariables": { "CMAKE_CXX_COMPILER": "cl" }
-    },
-    {
-      "name": "windows-msvc-debug",
-      "inherits": "windows-base",
-      "displayName": "Windows MSVC Debug (run from a Developer prompt)",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
-    },
-    {
-      "name": "windows-msvc-release",
-      "inherits": "windows-base",
-      "displayName": "Windows MSVC Release (run from a Developer prompt)",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
-    },
-    {
       "name": "macos-base",
       "hidden": true,
       "inherits": "base",
@@ -112,8 +93,6 @@
     { "name": "linux-fuzz", "configurePreset": "linux-fuzz", "targets": ["fuzz_psd", "fuzz_raw", "fuzz_netpbm", "fuzz_jpeg2000", "fuzz_seeds"] },
     { "name": "linux-clang-release", "configurePreset": "linux-clang-release" },
     { "name": "linux-asan", "configurePreset": "linux-asan" },
-    { "name": "windows-msvc-debug", "configurePreset": "windows-msvc-debug" },
-    { "name": "windows-msvc-release", "configurePreset": "windows-msvc-release" },
     { "name": "macos-clang-debug", "configurePreset": "macos-clang-debug" },
     { "name": "macos-clang-release", "configurePreset": "macos-clang-release" }
   ],
@@ -135,8 +114,6 @@
       "configurePreset": "linux-asan",
       "environment": { "QT_QPA_PLATFORM": "offscreen", "ASAN_OPTIONS": "detect_leaks=0", "UBSAN_OPTIONS": "print_stacktrace=1" }
     },
-    { "name": "windows-msvc-debug", "inherits": "base", "configurePreset": "windows-msvc-debug" },
-    { "name": "windows-msvc-release", "inherits": "base", "configurePreset": "windows-msvc-release" },
     { "name": "macos-clang-debug", "inherits": "base", "configurePreset": "macos-clang-debug" },
     { "name": "macos-clang-release", "inherits": "base", "configurePreset": "macos-clang-release" }
   ]

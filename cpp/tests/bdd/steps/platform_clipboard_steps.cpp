@@ -125,7 +125,7 @@ const fileem::bdd::Step s_has("the clipboard has {string} = {string}", [](World&
 });
 
 const fileem::bdd::Step s_uris("{string} lists both file URIs", [](World& w, const StepArgs& a) {
-    const auto got = clipboard::parse_uri_list(format(w, a.str(0)), current_os());
+    const auto got = clipboard::parse_uri_list(format(w, a.str(0)));
     const auto wanted = utf8(st(w).paths);
     expect(wanted.size() == 2, "the scenario puts two files on the clipboard");
     expect(got == wanted, "the URI list holds " + std::to_string(got.size()) + " other entries");
@@ -143,17 +143,6 @@ const fileem::bdd::Step s_starts("{string} starts with {string}", [](World& w, c
     expect(actual.rfind(a.str(1), 0) == 0, "it starts with \"" + actual.substr(0, 10) + "\"");
 });
 
-const fileem::bdd::Step s_hdrop("the clipboard has CF_HDROP with {string}", [](World& w, const StepArgs& a) {
-    // Qt turns text/uri-list into CF_HDROP on Windows
-    const auto list = clipboard::parse_uri_list(format(w, clipboard::kUriList), Os::Windows);
-    expect(list.size() == 1 && fs::path(list[0]).filename() == a.str(0), "no CF_HDROP with " + a.str(0));
-});
-
-const fileem::bdd::Step s_effect("{string} is MOVE", [](World& w, const StepArgs& a) {
-    expect(a.str(0) == "Preferred DropEffect", "unknown format " + a.str(0));
-    expect(clipboard::drop_effect_is_move(format(w, clipboard::kDropEffect)), "not MOVE");
-});
-
 // Built by hand, not with our encoder: what another file manager writes.
 const fileem::bdd::Step s_other("another application put {string} on the clipboard as a copy in the platform's format",
                                 [](World& w, const StepArgs& a) {
@@ -161,17 +150,8 @@ const fileem::bdd::Step s_other("another application put {string} on the clipboa
                                     s.paths = make_files(w, a.str(0));
                                     const std::string path = fileem::fs_util::to_utf8(s.paths.at(0));
                                     clipboard::Formats f;
-                                    if (current_os() == Os::Windows) {
-                                        std::string uri = "file:///";
-                                        for (const char c : path) {
-                                            uri += c == '\\' ? '/' : c;
-                                        }
-                                        f[clipboard::kUriList] = uri + "\r\n";
-                                        f[clipboard::kDropEffect] = std::string("\x05\x00\x00\x00", 4);
-                                    } else {
-                                        f[clipboard::kGnomeFiles] = "copy\nfile://" + path;
-                                        f[clipboard::kUriList] = "file://" + path + "\r\n";
-                                    }
+                                    f[clipboard::kGnomeFiles] = "copy\nfile://" + path;
+                                    f[clipboard::kUriList] = "file://" + path + "\r\n";
                                     s.memory.set(f);
                                 });
 

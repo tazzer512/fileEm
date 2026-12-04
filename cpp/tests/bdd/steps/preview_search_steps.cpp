@@ -1,8 +1,6 @@
 // Steps of spec/features/core/preview_content.feature (PreviewTest) and core/file_search.feature
 // (FileSearchTest). Everything happens in <tmp>.
-#ifndef _WIN32
 #include <unistd.h>
-#endif
 
 #include <algorithm>
 #include <filesystem>
@@ -317,18 +315,12 @@ const Step find_link_only("searching {string} for {string} finds {string} but no
                           });
 
 const Step folder_unreadable("the folder {string} cannot be read", [](World& w, const StepArgs& a) {
-#ifdef _WIN32
-    (void)w;
-    (void)a;
-    throw SkipScenario{"folder permissions work differently on Windows"};
-#else
     if (::geteuid() == 0) {
         throw SkipScenario{"root can read any folder"};
     }
     const fs::path p = w.path(a.str(0));
     fs::permissions(p, fs::perms::none);
     w.state<SearchState>().locked.push_back(p);
-#endif
 });
 const Step search_tmp("I search <tmp> for {string}", [](World& w, const StepArgs& a) {
     if (const auto& ui = w.state<fileem::bdd::SearchDispatch>().run) {

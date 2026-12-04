@@ -2,7 +2,8 @@ name: C++
 
 # The C++/Qt port (cpp/, see CPP_MIGRATION.md and CPP.md). Qt comes from install-qt-action
 # (the official binaries, 6.8.3), not from vcpkg: building qtbase there takes far too long
-# without a binary cache. Catch2 is fetched by CMake (pinned tag).
+# without a binary cache. Catch2 is fetched by CMake (pinned tag). Linux and macOS only: the C++ app dropped Windows
+# on 2026-12-04.
 on:
   push:
     paths:
@@ -31,10 +32,6 @@ jobs:
             os: ubuntu-24.04
             preset: linux-gcc-release
             qt_arch: linux_gcc_64
-          - name: Windows (MSVC)
-            os: windows-2025
-            preset: windows-msvc-release
-            qt_arch: win64_msvc2022_64
           - name: macOS (Clang, Apple Silicon)
             os: macos-15
             preset: macos-clang-release
@@ -62,14 +59,6 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install ninja
 
-      - name: MSVC environment
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-
-      - name: Ninja (Windows)
-        if: runner.os == 'Windows'
-        run: choco install ninja -y --no-progress
-
       - name: Configure
         working-directory: cpp
         run: cmake --preset ${{ matrix.preset }}
@@ -77,16 +66,6 @@ jobs:
       - name: Build (warnings are errors)
         working-directory: cpp
         run: cmake --build --preset ${{ matrix.preset }}
-
-      # The tests' folders under the runner's temp folder, not the user's AppData\Local\Temp: AppData is a hidden
-      # folder, and the tree (like Java's) lists no hidden folders, so it could never reveal a test folder; the shorter
-      # path also keeps the 25-level scenario under MAX_PATH.
-      - name: Temp folder (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
-          echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
 
       - name: Unit and BDD tests
         working-directory: cpp
@@ -118,17 +97,6 @@ jobs:
           env -u QT_QPA_PLATFORM build/dist/fileEm.app/Contents/MacOS/fileEm --version
           FILEEM_DIST="$PWD/build/dist" packaging/macos/make-dmg.sh
 
-      - name: Package (Windows zip)
-        if: runner.os == 'Windows'
-        working-directory: cpp/build/${{ matrix.preset }}
-        run: cpack -G ZIP
-
-      - name: Package (Windows MSI, needs WiX on the runner)
-        if: runner.os == 'Windows'
-        continue-on-error: true
-        working-directory: cpp/build/${{ matrix.preset }}
-        run: cpack -G WIX
-
       - name: Upload packages
         uses: actions/upload-artifact@v4
         with:
@@ -138,8 +106,6 @@ jobs:
             cpp/build/*.tar.gz
             cpp/build/*.dmg
             cpp/build/fileem-qt-*-macos-*.zip
-            cpp/build/${{ matrix.preset }}/fileem-qt-*.zip
-            cpp/build/${{ matrix.preset }}/fileem-qt-*.msi
           if-no-files-found: warn
 
   version-and-specs:

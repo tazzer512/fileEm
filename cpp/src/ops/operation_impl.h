@@ -47,7 +47,6 @@ struct Impl {
     FileOperation::FreeSpace free_space;
     std::function<bool(const fs::path&)> root_check;
     std::function<void(const fs::path&)> before_listing;  // test seam (FileOperation::set_before_listing)
-    std::function<std::shared_ptr<void>(const fs::path&)> change_guard;
     std::function<void(const Progress&)> listener;
 
     // ---- shared state ----
@@ -148,11 +147,9 @@ struct Impl {
     // delete / trash
     void trash_all(const std::vector<fs::path>& work);
     void delete_tree(const fs::path& root, bool report);
-#ifndef _WIN32
     // the POSIX walk below a folder: on descriptors, so a folder swapped for a link is never followed
     void delete_children_at(int dirfd, const fs::path& dir, bool report);
     void delete_entry_at(int dirfd, const fs::path& dir, const std::string& name, bool report);
-#endif
 
     // archives (archives.cpp)
     void compress(const std::vector<fs::path>& work);

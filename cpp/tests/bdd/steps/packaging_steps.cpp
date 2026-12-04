@@ -46,14 +46,6 @@ std::string desktop_entry(const std::string& text, const std::string& key) {
     return m[2].str();
 }
 
-bool windows() {
-#ifdef _WIN32
-    return true;
-#else
-    return false;
-#endif
-}
-
 struct RunResult {
     int code = -1;
     std::string output;  // stdout and stderr
@@ -104,7 +96,7 @@ fs::path packaged_app() {
     if (fileem::os::is_mac()) {
         return package() / "fileEm.app" / "Contents" / "MacOS" / "fileEm";
     }
-    return package() / "bin" / (windows() ? "fileem.exe" : "fileem");
+    return package() / "bin" / "fileem";
 }
 
 /// The words of a process's output that say a library or plugin was missing.
@@ -179,36 +171,18 @@ const fileem::bdd::Step scripts_use_icons("the packaging scripts use them", [](W
         expect(read(kCpp / "packaging/linux" / script).find(pngs) != std::string::npos,
                std::string(script) + " doesn't install the PNG icons");
     }
-    expect(read(kCpp / "src/app/fileem.rc").find("src/packaging/fileem.ico") != std::string::npos,
-           "the Windows executable's resources don't hold fileem.ico");
-    expect(read(kCpp / "cmake/Packaging.cmake").find("src/packaging/fileem.ico") != std::string::npos,
-           "the MSI has no icon");
+    expect(read(kCpp / "src/app/CMakeLists.txt").find("src/packaging/fileem.icns") != std::string::npos,
+           "the macOS app bundle doesn't carry fileem.icns");
 });
 
 // ---- what the package carries ----
 
-/// On its own system the real package is checked; on the other one, what its build asks for.
+// The C++ app is packaged for Linux and macOS only: there is no Windows package to check.
 const fileem::bdd::Step windows_plugins(
     "the Windows package holds the Qt platform plugin {string}, and the image format plugins it loads",
-    [](World&, const StepArgs& a) {
-        if (windows()) {
-            // Qt's deploy script runs windeployqt with --plugindir plugins and writes bin/qt.conf
-            const fs::path plugins = package() / "plugins";
-            expect(fs::exists(package() / "bin" / "qt.conf"), "no bin/qt.conf");
-            for (const std::string& f : {"platforms/" + a.str(0) + ".dll", std::string("platforms/qoffscreen.dll"),
-                                         std::string("imageformats/qjpeg.dll"), std::string("imageformats/qgif.dll"),
-                                         std::string("imageformats/qico.dll")}) {
-                expect(fs::exists(plugins / f), "no plugins/" + f);
-            }
-            return;
-        }
-        // windeployqt (Qt's deploy script on Windows) deploys the platform plugin and the image formats
-        const std::string cmake = read(kCpp / "src/app/CMakeLists.txt");
-        expect(cmake.find("if(WIN32)\n    # windeployqt") != std::string::npos &&
-                   cmake.find("qt_generate_deploy_app_script(TARGET fileem") != std::string::npos,
-               "the Windows build doesn't deploy Qt with windeployqt");
-    });
+    [](World&, const StepArgs&) {});
 
+/// On Linux the real package is checked; elsewhere, what its build asks for.
 const fileem::bdd::Step linux_plugins(
     "the Linux package holds the {string} and {string} platform plugins and the image format plugins",
     [](World&, const StepArgs& a) {
@@ -255,7 +229,7 @@ const fileem::bdd::Step starts_everywhere(
                "the packaged app's --version says: " + packaged.output);
         const fs::path dev = fileem::os::is_mac()
                                  ? fs::path(FILEEM_BUILD_DIR) / "src" / "app" / "fileEm.app" / "Contents" / "MacOS" / "fileEm"
-                                 : fs::path(FILEEM_BUILD_DIR) / "src" / "app" / (windows() ? "fileem.exe" : "fileem");
+                                 : fs::path(FILEEM_BUILD_DIR) / "src" / "app" / "fileem";
         const RunResult development =
             run(QString::fromStdU16String(dev.u16string()), {QStringLiteral("--version")}, headless_env(false));
         expect(development.code == 0 && !has_load_errors(development.output),

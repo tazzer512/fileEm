@@ -28,15 +28,6 @@ bool valid_path_text(const std::string& s) {
     if (s.find('\0') != std::string::npos) {
         return false;
     }
-    if (os::is_windows()) {
-        for (std::size_t i = 0; i < s.size(); ++i) {
-            const char c = s[i];
-            if (static_cast<unsigned char>(c) < 0x20 || std::string_view("<>\"|?*").find(c) != std::string_view::npos ||
-                (c == ':' && i != 1)) {
-                return false;
-            }
-        }
-    }
     return true;
 }
 

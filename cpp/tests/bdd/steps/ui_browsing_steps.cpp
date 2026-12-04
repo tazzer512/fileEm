@@ -1,12 +1,6 @@
 // Steps of spec/features/ui/browsing.feature (and the shared "file list" phrasings): the main
 // window, the Details list, navigation, the address bar and the filter box.
 #include <QApplication>
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
 #include <QHeaderView>
 #include <chrono>
 #include <set>
@@ -63,7 +57,7 @@ const fileem::bdd::Step tab_shows("the tab shows {string}", [](World& w, const S
 
 const fileem::bdd::Step sections("the tree's sections are {string} on Linux or {string} on Windows",
                                  [](World& w, const StepArgs& a) {
-                                     const std::string want = fileem::os::is_windows() ? a.str(1) : a.str(0);
+                                     const std::string& want = a.str(0);  // the Windows names: not supported
                                      auto& m = w.app().tree().tree_model();
                                      const std::string got = m.quick_header()->label + ", " + m.volumes_header()->label;
                                      expect(got == want, "the tree's sections are \"" + got + "\"");
@@ -84,9 +78,6 @@ const fileem::bdd::Step files_list("the files {string}", [](World& w, const Step
 const fileem::bdd::Step hidden_file("a hidden file {string}", [](World& w, const StepArgs& a) {
     const fs::path p = w.path(a.str(0));
     write_file(p, "x");
-#ifdef _WIN32
-    SetFileAttributesW(p.c_str(), FILE_ATTRIBUTE_HIDDEN);
-#endif
 });
 
 const fileem::bdd::Step numbered_files("{int} files {string} \xE2\x80\xA6 {string}", [](World& w, const StepArgs& a) {

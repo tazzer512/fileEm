@@ -22,10 +22,6 @@ namespace fileem::platform {
 class DirWatcher;
 class WatchRegistrar;
 
-/// Runs `attempt` again while it fails with "access denied", for up to a second, on Windows: an antivirus scanner or
-/// the indexer may hold a folder for a moment. The last result; elsewhere `attempt` runs once.
-std::error_code retry_while_busy(const std::function<std::error_code()>& attempt);
-
 /// Stops its listener when closed or destroyed. After close() returns the listener is never called
 /// again, not even for a change already queued.
 class WatchHandle {
@@ -83,28 +79,12 @@ public:
     std::vector<std::string> events() const;
     void note(const std::string& what);
 
-    /// Whether watches have to be released before their folders change (Windows).
-#ifdef _WIN32
-    static constexpr bool kReleaseToChange = true;
-#else
-    static constexpr bool kReleaseToChange = false;
-#endif
-
-    /// Windows can't rename, move or delete a folder while it or a folder in it is watched: the watch holds it open
-    /// ("Access denied"). Closes the OS watches on `path` and below until the returned token is dropped, which watches
-    /// the folders still wanted that exist again and reports them changed (a tab or tree inside a renamed folder moves
-    /// to the new path and watches that). Touches the file system. Elsewhere it does nothing (nullptr).
-    [[nodiscard]] std::shared_ptr<void> release_under(const std::filesystem::path& path);
-    /// release_under for any thread (a file operation's): does nothing once the watcher is gone.
-    std::function<std::shared_ptr<void>(const std::filesystem::path&)> releaser() const;
-
     struct Impl;  // opaque
 
 private:
     friend class WatchRegistrar;
     static WatchHandle register_watch(const std::shared_ptr<Impl>& impl, const std::filesystem::path& dir,
                                       std::function<void()> on_change);
-    static std::shared_ptr<void> release_under(const std::shared_ptr<Impl>& impl, const std::filesystem::path& path);
     std::shared_ptr<Impl> impl_;
 };
 

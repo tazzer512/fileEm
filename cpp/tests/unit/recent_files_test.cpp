@@ -64,7 +64,6 @@ TEST_CASE("the section merges the desktop's recent files by time; removed and cl
     CHECK(r.merged(many).front() == dir.path() / "d39");
 }
 
-#ifndef _WIN32  // the desktop list is freedesktop's; its paths are POSIX ones
 TEST_CASE("a desktop bookmark file gives its local files with their newest time", "[recent]") {
     const std::string xbel = R"(<?xml version="1.0" encoding="UTF-8"?>
 <xbel version="1.0" xmlns:bookmark="http://www.freedesktop.org/standards/desktop-bookmarks">
@@ -94,4 +93,3 @@ TEST_CASE("a desktop bookmark file gives its local files with their newest time"
     CHECK(recent::parse_xbel("").empty());
     CHECK(recent::parse_xbel("<bookmark href='file:///x%00y'>").empty());  // a NUL is no name
 }
-#endif

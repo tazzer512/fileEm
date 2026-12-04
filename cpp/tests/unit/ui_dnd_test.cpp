@@ -209,9 +209,7 @@ TEST_CASE("the selection box takes the rows between the anchor and the mouse in 
 TEST_CASE("a drag carries file URLs, also for names that are not UTF-8", "[qt][dnd]") {
     fileem::testing::qt_app();
     std::vector<fs::path> paths{"/tmp/plain.txt", "/tmp/sp ace/\xE2\x82\xAC.txt"};
-#ifndef _WIN32
     paths.emplace_back("/tmp/raw-\xFF\xFE.bin");
-#endif
     std::unique_ptr<QMimeData> mime(ui::drag::make_mime(paths));
     CHECK(mime->hasFormat(QStringLiteral("text/uri-list")));
     CHECK(ui::drag::files(mime.get()) == paths);
@@ -513,15 +511,8 @@ TEST_CASE("a file URL on another host is not taken for the local path", "[qt][dn
     QMimeData m;
     m.setUrls({QUrl(QStringLiteral("file:///x/local")), QUrl(QStringLiteral("file://localhost/x/named-localhost")),
                QUrl(QStringLiteral("file://LocalHost/x/any-case")), QUrl(QStringLiteral("file://otherhost/x/remote"))});
-#ifdef _WIN32
-    // Windows: another host is a share (UNC), which is a path of its own
-    const std::vector<fs::path> got = ui::drag::files(&m);
-    REQUIRE(got.size() == 4);
-    CHECK(got[3].wstring().find(L"otherhost") != std::wstring::npos);
-#else
     CHECK(ui::drag::files(&m) ==
           std::vector<fs::path>{"/x/local", "/x/named-localhost", "/x/any-case"});  // positive control: local ones pass
-#endif
 }
 
 TEST_CASE("a source that only moves gets no drop: it would delete its originals before our copy ran", "[qt][dnd]") {

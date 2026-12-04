@@ -4,12 +4,6 @@
 #include <chrono>
 #include <vector>
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#else
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -19,7 +13,6 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
-#endif
 #if defined(__APPLE__)
 #include <stdio.h>  // renamex_np
 #endif
@@ -32,50 +25,6 @@ namespace {
     throw IoError(ec);
 }
 
-#ifdef _WIN32
-
-Stamp stamp_from_file_time(const FILETIME& ft) {
-    ULARGE_INTEGER u;
-    u.LowPart = ft.dwLowDateTime;
-    u.HighPart = ft.dwHighDateTime;
-    constexpr std::uint64_t kEpochDiff = 116444736000000000ULL;  // 1601 -> 1970 in 100 ns
-    const std::uint64_t t = u.QuadPart >= kEpochDiff ? u.QuadPart - kEpochDiff : 0;
-    return Stamp{static_cast<std::int64_t>(t / 10000000ULL), static_cast<std::int64_t>((t % 10000000ULL) * 100)};
-}
-
-FILETIME file_time_from_stamp(const Stamp& s) {
-    constexpr std::uint64_t kEpochDiff = 116444736000000000ULL;
-    ULARGE_INTEGER u;
-    u.QuadPart =
-        static_cast<std::uint64_t>(s.sec) * 10000000ULL + static_cast<std::uint64_t>(s.nsec) / 100 + kEpochDiff;
-    FILETIME ft;
-    ft.dwLowDateTime = u.LowPart;
-    ft.dwHighDateTime = u.HighPart;
-    return ft;
-}
-
-class Handle {
-public:
-    explicit Handle(HANDLE h = INVALID_HANDLE_VALUE) : h_(h) {}
-    ~Handle() { reset(); }
-    Handle(const Handle&) = delete;
-    Handle& operator=(const Handle&) = delete;
-    bool valid() const { return h_ != INVALID_HANDLE_VALUE; }
-    HANDLE get() const { return h_; }
-    void reset() {
-        if (h_ != INVALID_HANDLE_VALUE) {
-            CloseHandle(h_);
-            h_ = INVALID_HANDLE_VALUE;
-        }
-    }
-
-private:
-    HANDLE h_;
-};
-
-constexpr DWORD kShareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
-
-#else
 
 class Fd {
 public:
@@ -138,29 +87,12 @@ fs::file_type type_of(mode_t m) {
     return fs::file_type::unknown;
 }
 
-#endif
 
 }  // namespace
 
 // ---- attributes ----
 
 std::optional<Attr> try_stat_nofollow(const fs::path& p) {
-#ifdef _WIN32
-    WIN32_FILE_ATTRIBUTE_DATA d;
-    if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &d)) {
-        return std::nullopt;
-    }
-    Attr a;
-    std::error_code ec;
-    a.type = fs::symlink_status(p, ec).type();
-    if (ec) {
-        a.type = fs::file_type::unknown;
-    }
-    a.size = (static_cast<std::uint64_t>(d.nFileSizeHigh) << 32) | d.nFileSizeLow;
-    a.mtime = stamp_from_file_time(d.ftLastWriteTime);
-    a.atime = stamp_from_file_time(d.ftLastAccessTime);
-    return a;
-#else
     struct stat st;
     if (::lstat(p.c_str(), &st) != 0) {
         return std::nullopt;
@@ -177,7 +109,6 @@ std::optional<Attr> try_stat_nofollow(const fs::path& p) {
 #endif
     a.mode = st.st_mode & 0777;
     return a;
-#endif
 }
 
 Attr stat_nofollow(const fs::path& p) {
@@ -216,60 +147,26 @@ std::vector<fs::path> list_directory(const fs::path& dir) {
 // ---- create / remove / rename ----
 
 void create_directory(const fs::path& p) {
-#ifdef _WIN32
-    if (!CreateDirectoryW(p.c_str(), nullptr)) {
-        throw_last_error();
-    }
-#else
     if (::mkdir(p.c_str(), 0777) != 0) {
         throw_last_error();
     }
-#endif
 }
 
 void create_file_exclusive(const fs::path& p) {
-#ifdef _WIN32
-    Handle h(CreateFileW(p.c_str(), GENERIC_WRITE, kShareAll, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
-    if (!h.valid()) {
-        throw_last_error();
-    }
-#else
     Fd fd(::open(p.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666));
     if (!fd.valid()) {
         throw_last_error();
     }
     fd.close_checked();
-#endif
 }
 
 void remove_one(const fs::path& p) {
-#ifdef _WIN32
-    std::error_code ec;
-    fs::remove(p, ec);  // a link or junction is removed itself
-    if (ec == std::errc::permission_denied) {
-        const DWORD attributes = GetFileAttributesW(p.c_str());
-        if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY) != 0) {
-            SetFileAttributesW(p.c_str(), attributes & ~static_cast<DWORD>(FILE_ATTRIBUTE_READONLY));
-            ec.clear();
-            fs::remove(p, ec);
-        }
-    }
-    if (ec) {
-        throw_ec(ec);
-    }
-#else
     if (std::remove(p.c_str()) != 0) {  // unlink, or rmdir for a folder; never follows a link
         throw_last_error();
     }
-#endif
 }
 
 void rename_noreplace(const fs::path& from, const fs::path& to) {
-#ifdef _WIN32
-    if (!MoveFileExW(from.c_str(), to.c_str(), 0)) {
-        throw_last_error();
-    }
-#else
 #if defined(__linux__)
     if (::renameat2(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), RENAME_NOREPLACE) == 0) {
         return;
@@ -298,37 +195,19 @@ void rename_noreplace(const fs::path& from, const fs::path& to) {
     if (::rename(from.c_str(), to.c_str()) != 0) {
         throw_last_error();
     }
-#endif
 }
 
 void rename_replace(const fs::path& from, const fs::path& to) {
-#ifdef _WIN32
-    if (!MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-        throw_last_error();
-    }
-#else
     if (::rename(from.c_str(), to.c_str()) != 0) {
         throw_last_error();
     }
-#endif
 }
 
 // ---- copying ----
 
 bool set_times(const fs::path& p, const Stamp& mtime, const Stamp& atime) {
-#ifdef _WIN32
-    Handle h(CreateFileW(p.c_str(), FILE_WRITE_ATTRIBUTES, kShareAll, nullptr, OPEN_EXISTING,
-                         FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
-    if (!h.valid()) {
-        return false;
-    }
-    const FILETIME m = file_time_from_stamp(mtime);
-    const FILETIME a = file_time_from_stamp(atime);
-    return SetFileTime(h.get(), nullptr, &a, &m) != 0;
-#else
     const timespec times[2] = {timespec_of(atime), timespec_of(mtime)};
     return ::utimensat(AT_FDCWD, p.c_str(), times, AT_SYMLINK_NOFOLLOW) == 0;
-#endif
 }
 
 void copy_symlink(const fs::path& src, const fs::path& dst) {
@@ -338,85 +217,14 @@ void copy_symlink(const fs::path& src, const fs::path& dst) {
         throw_ec(ec);
     }
     const auto a = try_stat_nofollow(src);
-#ifdef _WIN32
-    std::error_code dir_ec;
-    const bool dir = fs::is_directory(src, dir_ec);
-    if (dir) {
-        fs::create_directory_symlink(target, dst, ec);
-    } else {
-        fs::create_symlink(target, dst, ec);
-    }
-    if (ec) {
-        throw_ec(ec);
-    }
-#else
     if (::symlink(target.c_str(), dst.c_str()) != 0) {
         throw_last_error();
     }
-#endif
     if (a) {
         set_times(dst, a->mtime, a->atime);  // best effort
     }
 }
 
-#ifdef _WIN32
-
-void copy_file_exclusive(const fs::path& src, const fs::path& dst, const Attr& a, std::uint64_t chunk,
-                         const Checkpoint& checkpoint, const Progress& progress, bool flush) {
-    Handle in(
-        CreateFileW(src.c_str(), GENERIC_READ, kShareAll, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
-    if (!in.valid()) {
-        throw_last_error();
-    }
-    const DWORD attributes = GetFileAttributesW(src.c_str());
-    Handle out(
-        CreateFileW(dst.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
-    if (!out.valid()) {
-        throw_last_error();
-    }
-    std::vector<char> buffer(1 << 20);
-    std::uint64_t remaining = a.size;
-    while (remaining > 0) {
-        if (checkpoint) {
-            checkpoint();
-        }
-        std::uint64_t step = chunk == 0 ? remaining : std::min(chunk, remaining);
-        while (step > 0) {
-            DWORD got = 0;
-            const DWORD want = static_cast<DWORD>(std::min<std::uint64_t>(step, buffer.size()));
-            if (!ReadFile(in.get(), buffer.data(), want, &got, nullptr)) {
-                throw_last_error();
-            }
-            if (got == 0) {
-                remaining = 0;  // the source shrank: the size check reports it
-                step = 0;
-                break;
-            }
-            DWORD put = 0;
-            if (!WriteFile(out.get(), buffer.data(), got, &put, nullptr) || put != got) {
-                throw_last_error();
-            }
-            step -= got;
-            remaining -= got;
-            if (progress) {
-                progress(got);
-            }
-        }
-    }
-    if (flush && !FlushFileBuffers(out.get())) {
-        throw_last_error();
-    }
-    const FILETIME m = file_time_from_stamp(a.mtime);
-    const FILETIME at = file_time_from_stamp(a.atime);
-    SetFileTime(out.get(), nullptr, &at, &m);
-    out.reset();
-    if (attributes != INVALID_FILE_ATTRIBUTES) {
-        // hidden and read-only, like the source
-        SetFileAttributesW(dst.c_str(), attributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_READONLY));
-    }
-}
-
-#else
 
 namespace {
 
@@ -511,44 +319,23 @@ void copy_file_exclusive(const fs::path& src, const fs::path& dst, const Attr& a
     out.close_checked();
 }
 
-#endif
 
 // ---- file systems ----
 
 std::optional<std::uint64_t> device_id(const fs::path& p) {
-#ifdef _WIN32
-    Handle h(CreateFileW(p.c_str(), 0, kShareAll, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
-    if (!h.valid()) {
-        return std::nullopt;
-    }
-    BY_HANDLE_FILE_INFORMATION info;
-    if (!GetFileInformationByHandle(h.get(), &info)) {
-        return std::nullopt;
-    }
-    return static_cast<std::uint64_t>(info.dwVolumeSerialNumber);
-#else
     struct stat st;
     if (::stat(p.c_str(), &st) != 0) {
         return std::nullopt;
     }
     return static_cast<std::uint64_t>(st.st_dev);
-#endif
 }
 
 std::optional<std::uint64_t> free_space(const fs::path& p) {
-#ifdef _WIN32
-    ULARGE_INTEGER available;
-    if (!GetDiskFreeSpaceExW(p.c_str(), &available, nullptr, nullptr)) {
-        return std::nullopt;
-    }
-    return static_cast<std::uint64_t>(available.QuadPart);
-#else
     struct statvfs vfs;
     if (::statvfs(p.c_str(), &vfs) != 0) {
         return std::nullopt;
     }
     return static_cast<std::uint64_t>(vfs.f_bavail) * static_cast<std::uint64_t>(vfs.f_frsize);
-#endif
 }
 
 bool same_file(const fs::path& a, const fs::path& b) {

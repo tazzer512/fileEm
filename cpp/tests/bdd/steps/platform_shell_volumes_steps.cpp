@@ -103,7 +103,7 @@ struct State {
     std::set<std::string> installed_terminals;
     std::optional<std::vector<std::string>> terminal;
 
-    // ShellExecuteW stand-in
+    // the launcher stand-in
     fileem::QueueDispatcher ui;
     RecordingLauncher launcher;
     bool launching_switched = false;
@@ -187,21 +187,6 @@ const fileem::bdd::Step s_term_none("there is no terminal command", [](World& w,
     expect(!cmd.has_value(), "found \"" + (cmd ? join(*cmd, " ") : "") + "\"");
 });
 
-const fileem::bdd::Step s_wt("the Windows Terminal folder for {string} is {string}", [](World&, const StepArgs& a) {
-    const std::string actual = Shell::windows_terminal_escape(a.str(0));
-    expect(actual == a.str(1), "got " + actual);
-});
-
-const fileem::bdd::Step s_win_term(
-    "the terminal command on Windows is Windows Terminal when installed, else {string}", [](World&, const StepArgs& a) {
-        const auto with =
-            Shell::terminal_command("C:\\work", "", [](const std::string& p) { return p == "wt.exe"; }, Os::Windows);
-        const auto without =
-            Shell::terminal_command("C:\\work", "", [](const std::string&) { return false; }, Os::Windows);
-        expect(with && (*with)[0] == "wt.exe", "Windows Terminal not chosen when installed");
-        expect(without && (*without)[0] == a.str(0), "no fallback to " + a.str(0));
-    });
-
 const fileem::bdd::Step s_open_real("fileEm opens {string} for real", [](World& w, const StepArgs& a) {
     // "for real" through the launcher seam: the path reaches the OS call, but no program starts.
     auto& s = st(w);
@@ -217,13 +202,6 @@ const fileem::bdd::Step s_open_real("fileEm opens {string} for real", [](World& 
                },
                10s),
            "nothing was opened");
-});
-
-const fileem::bdd::Step s_shell_execute("it calls ShellExecuteW with the path as one argument", [](World& w,
-                                                                                                   const StepArgs&) {
-    auto& s = st(w);
-    expect(s.launcher.opened.size() == 1, "not exactly one open call");
-    expect(s.launcher.opened[0].filename() == fs::path("a b&c.txt"), "the name was split or changed");
 });
 
 // ---- listing ----
@@ -252,11 +230,7 @@ const fileem::bdd::Step s_first(
     "the first is {string} on Linux or the system drive on Windows, an existing folder with a total size above 0",
     [](World& w, const StepArgs& a) {
         const auto& first = st(w).drives.at(0);
-        if (fileem::os::is_windows()) {
-            expect(first.kind == VolumeKind::System, "the first drive is not the system drive");
-        } else {
-            expect(first.root == fs::path(a.str(0)), "first is " + first.root.string());
-        }
+        expect(first.root == fs::path(a.str(0)), "first is " + first.root.string());
         expect(fs::is_directory(first.root), "not a folder");
         expect(first.total > 0, "no space reported");
     });
@@ -414,19 +388,6 @@ const fileem::bdd::Step s_desktop("a drive mounted by the desktop under {string}
 const fileem::bdd::Step s_internal("an internal disk under {string} is not", [](World&, const StepArgs& a) {
     const auto mounts = linux_mounts({"/dev/sdx1 " + a.str(0) + "/data ext4 rw 0 0"}, no_hotplug);
     expect(mounts.size() == 2 && !mounts[1].ejectable, "an internal disk is ejectable");
-});
-
-// ---- Windows drives ----
-
-const fileem::bdd::Step s_win_eject("removable and CD drives are ejectable", [](World&, const StepArgs&) {
-    expect(Volume("E:\\", "x", windows_kind("E:", true), 1, 2).ejectable, "not ejectable");
-});
-const fileem::bdd::Step s_win_fixed("fixed drives are not", [](World&, const StepArgs&) {
-    expect(!Volume("D:\\", "x", windows_kind("D:", false), 1, 2).ejectable, "ejectable");
-    expect(!Volume("C:\\", "x", windows_kind("C:", false), 1, 2).ejectable, "the system drive is ejectable");
-});
-const fileem::bdd::Step s_pc("the tree's drives section is called {string}", [](World&, const StepArgs& a) {
-    expect(section_title(true) == a.str(0), "got " + section_title(true));
 });
 
 // ---- a hung drive never blocks the poller ----

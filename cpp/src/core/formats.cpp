@@ -34,11 +34,7 @@ std::string format_time(const std::optional<FileTime>& t, const char* pattern) {
     }
     const std::time_t secs = std::chrono::duration_cast<std::chrono::seconds>(t->time_since_epoch()).count();
     std::tm tm{};
-#ifdef _WIN32
-    localtime_s(&tm, &secs);
-#else
     localtime_r(&secs, &tm);
-#endif
     char buf[64];
     const std::size_t n = std::strftime(buf, sizeof buf, pattern, &tm);
     return std::string(buf, n);

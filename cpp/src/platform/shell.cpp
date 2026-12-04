@@ -75,7 +75,7 @@ void Shell::open(const fs::path& p, ErrorCallback on_error) {
 }
 
 std::string Shell::file_manager_name(Os os) {
-    return os == Os::Windows ? "Explorer" : os == Os::Mac ? "Finder" : "file manager";
+    return os == Os::Mac ? "Finder" : "file manager";
 }
 
 void Shell::open_terminal(const fs::path& dir, ErrorCallback on_error) {
@@ -100,12 +100,6 @@ void Shell::open_terminal(const fs::path& dir, ErrorCallback on_error) {
 std::optional<std::vector<std::string>> Shell::terminal_command(const fs::path& dir, const std::string& env_terminal,
                                                                 const Installed& installed, Os os) {
     const std::string d = fs_util::to_utf8(dir);
-    if (os == Os::Windows) {
-        if (installed("wt.exe")) {
-            return std::vector<std::string>{"wt.exe", "-d", windows_terminal_escape(d)};
-        }
-        return std::vector<std::string>{"cmd.exe", "/c", "start", "cmd.exe"};
-    }
     if (os == Os::Mac) {
         return std::vector<std::string>{"open", "-a", "Terminal", d};  // Java's Shell: always Terminal.app
     }
@@ -134,23 +128,8 @@ std::optional<std::vector<std::string>> Shell::terminal_command(const fs::path& 
     return std::nullopt;
 }
 
-std::string Shell::windows_terminal_escape(const std::string& arg) {
-    std::string out;
-    for (const char c : arg) {
-        if (c == ';') {
-            out.push_back('\\');
-        }
-        out.push_back(c);
-    }
-    return out;
-}
-
 std::string Shell::show_items_argument(const fs::path& p) {
     return "['" + file_uri(p) + "']";  // file_uri percent-encodes the apostrophe
-}
-
-std::string Shell::reveal_command_line(const fs::path& p) {
-    return "explorer.exe /select,\"" + fs_util::to_utf8(p) + "\"";
 }
 
 std::vector<std::string> Shell::reveal_mac_command(const fs::path& p) {
@@ -163,13 +142,6 @@ void Shell::reveal(const fs::path& p, ErrorCallback on_error) {
     }
     run_job(
         [launcher = launcher_, p] {
-            if (os::is_windows()) {
-                const std::string error = launcher->start_command_line(reveal_command_line(p));
-                if (!error.empty()) {
-                    throw std::runtime_error(error);
-                }
-                return;
-            }
             if (os::is_mac()) {
                 const std::string error = launcher->start(reveal_mac_command(p), {});
                 if (!error.empty()) {

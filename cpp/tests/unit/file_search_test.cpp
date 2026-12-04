@@ -1,9 +1,7 @@
 // Port of FileSearchTest (same test names).
 #include <catch2/catch_test_macros.hpp>
 
-#ifndef _WIN32
 #include <unistd.h>
-#endif
 
 #include <algorithm>
 #include <fstream>
@@ -163,9 +161,6 @@ TEST_CASE("FileSearchTest.theFolderSearchedIsNotAResultItself", "[search]") {
 }
 
 TEST_CASE("FileSearchTest.hiddenItemsAndEverythingInHiddenFoldersOnlyWhenAsked", "[search]") {
-#ifdef _WIN32
-    SKIP("dot names are hidden on POSIX only, as the Java test (assumeTrue isPosix)");
-#endif
     TempDir dir;
     tree(dir.path(), {"a.txt", ".b.txt", ".cache/c.txt", "sub/.d.txt"});
     CHECK(search_in(dir.path(), "*.txt", false).found == V{"a.txt"});
@@ -201,13 +196,9 @@ TEST_CASE("FileSearchTest.aLinkedFolderIsSearchedThroughItsTargetUnderItsOwnPath
 }
 
 TEST_CASE("FileSearchTest.unreadableFoldersAreSkippedAndReported", "[search]") {
-#ifdef _WIN32
-    SKIP("POSIX permissions only, as the Java test (assumeTrue isPosix)");
-#else
     if (::geteuid() == 0) {
         SKIP("running as root");
     }
-#endif
     TempDir dir;
     tree(dir.path(), {"open/a.txt", "locked/b.txt"});
     const fs::path locked = dir.path() / "locked";

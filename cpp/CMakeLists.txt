@@ -37,7 +37,6 @@ include(GNUInstallDirs)
 # in this one, which the packages leave out.
 set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME thirdparty)
 add_subdirectory(src)
-include(cmake/Packaging.cmake)
 
 if(FILEEM_BUILD_TESTS)
     enable_testing()

@@ -96,8 +96,7 @@ std::vector<Volume> list(StoreLookup& lookup) {
         return list_system(lookup);
     } catch (...) {
         std::vector<Volume> out;
-        const fs::path root = os::is_windows() ? fs::path("C:\\") : fs::path("/");
-        out.emplace_back(root, os::is_windows() ? "Local Disk (C:)" : "File System", VolumeKind::System, -1, -1);
+        out.emplace_back(fs::path("/"), "File System", VolumeKind::System, -1, -1);
         return out;
     }
 }
@@ -107,22 +106,8 @@ std::vector<Volume> list() {
     return list(lookup);
 }
 
-std::string section_title(bool windows) {
-    return windows ? "This PC" : "Computer";
-}
-
-VolumeKind windows_kind(const std::string& letter, bool removable) {
-    if (text::to_lower(letter) == "c:") {
-        return VolumeKind::System;
-    }
-    return removable ? VolumeKind::Removable : VolumeKind::Local;
-}
-
-std::string windows_label(const std::string& letter, const std::optional<StoreInfo>& info) {
-    if (!info) {
-        return "Drive (" + letter + ")";
-    }
-    return (text::is_blank(info->name) ? std::string("Local Disk") : info->name) + " (" + letter + ")";
+std::string section_title() {
+    return "Computer";
 }
 
 // ---- mount table ----

@@ -1,37 +1,34 @@
 # fileEm in C++ (branch `cplus`)
 
-A port of the app to C++20 and Qt 6 Widgets for Windows 11, Linux and macOS (Apple Silicon). The Java app in `src/`
+A port of the app to C++20 and Qt 6 Widgets for Linux and macOS (Apple Silicon). Windows was dropped on 2026-12-04:
+its sources, presets, packaging and CI job are gone (the Java and Rust apps still build for Windows). The Java app in `src/`
 stays the reference (and the Rust app in `crates/` the second port). This file is the
 build/test/layout reference; the plan, the milestones and their status are in `CPP_MIGRATION.md`,
 the acceptance tests are the Gherkin features in `spec/features` (see `spec/README.md`).
 
 What exists: all milestones of the plan, M0 to M16: core, file operations, platform services, the main window with
 tabs, the second side, menus, drag & drop, eight views and thumbnails, the preview, search, bookmarks and drives,
-themes and the About box, and the Linux and Windows packaging. Not done: the release checklist (the `@manual`
-scenarios) has not been run on a real Windows 11 machine or a real Linux desktop yet, the Windows build has only been
-built and tested in CI (green since 2026-11-29: unit tests, scenarios, zip and MSI), Windows 11 Mica and an AppImage
-(see `CPP_MIGRATION.md`, M16). The macOS build (after M16, see "macOS" below) is only built and tested in CI too, and
+themes and the About box, and the Linux packaging. Not done: the release checklist (the `@manual` scenarios) has
+not been run on a real Linux desktop yet, and an AppImage (see `CPP_MIGRATION.md`, M16). The macOS build (after M16, see "macOS" below) is only built and tested in CI too, and
 not signed with a Developer ID.
 
 ## Prerequisites
 
-- CMake 3.28+, Ninja, a C++20 compiler: GCC 13+, Clang 17+ (Linux) or MSVC 17.10+ (Windows).
+- CMake 3.28+, Ninja, a C++20 compiler: GCC 13+ or Clang 17+ (Linux), Apple Clang (macOS).
 - Qt 6.8 or newer (Core, Widgets, Multimedia with its FFmpeg plugin, for video in the preview; Shader Tools at build
   time only, for the 3D view's shaders). Catch2 v3, minizip-ng, zlib-ng, OpenJPEG, libarchive and xz (liblzma) are
   fetched by CMake at pinned tags (needs network and git on the first configure; no system zlib, minizip, libarchive
   or liblzma headers are used). libarchive's configure checks add about 3 minutes to a first configure.
-- **Qt without sudo** (Linux and Windows): `pip install aqtinstall`, then
-  `aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtmultimedia qtpdf qtshadertools -O ~/Qt` (Windows:
-  `aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtmultimedia qtpdf qtshadertools -O %USERPROFILE%\Qt`; to add the module to
+- **Qt without sudo** (Linux): `pip install aqtinstall`, then
+  `aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtmultimedia qtpdf qtshadertools -O ~/Qt` (to add the modules to
   an existing install: `-m qtmultimedia qtpdf qtshadertools --noarchives`). CMake finds
-  `~/Qt/6.8.*/gcc_64` (or `msvc*_64`) by itself; otherwise set `QT_ROOT` (or `QT_ROOT_DIR`, which
+  `~/Qt/6.8.*/gcc_64` by itself; otherwise set `QT_ROOT` (or `QT_ROOT_DIR`, which
   `install-qt-action` sets) or `CMAKE_PREFIX_PATH`.
 - **vcpkg instead** (`-DFILEEM_SYSTEM_QT=OFF`, with `CMAKE_TOOLCHAIN_FILE` of vcpkg): `vcpkg.json`
   lists the planned dependencies (qtbase, catch2, minizip-ng, openjpeg, zlib-ng). Building qtbase
   from source takes long without a binary cache, so CI uses the official Qt binaries.
 - macOS (Apple Silicon, macOS 13.3+: floating-point `std::to_chars` needs it): Xcode's command line tools, `brew install cmake ninja`, and Qt through aqtinstall:
   `aqt install-qt mac desktop 6.8.3 clang_64 -m qtmultimedia qtpdf qtshadertools -O ~/Qt` (CMake finds `~/Qt/6.8.*/macos`).
-- Windows: configure from a "x64 Native Tools" / Developer prompt (the presets use `cl` + Ninja).
 - Linux, running the app: Qt's own libraries come with the aqtinstall download; the system needs
   `libxkbcommon`, `libfontconfig`, `libegl1`/`libgl1`.
 
@@ -47,11 +44,11 @@ build/linux-gcc-debug/src/app/fileem          # the app, with your own settings 
 ```
 
 - Presets: `linux-gcc-debug|release`, `linux-clang-debug|release`, `linux-asan` (GCC debug with
-  AddressSanitizer + UBSan; leak detection off), `windows-msvc-debug|release`, `macos-clang-debug|release` (arm64,
+  AddressSanitizer + UBSan; leak detection off), `macos-clang-debug|release` (arm64,
   macOS 13.3+; the app is `build/<preset>/src/app/fileEm.app`). Test presets have
   the same names and set `QT_QPA_PLATFORM=offscreen`.
 - Warnings are errors for our targets only (`cmake/Warnings.cmake`: `-Wall -Wextra -Wpedantic
-  -Werror`, MSVC `/W4 /WX /permissive- /utf-8`); third-party code from FetchContent is not
+  -Werror`); third-party code from FetchContent is not
   affected. The build must stay warning free.
 - `ctest --preset <p> -L unit`: the Catch2 tests, one ctest test per test case.
   `-L bdd`: the Gherkin scenarios (see below). `ctest --preset <p> -R <name> --output-on-failure`
@@ -109,7 +106,8 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
 - **Parsing**: Feature, Background (prepended to every scenario), Scenario, Scenario Outline with
   one or more Examples (expanded: 376 scenario definitions are 454 runnable scenarios), data tables,
   doc strings, comments, tags on features, scenarios and examples (tags add up).
-- **Skips**: `@manual` always; `@linux` on Windows; `@windows` on Linux. A step can skip its
+- **Skips**: `@manual` and `@windows` always (the C++ app runs on Linux and macOS only); their steps are
+  gone or do nothing. A step can skip its
   scenario (`throw SkipScenario{"reason"}`), e.g. when the OS refuses symlinks.
 - **Milestone gating**: a scenario's milestone is its highest `@M<n>` tag. The CMake cache
   variable `FILEEM_BDD_MILESTONE` (default 16 since M16; set it to the last finished milestone, e.g.
@@ -197,10 +195,10 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
   `set_progress_listener` (called on the worker after every change).
 - `fs_ops.h` (`ops::sys`): throwing wrappers over the file system calls (lstat with nanosecond times,
   `renameat2(RENAME_NOREPLACE)`, `copy_file_range` with a read/write fallback, device id, free space) and
-  their Windows counterparts; `durable.h`: `fsync` / `syncfs` / `FlushFileBuffers`; `io_error.h`: `IoError`
+  their macOS counterparts; `durable.h`: `fsync` / `syncfs` (macOS: `F_FULLFSYNC`); `io_error.h`: `IoError`
   with the reason texts the errors list shows ("Access denied", "Not found" ...). `trash.h`: `Backend`
-  (Linux: `gio trash` with an argument list, batched per 100, freedesktop fallback; Windows:
-  `IFileOperation`); `names.h`: rename (never replaces, case-only renames), new folder / file.
+  (Linux: `gio trash` with an argument list, batched per 100, freedesktop fallback; macOS:
+  `ops/trash_mac.mm`); `names.h`: rename (never replaces, case-only renames), new folder / file.
 - Tests: `tests/unit/file_operation_test.cpp` (all 44 `FileOperationTest` cases under their Java names, plus
   the C++ additions), `names_test.cpp`, `trash_test.cpp`; `ops_support.h` and `zip_fixtures.h` (hand-built
   ZIPs: odd names, a deflate stream of zeros for the zip bomb). The BDD steps are `tests/bdd/steps/ops_*.cpp`,
@@ -211,13 +209,12 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
 
 `src/platform` is `fileem_platform` (no widgets; Qt only for the clipboard glue, `Qt6::Gui`). Interfaces and
 pure functions are shared; the OS parts are separate files chosen by CMake (`*_posix.cpp` / `*_linux.cpp`,
-`*_win.cpp`, the latter wrapped in `#ifdef _WIN32`).
+`*_mac.cpp` / `*_mac.mm`).
 
 - `process.h`: `Launcher` (`start` detached, `run` with timeout and captured output, `open_file`). Always an
-  argument vector (fork/exec with a double fork on Linux, `CreateProcessW` with `windows_command_line`
-  quoting and `ShellExecuteW` on Windows), never a shell or `cmd`. Tests replace it with recording fakes.
+  argument vector (fork/exec with a double fork), never a shell. Tests replace it with recording fakes.
 - `shell.h`: `Shell(jobs, launcher)` with `open`, `open_terminal`, `reveal`; pure `terminal_command`,
-  `windows_terminal_escape`, `show_items_argument`. `FILEEM_NO_LAUNCH=1` (or `Shell::set_no_launch`) records
+  `show_items_argument`, `reveal_mac_command`. `FILEEM_NO_LAUNCH=1` (or `Shell::set_no_launch`) records
   "open|terminal|reveal <path>" in `Shell::launched()` instead of starting anything; the BDD world sets it.
 - `volumes.h`: `Volume`, `volumes::list()`, `StoreLookup` (per-volume lookup thread with a 1.5 s timeout; one stuck
   lookup per drive is reused by later polls), `VolumeMonitor` (5 s polling job on `Jobs`, `poll_now`, changes
@@ -226,18 +223,17 @@ pure functions are shared; the OS parts are separate files chosen by CMake (`*_p
   udisksctl unmount + power-off, else `gio mount --eject`, else `umount`). Tests never eject: they use fake
   launchers or only check command lists.
 - `dir_watcher.h`: `DirWatcher(jobs, dispatcher, debounce)` returns `WatchHandle`s. Keyed by real path (one OS
-  watch for a folder and its link), debounced per folder (400 ms), `report_dropped_events()` (inotify queue overflow
-  / Windows buffer overflow) refreshes every folder. inotify mask has no open, access or close events (reads must
+  watch for a folder and its link), debounced per folder (400 ms), `report_dropped_events()` (inotify queue overflow,
+  FSEvents' dropped events) refreshes every folder. inotify mask has no open, access or close events (reads must
   not count as changes). A folder deleted and created again is recognised by device and inode when watched again.
   After `close()` the listener is never called, not even for a change already queued.
-- `clipboard.h`: pure `encode` / `decode` of file lists for both platforms (`x-special/gnome-copied-files`,
-  `text/uri-list`, KDE cut marker, Windows file list + `Preferred DropEffect`), `uri.h` for `file://` URIs (byte-exact,
+- `clipboard.h`: pure `encode` / `decode` of file lists (`x-special/gnome-copied-files`,
+  `text/uri-list`, KDE cut marker), `uri.h` for `file://` URIs (byte-exact,
   so non-UTF-8 names survive); `file_clipboard.h`: `FileClipboard` over a `ClipboardBackend` (`MemoryClipboard`
   for tests, `make_qt_clipboard()` for QClipboard). The unit test of the glue runs on Qt's offscreen platform.
 - Tests: `shell_test`, `volumes_test`, `dir_watcher_test`, `clipboard_test` (the Java names kept); BDD steps
   `platform_shell_volumes_steps`, `platform_watch_steps`, `platform_clipboard_steps`.
-- Not yet checked by hand: the clipboard against Nautilus/Dolphin and Explorer, and everything under `_win.cpp`
-  (compiled only by the Windows CI job).
+- Not yet checked by hand: the clipboard against Nautilus/Dolphin and Finder.
 
 ## Images, preview text, file search (M5)
 
@@ -320,7 +316,6 @@ in view is not decoded (the running decode is stopped), a file that has no pictu
   lists what was decoded.
 - **Visual check**: `FILEEM_CONFIG_DIR` is a temp folder and `HOME` can point at a folder of sample files: `fileem --snapshot
   <out>` writes `<out>-light.png`, `-dark.png`, the menus and `<out>-view-<id>-light|dark.png` for the eight views and `<out>-preview-floating|floating-text|docked-light|dark.png` for the preview.
-- Built and tested on Windows in CI only.
 
 ## Main window (M6)
 
@@ -328,7 +323,7 @@ in view is not decoded (the running decode is stopped), a file that has no pictu
 line); the toolbar has Java's icon buttons (Back, Forward, Up, Refresh, New folder, Cut, Copy, Paste, Rename, Delete,
 Properties, New tab, the bookmark toggle, then View, Preview, hidden files, two sides, the palette and light/dark buttons
 and About; see "Icons" below) (M8 added tabs, the second side and the F-key bar, M12 the preview, M15 the themes).
-**What the C++ app still lacks**: the release checklist (M16) and Windows 11 Mica.
+**What the C++ app still lacks**: the release checklist (M16).
 
 - **Run it**: `build/linux-gcc-debug/src/app/fileem` starts the window on the session's folder (the home folder the
   first time); the session (`session.properties`, the Java app's keys) lives in the real config folder
@@ -363,8 +358,6 @@ and About; see "Icons" below) (M8 added tabs, the second side and the F-key bar,
   application's key filter sees them like a user's), clicks with `QTest::mouseClick` on the real widgets, and holds
   listings with `Driver::hold_listing` (a gate in `FileTab::set_after_listing`, which runs in the listing job). The
   World keeps its config folder next to `<tmp>` (`<tmp>-config`), not inside it.
-- Windows: built with MSVC `/W4 /WX` and tested in CI (`RUNNER_TEMP` as the temp folder: the default one lies in the
-  hidden AppData, which the tree never lists); never run by hand.
 
 ## File commands, dialogs and clipboard (M7a)
 
@@ -436,12 +429,11 @@ size never came back before M8). The tree width and the sides' split are pixels 
 as wanted values until the first resize. Ending: `MainWindow::terminate()` (SIGTERM/SIGHUP/SIGINT through
 `ui/termination.*`, a self-pipe + `QSocketNotifier`; `main()` installs it) saves the session, cancels the operations
 (3 s, event loop running; also while the user's "Stop and quit" waits, whose question it closes) and closes without
-asking. `commitDataRequest` (Windows logoff/shutdown query, and X11 XSMP when Qt has `xcb-sm`) only saves
+asking. `commitDataRequest` (X11 XSMP when Qt has `xcb-sm`, macOS's log out) only saves
 (`end_session()`), since the end can still be vetoed; the operations are stopped on `QCoreApplication::aboutToQuit`
-(`cancel_all_and_wait`, 3 s). Both paths are unverified on Windows until CI. Tests: `ui_tabs_test` (34 cases),
+(`cancel_all_and_wait`, 3 s). Tests: `ui_tabs_test` (34 cases),
 `steps/ui_tabs_steps.cpp` (tabs and dual-pane, the session scenarios, the Java-shared session), the SIGTERM and refresh
-steps at the end of `steps/ui_progress_steps.cpp`. Not done (later milestones): Windows
-end-of-session and `ReadDirectoryChangesW` unverified until CI.
+steps at the end of `steps/ui_progress_steps.cpp`.
 
 ## Install and packages (M16)
 
@@ -457,11 +449,8 @@ desktop's file dialogs). The component `fileem` leaves out what fetched projects
   (`/opt/fileem-qt`, `/usr/bin/fileem-qt`, the entry and icons; about 22 MB). It conflicts with the Rust app's `fileem`
   package: both use the app id `com.fileem.FileEm` for the launcher entry and icons (`install.sh` too: the last one
   installed owns the entry). The Java app's install is a different id and stays.
-- **Windows**: the build embeds the icon (`src/app/fileem.rc`) and a manifest (`fileem.manifest`: per-monitor DPI v2,
-  long paths, UTF-8 code page); `cmake --install` runs windeployqt. In `build/windows-msvc-release`: `cpack -G ZIP` or
-  `cpack -G WIX` (an MSI; needs WiX 3 on the PATH). Built in CI only, never run on a real machine yet.
 - **CI** (`.github/workflows/cpp.yml`) uploads `fileem-qt-Linux` (the .deb and a tarball of the folder) and
-  `fileem-qt-Windows` (the zip, and the MSI when the runner has WiX).
+  `fileem-qt-macOS` (the dmg and a zip of `fileEm.app`, see "macOS").
 - Tests: `packaging_test` (install refuses without a build, reinstalling replaces, the .deb's files, owner and
   permissions) and `steps/packaging_steps.cpp` (the packaging scenarios install this build's component into a temp
   folder and start the app from there with `LD_LIBRARY_PATH` cleared). Install tests use a stand-in folder and
@@ -488,7 +477,7 @@ The Java app's Material Design Icons, by the same names (`"mdi2f-folder"`): the 
 the class (Java's `icon-folder`, `icon-quick`, `icon-volume`, `icon-header`, `icon-bookmark`, `icon-missing`, ...; none =
 the text colour, `toolbar` = the toolbar's; disabled, selected and checked (accent) states too), so a theme change
 recolours every icon without setting it again. The font is a `QRawFont` of the embedded bytes, never added to Qt's font
-database (`addApplicationFont`): there a fallback can pick it for text (Windows' offscreen platform drew every letter
+database (`addApplicationFont`): there a fallback can pick it for text (an offscreen platform once drew every letter
 0 px wide; `ui_icons_test` checks it stays out). Class colours default to Java's `app.css`; a theme retints one with a token
 of the same name in its `.colors` files (Aurora's file types, `toolbar-icon` and `icon-header`, Adwaita's `icon-folder`,
 macOS's `icon-header`, `icon-quick`, `icon-volume`). `mdi::for_category` / `mdi::pixmap` are the file types' icons
@@ -548,8 +537,8 @@ Showing the window hands the activation back to the main window and keys pressed
   screen as a PNG next to the video ("clip frame 1-05.png", "(2)" when taken) in an I/O job through
   `ops::write_new_file` (temp sibling, flushed, renamed without replacing: nothing existing is ever overwritten); the
   bar says "Saved as …" for a few seconds. Packaging: `multimedia/libffmpegmediaplugin.so` and the FFmpeg libraries it
-  needs (it also pulls in Qt Quick and QML: the Linux dist folder grows to about 112 MB); windeployqt adds them on
-  Windows. Tests play a Motion-JPEG AVI that `fixtures::mjpeg_avi` writes (one colour per frame), so no video files and
+  needs (it also pulls in Qt Quick and QML: the Linux dist folder grows to about 112 MB); macdeployqt adds them on
+  macOS. Tests play a Motion-JPEG AVI that `fixtures::mjpeg_avi` writes (one colour per frame), so no video files and
   no encoder are needed.
 - **Text tools (C++ only)**: a word wrap button (`preview-wrap`, off by default, kept for the next file) and a find
   bar (`preview-find`: every match marked, Enter / Shift+Enter step round, Escape closes; it stays on for the next text
@@ -600,8 +589,7 @@ Showing the window hands the activation back to the main window and keys pressed
 - **3MF (C++ only)**: `preview::Kind::Model3d`; `core/model3mf` reads the package's model parts through
   `ops::zip_entries` (start part from `_rels/.rels`, components in other parts as Bambu Studio and PrusaSlicer write
   them, build transforms, units); the information popup has objects, triangles, size in mm and the metadata. The model
-  shows in an interactive 3D view on the graphics card (`ui/model_view`: Direct3D 11 on Windows, Metal on macOS, OpenGL on
-  Linux, its own `QRhi` and swap chain in a native child window, `ModelSurface` in a `createWindowContainer`, that hands
+  shows in an interactive 3D view on the graphics card (`ui/model_view`: Metal on macOS, OpenGL on Linux, its own `QRhi` and swap chain in a native child window, `ModelSurface` in a `createWindowContainer`, that hands
   the mouse to the view and takes no focus. Never a `QRhiWidget`: that turns its whole top-level window into one
   composited through the card, and Qt does it to a shown window by destroying and recreating it, so the main window
   vanished and came back when a model was picked with the preview docked. The child window draws only while visible and
@@ -645,8 +633,7 @@ The search results' menu also has Open in terminal (C++ only: in the result's fo
 the files opened from fileEm (the list's Open / Enter / double-click, search results, the section itself; the last 10
 with their times, session `recent.files.<i>` / `recent.times.<i>`) and the desktop's own list
 (`platform/recent_system`: freedesktop's `recently-used.xbel` in `$XDG_DATA_HOME` or `~/.local/share`, which GNOME and
-KDE Plasma programs write, parsed by `recent::parse_xbel`; files that no longer exist are left out; none on Windows
-and macOS yet), read in a job at start, after each open and every minute. Remove and Clear never touch the desktop's
+KDE Plasma programs write, parsed by `recent::parse_xbel`; files that no longer exist are left out; none on macOS yet), read in a job at start, after each open and every minute. Remove and Clear never touch the desktop's
 file: a removed entry is remembered as hidden (`recent.hidden.<i>`, until it is opened here again) and Clear hides the
 desktop's entries up to then (`recent.cleared`). `MainWindow::recent_changed` updates both trees, `open_file` opens
 and records. Picking an entry selects it in the section and previews it (`FolderTree::recent_picked` →
@@ -657,9 +644,8 @@ read the user's list: `qt_app()` and the BDD runner install an empty one (`recen
 
 ## CI
 
-`.github/workflows/cpp.yml`: `ubuntu-24.04` (GCC), `windows-2025` (MSVC) and `macos-15` (Clang, Apple Silicon),
-Release presets, warnings as errors, `ctest` (unit + bdd), the packages (Linux folder + .deb, Windows zip + MSI,
-macOS dmg + zip), plus `check_coverage.py`. Qt 6.8.3 comes from
+`.github/workflows/cpp.yml`: `ubuntu-24.04` (GCC) and `macos-15` (Clang, Apple Silicon),
+Release presets, warnings as errors, `ctest` (unit + bdd), the packages (Linux folder + .deb, macOS dmg + zip), plus `check_coverage.py`. Qt 6.8.3 comes from
 `jurplel/install-qt-action` (official binaries; vcpkg would build qtbase from source on every run).
 It runs on pushes and pull requests that touch `cpp/**`, `spec/**`, `pom.xml`, `Cargo.toml` or the
 workflow. The Java and Rust workflows are unchanged.

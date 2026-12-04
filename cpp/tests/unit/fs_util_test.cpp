@@ -1,5 +1,4 @@
-// Port of FsUtilTest. The Windows-only Java tests run here through validate_name's explicit
-// `windows_rules` argument, so the Windows rules are tested on every OS.
+// Port of FsUtilTest (its Windows-only tests are not ported: the C++ app runs on Linux and macOS only).
 #include "core/fs_util.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -55,36 +54,10 @@ TEST_CASE("validateNameRejectsEmptyDotsAndSlashes", "[fs_util]") {
     CHECK(fs_util::validate_name(std::string("a\0b", 3)));
     CHECK_FALSE(fs_util::validate_name("normal name.txt"));
     CHECK_FALSE(fs_util::validate_name(".hidden"));
-    // the Linux rules accept what only Windows refuses
-    if (!os::is_windows()) {
-        CHECK_FALSE(fs_util::validate_name("a:b"));
-        CHECK_FALSE(fs_util::validate_name("trailing."));
-    }
-}
-
-TEST_CASE("validateNameRejectsWindowsReservedCharactersOnWindows", "[fs_util]") {
-    CHECK(fs_util::validate_name("a:b", true));
-    CHECK(fs_util::validate_name("a?", true));
-    CHECK(fs_util::validate_name("trailing.", true));
-    CHECK(fs_util::validate_name("trailing ", true));
-    CHECK(fs_util::validate_name("a|b", true));
-    CHECK(fs_util::validate_name("a\\b", true));
-    CHECK_FALSE(fs_util::validate_name("fine.txt", true));
-    if (os::is_windows()) {
-        CHECK(fs_util::validate_name("a:b"));
-    }
-}
-
-TEST_CASE("validateNameRejectsWindowsDeviceNamesOnWindows", "[fs_util]") {
-    for (const char* reserved : {"CON", "nul", "Aux.txt", "COM1", "lpt9.log", "PRN.tar.gz", "COM\xC2\xB9"}) {
-        INFO(reserved);
-        CHECK(fs_util::validate_name(reserved, true));
-    }
-    CHECK(fs_util::validate_name("tab\there", true));
-    CHECK_FALSE(fs_util::validate_name("CONSOLE.txt", true));
-    CHECK_FALSE(fs_util::validate_name("com10", true));
-    CHECK_FALSE(fs_util::validate_name("null", true));
-    CHECK_FALSE(fs_util::validate_name("nul.txt", false));  // Linux has no device names
+    // what only Windows refuses is a valid name here
+    CHECK_FALSE(fs_util::validate_name("a:b"));
+    CHECK_FALSE(fs_util::validate_name("trailing."));
+    CHECK_FALSE(fs_util::validate_name("nul.txt"));
 }
 
 TEST_CASE("nameMatcherPlainTextIsCaseInsensitiveContains", "[fs_util]") {
@@ -122,13 +95,9 @@ TEST_CASE("isSameOrInside", "[fs_util]") {
 }
 
 TEST_CASE("hiddenFollowsPlatformRules", "[fs_util]") {
-    if (os::is_windows()) {
-        SKIP("Linux rules");
-    }
     TempDir dir;
     CHECK(fs_util::is_hidden(dir / ".x"));
     CHECK_FALSE(fs_util::is_hidden(dir / "x"));
-    CHECK_FALSE(fs_util::is_junction(dir.path()));  // junctions only exist on Windows
 }
 
 TEST_CASE("displayNameOfRootIsItsPath", "[fs_util]") {
@@ -139,11 +108,3 @@ TEST_CASE("displayNameOfRootIsItsPath", "[fs_util]") {
     CHECK(fs_util::display_name(dir / "x" / "") == "x");
 }
 
-#ifdef _WIN32
-TEST_CASE("names that are not valid Unicode convert without throwing on Windows", "[fs_util]") {
-    // bytes that are not UTF-8 (a URI from another program) and an unpaired surrogate (a legal NTFS name)
-    CHECK(fs_util::from_utf8("a\xFF").native() == std::wstring(L"a\xFFFD"));
-    CHECK(fs_util::to_utf8(fs::path(std::wstring(L"a\xD800"))) == "a\xEF\xBF\xBD");
-    CHECK(fs_util::to_utf8(fs_util::from_utf8("caf\xC3\xA9")) == "caf\xC3\xA9");
-}
-#endif

@@ -12,11 +12,11 @@ bool is_unreserved(unsigned char b) {
     return std::isalnum(b) != 0 || b == '-' || b == '_' || b == '.' || b == '~';
 }
 
-void append_encoded(std::string& out, std::string_view text, bool keep_colon) {
+void append_encoded(std::string& out, std::string_view text) {
     static const char* hex = "0123456789ABCDEF";
     for (const char ch : text) {
         const auto b = static_cast<unsigned char>(ch);
-        if (b < 0x80 && (is_unreserved(b) || b == '/' || (keep_colon && b == ':'))) {
+        if (b < 0x80 && (is_unreserved(b) || b == '/')) {
             out.push_back(ch);
         } else {
             out.push_back('%');
@@ -55,32 +55,17 @@ std::string unescape(std::string_view s) {
 
 }  // namespace
 
-std::string file_uri(std::string_view native, Os os) {
+std::string file_uri_text(std::string_view native) {
     std::string out = "file://";
-    if (os == Os::Windows) {
-        std::string text(native);
-        for (char& c : text) {
-            if (c == '\\') {
-                c = '/';
-            }
-        }
-        if (text.rfind("//", 0) == 0) {  // UNC: the server is the host part
-            append_encoded(out, text.substr(2), false);
-            return out;
-        }
-        out.push_back('/');
-        append_encoded(out, text, true);
-        return out;
-    }
-    append_encoded(out, native, false);
+    append_encoded(out, native);
     return out;
 }
 
 std::string file_uri(const std::filesystem::path& p) {
-    return file_uri(fs_util::to_utf8(p), current_os());
+    return file_uri_text(fs_util::to_utf8(p));
 }
 
-std::optional<std::string> native_from_uri(std::string_view uri, Os os) {
+std::optional<std::string> native_from_uri(std::string_view uri) {
     while (!uri.empty() && std::isspace(static_cast<unsigned char>(uri.front())) != 0) {
         uri.remove_prefix(1);
     }
@@ -107,25 +92,11 @@ std::optional<std::string> native_from_uri(std::string_view uri, Os os) {
     if (host == "localhost") {
         host.clear();
     }
-    if (os == Os::Windows) {
-        for (char& c : path) {
-            if (c == '/') {
-                c = '\\';
-            }
-        }
-        if (!host.empty()) {
-            return "\\\\" + host + path;
-        }
-        // "/C:\dir" -> "C:\dir"
-        if (path.size() >= 3 && path[0] == '\\' && path[2] == ':') {
-            path.erase(0, 1);
-        }
-    }
     return path;
 }
 
 std::optional<std::filesystem::path> path_from_uri(std::string_view uri) {
-    const auto native = native_from_uri(uri, current_os());
+    const auto native = native_from_uri(uri);
     if (!native) {
         return std::nullopt;
     }

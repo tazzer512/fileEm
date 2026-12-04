@@ -160,22 +160,18 @@ TEST_CASE("the Properties window totals several items, a link shows its target",
     write_file(f.tmp.path() / "d/one.txt", std::string(1000, 'x'));
     write_file(f.tmp.path() / "d/sub/two.txt", std::string(500, 'y'));
     write_file(f.tmp.path() / "t.txt", "abc");
-#ifndef _WIN32
     fs::create_symlink(f.tmp.path() / "t.txt", f.tmp.path() / "l");
-#endif
     ui::PropertiesWindow several(f.services, &f.owner, {f.tmp.path() / "d", f.tmp.path() / "t.txt"});
     CHECK(several.windowTitle() == QStringLiteral("2 items Properties"));
     REQUIRE(wait_for([&] { return several.counted(); }));
     CHECK(several.value(QStringLiteral("size")) == QStringLiteral("1.47 KB (1,503 bytes)"));
     CHECK(several.value(QStringLiteral("contains")) == QStringLiteral("3 files, 2 folders"));  // each folder counts
     CHECK(several.value(QStringLiteral("selected")) == QStringLiteral("1 files, 1 folders"));
-#ifndef _WIN32
     ui::PropertiesWindow link(f.services, &f.owner, {f.tmp.path() / "l"});
     // read by the window's job, never on the UI thread (UIB-3)
     const QString target = QString::fromStdString((f.tmp.path() / "t.txt").string());
     REQUIRE(wait_for([&] { return link.value(QStringLiteral("link-target")) == target; }));
     CHECK(link.value(QStringLiteral("link-target")) == target);
-#endif
     ui::PropertiesWindow file(f.services, &f.owner, {f.tmp.path() / "t.txt"});
     REQUIRE(wait_for([&] { return file.counted(); }));
     CHECK(file.value(QStringLiteral("size")) == QStringLiteral("3 bytes"));

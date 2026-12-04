@@ -2,15 +2,8 @@
 
 #include "ops/io_error.h"
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#else
 #include <fcntl.h>
 #include <unistd.h>
-#endif
 
 namespace fileem::ops::durable {
 
@@ -23,19 +16,6 @@ bool batching_available() {
 }
 
 void flush_file(const std::filesystem::path& p) {
-#ifdef _WIN32
-    const HANDLE h = CreateFileW(p.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                 nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) {
-        throw_last_error();  // a file that can't be flushed is not durable (copies flush on their own handle)
-    }
-    const BOOL ok = FlushFileBuffers(h);
-    const auto e = last_error();
-    CloseHandle(h);
-    if (!ok) {
-        throw IoError(e);
-    }
-#else
     const int fd = ::open(p.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
         throw_last_error();
@@ -54,7 +34,6 @@ void flush_file(const std::filesystem::path& p) {
     if (rc != 0) {
         throw IoError(e);
     }
-#endif
 }
 
 bool sync_file_system(const std::filesystem::path& dir) {

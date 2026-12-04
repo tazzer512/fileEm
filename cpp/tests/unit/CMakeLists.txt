@@ -48,7 +48,6 @@ add_executable(fileem_unit_tests
     ui_bookmarks_test.cpp
     session_test.cpp
     shell_test.cpp
-    temp_dir.cpp
     ui_dialogs_test.cpp
     ui_dnd_test.cpp
     ui_icons_test.cpp
@@ -70,7 +69,7 @@ target_compile_definitions(fileem_unit_tests PRIVATE FILEEM_REPO_ROOT="${FILEEM_
 fileem_warnings(fileem_unit_tests)
 
 # One ctest test per Catch2 test case, all labelled "unit".
-catch_discover_tests(fileem_unit_tests PROPERTIES LABELS unit DL_PATHS ${FILEEM_TEST_DL_PATHS})
+catch_discover_tests(fileem_unit_tests PROPERTIES LABELS unit)
 
 # Tests of the test infrastructure: the Gherkin parser and the driver starting the main window.
 add_executable(fileem_runner_tests gherkin_test.cpp driver_test.cpp)
@@ -79,4 +78,4 @@ target_include_directories(fileem_runner_tests PRIVATE "${CMAKE_CURRENT_SOURCE_D
 target_compile_definitions(fileem_runner_tests PRIVATE FILEEM_REPO_ROOT="${FILEEM_REPO_ROOT}")
 fileem_warnings(fileem_runner_tests)
 catch_discover_tests(fileem_runner_tests PROPERTIES LABELS unit
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TEST_PREFIX "runner:" DL_PATHS ${FILEEM_TEST_DL_PATHS})
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TEST_PREFIX "runner:")

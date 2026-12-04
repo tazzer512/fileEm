@@ -41,7 +41,7 @@ QMatrix4x4 to_qt(const orbit::Mat4& m) {
     return q;
 }
 
-#if !defined(_WIN32) && !defined(__APPLE__)
+#ifndef __APPLE__
 /// OpenGL: the window's own depth buffer and multisampling come from its format.
 QSurfaceFormat gl_format() {
     QSurfaceFormat format = QSurfaceFormat::defaultFormat();
@@ -60,9 +60,7 @@ class ModelSurface : public QWindow {
 public:
     explicit ModelSurface(ModelView* view) : view_(view) {
         setFlag(Qt::WindowDoesNotAcceptFocus, true);
-#if defined(_WIN32)
-        setSurfaceType(QSurface::Direct3DSurface);
-#elif defined(__APPLE__)
+#if defined(__APPLE__)
         setSurfaceType(QSurface::MetalSurface);
 #else
         setSurfaceType(QSurface::OpenGLSurface);
@@ -256,10 +254,7 @@ bool ModelView::ensure_rhi() {
     if (rhi_) {
         return true;
     }
-#if defined(_WIN32)
-    QRhiD3D11InitParams params;
-    rhi_.reset(QRhi::create(QRhi::D3D11, &params));
-#elif defined(__APPLE__)
+#if defined(__APPLE__)
     QRhiMetalInitParams params;
     rhi_.reset(QRhi::create(QRhi::Metal, &params));
 #else

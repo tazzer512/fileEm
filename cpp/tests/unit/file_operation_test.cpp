@@ -12,9 +12,7 @@
 #include <thread>
 #include <vector>
 
-#ifndef _WIN32
 #include <sys/stat.h>
-#endif
 
 #include "core/dispatcher.h"
 #include "core/jobs.h"
@@ -30,10 +28,6 @@ using namespace fileem::ops;
 namespace fs = std::filesystem;
 
 namespace {
-
-bool is_posix() {
-    return os::is_posix();
-}
 
 void check_progress_complete(const Handle& h) {
     const Progress p = h.progress();
@@ -80,9 +74,6 @@ TEST_CASE("copiesTreesByteForByteAndKeepsModificationTimes", "[ops][copy]") {
 }
 
 TEST_CASE("copyKeepsPosixPermissionsOnBothCopyPaths", "[ops][copy]") {
-    if (!is_posix()) {
-        SKIP("POSIX permissions");
-    }
     OpFixture f;
     const fs::perms exec = fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec;
     write_file(f.src / "run.sh", "#!/bin/sh");
@@ -112,9 +103,6 @@ TEST_CASE("copyFolderIntoItselfIsRefused", "[ops][copy]") {
 }
 
 TEST_CASE("copyingOrMovingAFolderIntoItselfThroughALinkIsRefused", "[ops][copy][links]") {
-    if (!is_posix()) {
-        SKIP("symbolic links");
-    }
     OpFixture f;
     fs::create_directories(f.src / "sub/deep");
     write_file(f.src / "sub/file.txt", "f");
@@ -130,9 +118,6 @@ TEST_CASE("copyingOrMovingAFolderIntoItselfThroughALinkIsRefused", "[ops][copy][
 }
 
 TEST_CASE("copyingOrMovingAFolderIntoItselfIsRefusedWhenTheSourcePathGoesThroughALink", "[ops][copy][links]") {
-    if (!is_posix()) {
-        SKIP("symbolic links");
-    }
     OpFixture f;
     fs::create_directories(f.src / "sub/deep");
     write_file(f.src / "sub/file.txt", "f");
@@ -281,7 +266,7 @@ TEST_CASE("aSourceThatShrinksDuringTheCopyIsReportedAndLeavesTheOriginalIntact",
 }
 
 TEST_CASE("failedOverwriteKeepsTheOriginalIntact", "[ops][integrity]") {
-    if (!is_posix() || running_as_root()) {
+    if (running_as_root()) {
         SKIP("needs an unprivileged POSIX user");
     }
     OpFixture f;
@@ -297,10 +282,6 @@ TEST_CASE("failedOverwriteKeepsTheOriginalIntact", "[ops][integrity]") {
 }
 
 TEST_CASE("specialFilesAreSkippedInsteadOfHanging", "[ops][integrity]") {
-    if (!is_posix()) {
-        SKIP("FIFOs");
-    }
-#ifndef _WIN32
     OpFixture f;
     REQUIRE(::mkfifo((f.src / "pipe").c_str(), 0600) == 0);
     write_file(f.src / "ok.txt", "x");
@@ -309,15 +290,11 @@ TEST_CASE("specialFilesAreSkippedInsteadOfHanging", "[ops][integrity]") {
     CHECK(joined(h.errors()).find("pipe") != std::string::npos);
     CHECK(fs::exists(f.dst / "src/ok.txt"));
     CHECK(!fs::exists(f.dst / "src/pipe"));
-#endif
 }
 
 // ---- links ----
 
 TEST_CASE("symlinksAreCopiedAsLinks", "[ops][links]") {
-    if (!is_posix()) {
-        SKIP("symbolic links");
-    }
     OpFixture f;
     write_file(f.src / "t.txt", "t");
     fs::create_symlink("t.txt", f.src / "rel-link");
@@ -329,9 +306,6 @@ TEST_CASE("symlinksAreCopiedAsLinks", "[ops][links]") {
 }
 
 TEST_CASE("deletingAFolderNeverFollowsLinksOutOfIt", "[ops][links]") {
-    if (!is_posix()) {
-        SKIP("symbolic links");
-    }
     OpFixture f;
     const fs::path outside = f.make("outside");
     write_file(outside / "precious.txt", "keep me");
@@ -344,9 +318,6 @@ TEST_CASE("deletingAFolderNeverFollowsLinksOutOfIt", "[ops][links]") {
 }
 
 TEST_CASE("deletingALinkItselfKeepsItsTarget", "[ops][links]") {
-    if (!is_posix()) {
-        SKIP("symbolic links");
-    }
     OpFixture f;
     const fs::path outside = f.make("outside");
     write_file(outside / "f", "x");
@@ -358,9 +329,6 @@ TEST_CASE("deletingALinkItselfKeepsItsTarget", "[ops][links]") {
 }
 
 TEST_CASE("deleteNeverFollowsAFolderSwappedForALinkDuringTheWalk", "[ops][links][integrity]") {
-    if (!is_posix()) {
-        SKIP("symbolic links");
-    }
     OpFixture f;
     const fs::path outside = f.make("outside");
     write_file(outside / "canary.txt", "keep me");
@@ -386,10 +354,6 @@ TEST_CASE("deleteNeverFollowsAFolderSwappedForALinkDuringTheWalk", "[ops][links]
 }
 
 TEST_CASE("aCopySourceSwappedForAFifoFailsInsteadOfBlocking", "[ops][integrity]") {
-    if (!is_posix()) {
-        SKIP("FIFOs");
-    }
-#ifndef _WIN32
     OpFixture f;
     const fs::path pipe = f.src / "pipe";
     REQUIRE(::mkfifo(pipe.c_str(), 0600) == 0);
@@ -397,31 +361,23 @@ TEST_CASE("aCopySourceSwappedForAFifoFailsInsteadOfBlocking", "[ops][integrity]"
     a.type = fs::file_type::regular;
     a.size = 5;
     CHECK_THROWS_AS(sys::copy_file_exclusive(pipe, f.dst / "out", a, 0, {}, {}), IoError);
-#endif
 }
 
 // ---- move ----
 
 TEST_CASE("moveOnTheSameFileSystemRenamesWithoutCopying", "[ops][move]") {
-    if (!is_posix()) {
-        SKIP("inode numbers");
-    }
     OpFixture f;
     const fs::path d = f.src / "d";
     fs::create_directories(d);
     f.big_file(d / "big.bin", 6);
-#ifndef _WIN32
     struct stat before {};
     REQUIRE(::stat((d / "big.bin").c_str(), &before) == 0);
-#endif
     const Handle h = f.run(Kind::Move, {d}, f.dst);
     CHECK(joined(h.errors()).empty());
     CHECK(!fs::exists(d));
-#ifndef _WIN32
     struct stat after {};
     REQUIRE(::stat((f.dst / "d/big.bin").c_str(), &after) == 0);
     CHECK(after.st_ino == before.st_ino);  // the same inode: renamed, not copied
-#endif
 }
 
 TEST_CASE("moveMergesAndKeepsSourcesThatWereSkipped", "[ops][move]") {
@@ -575,9 +531,6 @@ TEST_CASE("moveIntoOwnFolderOrSameFolderDoesNothing", "[ops][move]") {
 }
 
 TEST_CASE("movingAFileOntoItselfThroughAnotherPathIsRefused", "[ops][move][links]") {
-    if (!is_posix()) {
-        SKIP("symbolic links");
-    }
     OpFixture f;
     write_file(f.src / "a.txt", "data");
     const fs::path alias = f.base / "alias";
@@ -605,7 +558,7 @@ TEST_CASE("deleteRemovesTreesAndReportsProgress", "[ops][delete]") {
 }
 
 TEST_CASE("deleteContinuesPastFailuresAndKeepsWhatItCannotDelete", "[ops][delete]") {
-    if (!is_posix() || running_as_root()) {
+    if (running_as_root()) {
         SKIP("needs an unprivileged POSIX user");
     }
     OpFixture f;
@@ -631,9 +584,6 @@ TEST_CASE("trashOfAMissingItemReportsAnErrorAndTouchesNothing", "[ops][trash]") 
 }
 
 TEST_CASE("notEnoughSpaceFailsBeforeWritingAnything", "[ops][integrity]") {
-    if (!is_posix()) {
-        SKIP("sparse files");
-    }
     OpFixture f;
     const auto usable = sys::free_space(f.dst);
     REQUIRE(usable.has_value());
@@ -824,9 +774,6 @@ TEST_CASE("extractSkipsEntriesWhoseNameIsNotAValidPath", "[ops][archives]") {
 }
 
 TEST_CASE("archivesSkipLinksInsteadOfFollowingThem", "[ops][archives][links]") {
-    if (!is_posix()) {
-        SKIP("symbolic links");
-    }
     OpFixture f;
     fs::create_directory(f.src / "d");
     write_file(f.src / "d/real.txt", "r");
@@ -1005,40 +952,6 @@ TEST_CASE("isRootRecognisesFileSystemRoots", "[ops][integrity]") {
     CHECK(!FileOperation::is_root(fs::path("/usr/")));
     CHECK(!FileOperation::is_root(fs::path("relative")));
     CHECK(!FileOperation::is_root(fs::temp_directory_path()));
-    if (os::is_windows()) {
-        CHECK(FileOperation::is_root(fs::path("C:\\")));
-        CHECK(!FileOperation::is_root(fs::path("C:\\Users")));
-    }
-}
-
-TEST_CASE("windowsShareAndVolumeRootsAreRoots", "[ops][integrity]") {
-    const auto root = [](const char* text) { return FileOperation::is_windows_root_text(text); };
-    CHECK(root("C:\\"));
-    CHECK(root("c:"));
-    CHECK(root("C:/"));
-    CHECK(root("C:\\Users\\.."));
-    CHECK(!root("C:\\Users"));
-    CHECK(root("\\\\server\\share"));
-    CHECK(root("\\\\server\\share\\"));
-    CHECK(root("//server/share"));
-    CHECK(root("\\\\server\\share\\folder\\.."));
-    CHECK(!root("\\\\server\\share\\folder"));
-    CHECK(root("\\\\?\\UNC\\server\\share"));
-    CHECK(root("\\\\?\\unc\\server\\share\\"));
-    CHECK(!root("\\\\?\\UNC\\server\\share\\folder"));
-    CHECK(root("\\\\?\\C:\\"));
-    CHECK(!root("\\\\?\\C:\\Windows"));
-    CHECK(root("\\\\?\\Volume{0b1e2c3d-0000-0000-0000-100000000000}\\"));
-    CHECK(!root("\\\\?\\Volume{0b1e2c3d-0000-0000-0000-100000000000}\\folder"));
-    CHECK(root("\\\\.\\C:"));
-    CHECK(root("\\"));
-    CHECK(!root("relative"));
-    CHECK(!root("folder\\.."));
-    if (os::is_windows()) {
-        CHECK(FileOperation::is_root(fs::path(L"\\\\server\\share")));
-        CHECK(FileOperation::is_root(fs::path(L"\\\\?\\UNC\\server\\share\\")));
-        CHECK(!FileOperation::is_root(fs::path(L"\\\\server\\share\\folder")));
-    }
 }
 
 TEST_CASE("rootsAreRefusedForCopyMoveDeleteAndTrash", "[ops][integrity]") {
@@ -1198,7 +1111,7 @@ TEST_CASE("aDisplacedFolderIsRestoredByRestore", "[ops][integrity]") {
 }
 
 TEST_CASE("replacingAFolderWhosePlacementFailsRestoresTheFolder", "[ops][integrity]") {
-    if (!is_posix() || running_as_root()) {
+    if (running_as_root()) {
         SKIP("needs an unprivileged POSIX user");
     }
     // The replacement file is copied next to the folder; making that impossible after the folder

@@ -348,11 +348,7 @@ std::string store(const Entries& entries, std::string_view comments, bool escape
 std::string java_date_now() {
     const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
     std::tm utc{};
-#ifdef _WIN32
-    gmtime_s(&utc, &now);
-#else
     gmtime_r(&now, &utc);
-#endif
     static const std::array<const char*, 7> kDays{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
     static const std::array<const char*, 12> kMonths{"Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                                      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};

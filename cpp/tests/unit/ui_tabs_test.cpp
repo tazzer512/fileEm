@@ -28,9 +28,7 @@
 #include "ui/main_window.h"
 #include "ui/progress_window.h"
 #include "ui/termination.h"
-#ifndef _WIN32
 #include <unistd.h>
-#endif
 
 using namespace fileem;
 using fileem::testing::TempDir;
@@ -673,7 +671,6 @@ TEST_CASE("terminate cancels running operations and waits for their cleanup", "[
     CHECK_FALSE(f.window->operations_abandoned());
 }
 
-#ifndef _WIN32
 TEST_CASE("SIGTERM ends the app the clean way", "[ui][qt][session]") {
     testing::qt_app();
     Fixture f;
@@ -686,7 +683,6 @@ TEST_CASE("SIGTERM ends the app the clean way", "[ui][qt][session]") {
     REQUIRE(wait_for([&] { return !f.window->isVisible(); }));
     CHECK(Session::load(f.session_file)->get("left.tab.0") == moved.string());
 }
-#endif
 
 // ---- review fixes ----
 
@@ -1085,9 +1081,6 @@ private:
 }  // namespace
 
 TEST_CASE("a name that looks like markup shows as it is in the tab's tooltip and the status line", "[ui][qt][tabs]") {
-#ifdef _WIN32
-    SKIP("Windows names can't contain < or >");
-#endif
     testing::qt_app();
     Fixture f;
     f.start();

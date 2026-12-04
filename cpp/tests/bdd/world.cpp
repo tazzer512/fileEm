@@ -7,49 +7,27 @@
 
 #include "driver.h"
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
 
-#ifdef _WIN32
-#include <process.h>
-#else
 #include <unistd.h>
-#endif
 
 namespace fileem::bdd {
 
 namespace {
 
 void set_env(const char* name, const std::string& value) {
-#ifdef _WIN32
-    _putenv_s(name, value.c_str());
-#else
     ::setenv(name, value.c_str(), 1);
-#endif
 }
 
 void restore_env(const char* name, const std::optional<std::string>& value) {
-#ifdef _WIN32
-    _putenv_s(name, value ? value->c_str() : "");
-#else
     if (value) {
         ::setenv(name, value->c_str(), 1);
     } else {
         ::unsetenv(name);
     }
-#endif
 }
 
 long process_id() {
-#ifdef _WIN32
-    return static_cast<long>(_getpid());
-#else
     return static_cast<long>(::getpid());
-#endif
 }
 
 }  // namespace
@@ -115,19 +93,7 @@ Driver& World::app() {
 }
 
 void hide_dot_names(const std::filesystem::path& p) {
-#ifdef _WIN32
-    for (std::filesystem::path q = p; q.has_relative_path() && q.has_filename(); q = q.parent_path()) {
-        const std::wstring name = q.filename().native();
-        if (!name.empty() && name[0] == L'.' && name != L"." && name != L"..") {
-            const DWORD attributes = ::GetFileAttributesW(q.c_str());
-            if (attributes != INVALID_FILE_ATTRIBUTES) {
-                ::SetFileAttributesW(q.c_str(), attributes | FILE_ATTRIBUTE_HIDDEN);
-            }
-        }
-    }
-#else
     (void)p;
-#endif
 }
 
 }  // namespace fileem::bdd

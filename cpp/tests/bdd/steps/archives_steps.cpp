@@ -244,7 +244,7 @@ const Step a_is_still_empty("{string} is still empty", [](World& w, const StepAr
 const Step nothing_outside(
     "{string} does not exist and no {string} was written outside {string}", [](World& w, const StepArgs& a) {
         expect(!fs::exists(w.path(a.str(0))), "\"" + a.str(0) + "\" was written");
-        expect(!fs::exists(fs::path("/") / a.str(1)) || os::is_windows(), "/" + a.str(1) + " was written");
+        expect(!fs::exists(fs::path("/") / a.str(1)), "/" + a.str(1) + " was written");
         const fs::path inside = w.path(a.str(2));
         std::error_code ec;
         for (fs::recursive_directory_iterator it(w.tmp(), ec), end; !ec && it != end; it.increment(ec)) {
