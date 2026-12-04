@@ -538,6 +538,37 @@ std::int64_t Impl::write_entry(const fs::path& dest, const std::string& name, st
     return written;
 }
 
+namespace {
+
+/// Keeps an extracted program runnable (C++ only): when the archive's Unix mode for the entry has an x bit, `dest`
+/// gets x wherever it has r (its read bits came from the umask). Never setuid, setgid or sticky, never more than read
+/// allows; a file system without these bits (FAT) just keeps the file as it is.
+void keep_executable(const fs::path& dest, std::uint32_t archived_mode) {
+    if ((archived_mode & 0111u) == 0) {
+        return;
+    }
+    std::error_code ec;
+    const fs::perms now = fs::symlink_status(dest, ec).permissions();
+    if (ec) {
+        return;
+    }
+    const auto bits = static_cast<unsigned>(now) & 0777u;
+    const auto wanted = bits | ((bits & 0444u) >> 2);
+    if (wanted != bits) {
+        fs::permissions(dest, static_cast<fs::perms>(wanted), fs::perm_options::replace | fs::perm_options::nofollow,
+                        ec);
+    }
+}
+
+/// The Unix mode a ZIP entry carries (in the high half of its external attributes), or 0 when it was not made on Unix.
+std::uint32_t zip_unix_mode(const mz_zip_file& info) {
+    // "version made by" host: Unix (also Info-ZIP and Finder on macOS) or macOS (minizip-ng's own on a Mac)
+    const int host = info.version_madeby >> 8;
+    return host == MZ_HOST_SYSTEM_UNIX || host == MZ_HOST_SYSTEM_OSX_DARWIN ? (info.external_fa >> 16) & 07777u : 0;
+}
+
+}  // namespace
+
 void Impl::unpack_zip(const fs::path& zip, const fs::path& root) {
     ZipReader reader;
     const int32_t opened = reader.open(zip);
@@ -581,6 +612,7 @@ void Impl::unpack_zip(const fs::path& zip, const fs::path& root) {
         if (closed != MZ_OK || written != declared) {
             throw IoError("The entry \"" + name + "\" is damaged" + code_text(closed));
         }
+        keep_executable(*dest, zip_unix_mode(*info));
         if (mtime > 0) {
             sys::set_times(*dest, sys::Stamp{mtime, 0}, sys::Stamp{mtime, 0});
         }
@@ -680,6 +712,7 @@ void Impl::unpack_libarchive(const std::vector<fs::path>& volumes, const fs::pat
         if (written != declared) {
             throw IoError("The entry \"" + name + "\" is damaged: it ends early");
         }
+        keep_executable(*dest, static_cast<std::uint32_t>(archive_entry_perm(e)));
         if (archive_entry_mtime_is_set(e) != 0 && archive_entry_mtime(e) > 0) {
             const sys::Stamp when{static_cast<std::int64_t>(archive_entry_mtime(e)),
                                   static_cast<std::int64_t>(archive_entry_mtime_nsec(e))};

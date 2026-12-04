@@ -177,7 +177,11 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
   it. An encrypted archive (data or names) is refused: "This archive is encrypted: fileEm can't extract
   password-protected archives." A RAR split into volumes (`name.part1.rar`, `.part01.rar`, ...) is read from part 1
   to the last one present, whichever part was picked; the folder drops `.partN`. 7z entries may be packed with LZMA, LZMA2, PPMd, Deflate,
-  BZip2 or stored, with the BCJ / ARM64 filters (C++ only). Old-style `.r00` volumes are not supported. Tests:
+  BZip2 or stored, with the BCJ / ARM64 filters (C++ only). Old-style RAR sets (`name.rar`, `name.r00` … `name.r99`, `name.s00`, …;
+  C++ only) are read from `name.rar` too, whichever volume was picked (`.r00`–`.r99` files offer Extract; the later
+  letters count only inside a set, since `.z01` is a split ZIP and `.s19` an S-record file). Extracted programs stay
+  runnable (C++ only, ZIP, 7z and RAR): when the entry's Unix mode has an x bit (a ZIP's only when made on Unix or
+  macOS), the file gets x wherever the umask gave it r; never setuid, setgid or sticky. Tests:
   `archives_7z_rar_test.cpp` (7z archives written by libarchive's 7z writer at test time; RAR and 7-Zip-made files in
   `tests/data/rar` and `tests/data/7z` from libarchive's test suite, see their README.md).
 

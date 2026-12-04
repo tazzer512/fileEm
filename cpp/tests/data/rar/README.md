@@ -14,5 +14,6 @@ are in `../7z`).
 | `rar5-hardlink.rar` | `test_read_format_rar5_hardlink.rar` | `file.txt` and the hard link `hardlink.txt` to it |
 | `rar5-encrypted.rar`, `rar4-encrypted.rar` | `test_read_format_rar5_encrypted.rar`, `test_read_format_rar4_encrypted.rar` | encrypted entries (need a password) |
 | `volumes.part1.rar` ... `volumes.part8.rar` | `test_read_format_rar5_multiarchive.part01.rar` ... `part08` | one RAR 5 archive in 8 volumes: `home/antek/temp/build/unrar5/libarchive/bin/bsdcat_test` (144608 bytes) and `.../bsdtar_test` (365672 bytes) |
+| `old.rar`, `old.r00`, `old.r01` | `test_rar_multivolume_single_file.part1.rar` ... `part3` | one RAR 4 archive in 3 volumes, renamed to the old naming: `LibarchiveAddingTest.html` (20111 bytes) |
 
 The tests check contents by size and FNV-1a 64 hash, taken from `unrar x` of these files.

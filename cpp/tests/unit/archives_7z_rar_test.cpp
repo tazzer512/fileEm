@@ -10,6 +10,7 @@
 
 #include "ops/archive_formats.h"
 #include "ops_support.h"
+#include "zip_fixtures.h"
 
 using namespace fileem;
 using namespace fileem::testing;
@@ -43,6 +44,7 @@ struct SevenZipEntry {
     enum class Type { File, Folder, Link } type = Type::File;
     std::string link;            // a link's target
     std::int64_t mtime = 1'600'000'000;
+    unsigned perm = 0644;        // a file's mode
 };
 
 SevenZipEntry file(std::string name, std::string content, std::int64_t mtime = 1'600'000'000) {
@@ -74,7 +76,7 @@ std::string seven_zip(const std::vector<SevenZipEntry>& entries, const char* com
         switch (e.type) {
             case SevenZipEntry::Type::File:
                 archive_entry_set_filetype(entry, AE_IFREG);
-                archive_entry_set_perm(entry, 0644);
+                archive_entry_set_perm(entry, e.perm);
                 archive_entry_set_size(entry, static_cast<la_int64_t>(e.data.size()));
                 break;
             case SevenZipEntry::Type::Folder:
@@ -114,7 +116,11 @@ TEST_CASE("Extract knows zip, 7z and rar by their extension", "[ops][archives][7
     CHECK(af::of("/x/A.7Z") == af::Format::SevenZip);
     CHECK(af::of("/x/b.RaR") == af::Format::Rar);
     CHECK(af::of("/x/b.part2.rar") == af::Format::Rar);
-    for (const char* other : {"/x/a.txt", "/x/a.tar.gz", "/x/7z", "/x/rar", "/x/a.zip.txt", "/x/a.r00"}) {
+    CHECK(af::of("/x/b.r00") == af::Format::Rar);  // old-style volumes
+    CHECK(af::of("/x/b.R17") == af::Format::Rar);
+    // .z01 is a split ZIP's volume, .s19 a Motorola S-record file: only as part of a set found from its .rar
+    for (const char* other : {"/x/a.txt", "/x/a.tar.gz", "/x/7z", "/x/rar", "/x/a.zip.txt", "/x/a.z01", "/x/a.s19",
+                              "/x/a.r0", "/x/a.r100", "/x/.r00x"}) {
         INFO(other);
         CHECK_FALSE(af::extractable(other));
     }
@@ -141,6 +147,36 @@ TEST_CASE("a RAR volume reads the whole set from part 1; the folder drops the ex
     CHECK(af::base_name("/x/report.final.7z") == "report.final");
     CHECK(af::base_name("/x/plain.rar") == "plain");
     CHECK(af::base_name("/x/a.zip") == "a");
+}
+
+TEST_CASE("an old-style RAR set is name.rar, name.r00, name.r01 ...: read from name.rar whichever was picked (C++ only)",
+          "[ops][archives][7z-rar]") {
+    std::set<fs::path> present = {"/x/film.rar", "/x/film.r00", "/x/film.r01", "/x/film.r02", "/x/LOUD.RAR",
+                                  "/x/LOUD.R00", "/x/lone.r03", "/x/single.rar", "/x/single.r01"};
+    const auto exists = [&](const fs::path& p) { return present.count(p) > 0; };
+    const std::vector<fs::path> film = {"/x/film.rar", "/x/film.r00", "/x/film.r01", "/x/film.r02"};
+    CHECK(af::volumes("/x/film.rar", exists) == film);
+    CHECK(af::volumes("/x/film.r01", exists) == film);
+    CHECK(af::volumes("/x/film.r02", exists) == film);
+    CHECK(af::volumes("/x/LOUD.R00", exists) == std::vector<fs::path>{"/x/LOUD.RAR", "/x/LOUD.R00"});
+    CHECK(af::volumes("/x/LOUD.RAR", exists) == std::vector<fs::path>{"/x/LOUD.RAR", "/x/LOUD.R00"});
+    CHECK(af::volumes("/x/lone.r03", exists) == std::vector<fs::path>{"/x/lone.r03"});  // no first volume
+    CHECK(af::volumes("/x/single.rar", exists) == std::vector<fs::path>{"/x/single.rar"});  // no .r00: one archive
+    // past .r99 WinRAR goes on with .s00
+    for (int i = 0; i < 100; ++i) {
+        present.insert("/x/big.r" + std::string(i < 10 ? "0" : "") + std::to_string(i));
+    }
+    present.insert("/x/big.rar");
+    present.insert("/x/big.s00");
+    present.insert("/x/big.s01");
+    const auto big = af::volumes("/x/big.r42", exists);
+    REQUIRE(big.size() == 103);
+    CHECK(big.front() == fs::path("/x/big.rar"));
+    CHECK(big[100] == fs::path("/x/big.r99"));
+    CHECK(big.back() == fs::path("/x/big.s01"));
+    CHECK(af::base_name("/x/film.r01") == "film");
+    CHECK(af::base_name("/x/LOUD.R00") == "LOUD");
+    CHECK(af::base_name("/x/film.rar") == "film");
 }
 
 // ---- 7z ----
@@ -377,6 +413,30 @@ TEST_CASE("RAR 5: symbolic links are left out, a hard link becomes a copy of its
     f.check_no_temp_files();
 }
 
+TEST_CASE("an old-style RAR 4 set is extracted from name.rar, whichever volume was picked (C++ only)",
+          "[ops][archives][7z-rar]") {
+    OpFixture f;
+    for (const char* name : {"old.rar", "old.r00", "old.r01"}) {
+        copy_in(std::string("rar/") + name, f.src);
+    }
+    const Handle h = f.run(Kind::ExtractToFolder, {f.src / "old.r01"}, f.src);
+    INFO(joined(h.errors()) << h.failure());
+    CHECK(h.errors().empty());
+    REQUIRE(h.result().has_value());
+    CHECK(*h.result() == f.src / "old");
+    const std::string page = read_file(f.src / "old" / "LibarchiveAddingTest.html");
+    CHECK(page.size() == 20111);
+    CHECK(fnv(page) == 0xa46dd6be00775a17ULL);
+    // without its last volume the file can't be read through: nothing is left
+    const fs::path cut = f.make("cut");
+    copy_in("rar/old.rar", cut);
+    copy_in("rar/old.r00", cut);
+    const Handle part = f.run(Kind::Extract, {cut / "old.rar"}, cut);
+    CHECK((part.state() == State::Failed || !part.errors().empty()));
+    CHECK(tree(cut) == "old.r00,old.rar");
+    f.check_no_temp_files();
+}
+
 TEST_CASE("a RAR archive in volumes is extracted from part 1, whichever part was picked", "[ops][archives][7z-rar]") {
     OpFixture f;
     for (int i = 1; i <= 8; ++i) {
@@ -417,4 +477,91 @@ TEST_CASE("a RAR archive in volumes is extracted from part 1, whichever part was
     CHECK(!fs::exists(broken / "home"));
     CHECK(!fs::exists(broken / "volumes"));
     f.check_no_temp_files();
+}
+
+// ---- the executable flag (C++ only) ----
+
+namespace {
+
+unsigned mode_of(const fs::path& p) {
+    return static_cast<unsigned>(fs::status(p).permissions()) & 07777u;
+}
+
+/// x exactly where r is (the umask decided r), and no setuid, setgid or sticky.
+void check_runnable(const fs::path& p) {
+    INFO(p.filename().string() << " " << std::oct << mode_of(p));
+    const unsigned m = mode_of(p);
+    CHECK((m & 0111u) != 0);
+    CHECK((m & 0111u) == ((m & 0444u) >> 2));
+    CHECK((m & 07000u) == 0);
+}
+
+void check_not_runnable(const fs::path& p) {
+    INFO(p.filename().string() << " " << std::oct << mode_of(p));
+    CHECK((mode_of(p) & 07111u) == 0);
+}
+
+}  // namespace
+
+TEST_CASE("extracted programs stay runnable: x where the archive had it, never setuid (C++ only)",
+          "[ops][archives][7z-rar][exec]") {
+    OpFixture f;
+    using fileem::testing::ZipEntrySpec;
+    std::vector<ZipEntrySpec> zip(5);
+    zip[0].name = "run.sh";
+    zip[0].data = "#!/bin/sh\necho hi\n";
+    zip[0].host = 3;
+    zip[0].unix_mode = 0100755;
+    zip[1].name = "plain.txt";
+    zip[1].data = "text";
+    zip[1].host = 3;
+    zip[1].unix_mode = 0100644;
+    zip[2].name = "suid";
+    zip[2].data = "x";
+    zip[2].host = 3;
+    zip[2].unix_mode = 0106755;  // setuid and setgid: never extracted as such
+    zip[3].name = "owner-only";
+    zip[3].data = "x";
+    zip[3].host = 3;
+    zip[3].unix_mode = 0100700;  // x for the owner: the others get it too where they may read
+    zip[4].name = "fat.exe";
+    zip[4].data = "MZ";
+    zip[4].host = 0;  // made on Windows: the high half means nothing
+    zip[4].unix_mode = 0100755;
+    write_file(f.src / "tools.zip", fileem::testing::build_zip(zip));
+    const Handle z = f.run(Kind::ExtractToFolder, {f.src / "tools.zip"}, f.src);
+    INFO(joined(z.errors()) << z.failure());
+    REQUIRE(z.state() == State::Succeeded);
+    check_runnable(f.src / "tools" / "run.sh");
+    check_runnable(f.src / "tools" / "suid");
+    check_runnable(f.src / "tools" / "owner-only");
+    check_not_runnable(f.src / "tools" / "plain.txt");
+    check_not_runnable(f.src / "tools" / "fat.exe");
+
+    SevenZipEntry tool = file("bin/tool", "#!/bin/sh\n");
+    tool.perm = 0755;
+    write_file(f.dst / "kit.7z", seven_zip({folder("bin"), tool, file("bin/readme", "r")}));
+    const Handle s = f.run(Kind::ExtractToFolder, {f.dst / "kit.7z"}, f.dst);
+    REQUIRE(s.state() == State::Succeeded);
+    check_runnable(f.dst / "kit" / "bin" / "tool");
+    check_not_runnable(f.dst / "kit" / "bin" / "readme");
+    f.check_no_temp_files();
+}
+
+TEST_CASE("a program zipped by Compress is runnable again after Extract (C++ only)", "[ops][archives][exec]") {
+    OpFixture f;
+    fs::create_directories(f.src / "app");
+    write_file(f.src / "app" / "start.sh", "#!/bin/sh\n");
+    write_file(f.src / "app" / "notes.txt", "n");
+    fs::permissions(f.src / "app" / "start.sh", fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec,
+                    fs::perm_options::add);
+    const Handle zipped = f.run(Kind::Compress, {f.src / "app"}, f.src);
+    REQUIRE(zipped.state() == State::Succeeded);
+    REQUIRE(zipped.result().has_value());
+    const fs::path out = f.make("out");
+    fs::rename(*zipped.result(), out / "app.zip");
+    const Handle back = f.run(Kind::Extract, {out / "app.zip"}, out);
+    REQUIRE(back.state() == State::Succeeded);
+    check_runnable(out / "app" / "start.sh");
+    check_not_runnable(out / "app" / "notes.txt");
 }

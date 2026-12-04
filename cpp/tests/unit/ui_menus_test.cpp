@@ -85,13 +85,13 @@ TEST_CASE("a file's menu offers the file commands, extraction only for one zip",
 }
 
 TEST_CASE("7z and rar archives offer extraction too (C++ only)", "[menu]") {
-    for (const char* name : {"Photos.7z", "film.RAR", "film.part2.rar"}) {
+    for (const char* name : {"Photos.7z", "film.RAR", "film.part2.rar", "film.r00"}) {  // .r00: an old-style volume
         INFO(name);
         const auto menu = menu::file_menu({{kDir / name, false}}, kDir, env());
         CHECK(offers(menu, "Extract here"));
         CHECK(offers(menu, "Extract to folder"));
     }
-    for (const char* name : {"a.tar.gz", "a.r00", "notes.7z.txt"}) {
+    for (const char* name : {"a.tar.gz", "a.z01", "notes.7z.txt"}) {  // .z01: a split ZIP's volume
         INFO(name);
         CHECK_FALSE(offers(menu::file_menu({{kDir / name, false}}, kDir, env()), "Extract here"));
     }

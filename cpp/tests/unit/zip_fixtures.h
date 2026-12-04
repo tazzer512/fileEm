@@ -19,6 +19,10 @@ struct ZipEntrySpec {
     std::int64_t declared_size = -1;
     /// Non-zero: the uncompressed size is declared in a zip64 extra field instead, with this value.
     std::uint64_t zip64_size = 0;
+    /// The central header's "version made by" host (0 = FAT, 3 = Unix) and the Unix mode in the external attributes'
+    /// high half (like 0100755).
+    std::uint32_t host = 0;
+    std::uint32_t unix_mode = 0;
 };
 
 namespace zip_detail {
@@ -175,7 +179,7 @@ inline std::string build_zip(const std::vector<ZipEntrySpec>& entries) {
         out += payload;
 
         central += "PK\x01\x02";
-        put16(central, version);
+        put16(central, (e.host << 8) | version);  // version made by
         put16(central, version);
         put16(central, flags);
         put16(central, method);
@@ -189,7 +193,7 @@ inline std::string build_zip(const std::vector<ZipEntrySpec>& entries) {
         put16(central, 0);
         put16(central, 0);
         put16(central, 0);
-        put32(central, 0);
+        put32(central, e.unix_mode << 16);  // external attributes
         put32(central, offset);
         central += e.name;
         central += central_extra;
