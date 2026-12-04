@@ -79,3 +79,66 @@ TEST_CASE("text reading never reads more than the limit and reports a longer fil
     const auto exact = write_bytes(dir.path(), "exact.txt", fixtures::Bytes(100, 'a'));
     CHECK(!preview::read_text(exact, 100)->truncated);
 }
+
+TEST_CASE("the rest of a long text reads on in pieces that end at a line end, as the start was decoded (C++ only)",
+          "[preview][whole-text]") {
+    TempDir dir;
+    std::string utf8;
+    for (int i = 0; utf8.size() < 3000; ++i) {
+        utf8 += "r\xC3\xA9gle " + std::to_string(i) + "\r\n";
+    }
+    const auto p = write_bytes(dir.path(), "u.txt", fixtures::text(utf8));
+    const auto first = preview::read_text(p, 1000);
+    REQUIRE(first.has_value());
+    CHECK(first->truncated);
+    CHECK_FALSE(first->latin1);
+    CHECK(first->next <= 1000);
+    // a "\r\n" is never cut in two: a limit just after the "\r" leaves it to the rest
+    const std::size_t cr = utf8.find('\r', 500);
+    const auto at_cr = preview::read_text(p, cr + 1);
+    REQUIRE(at_cr.has_value());
+    CHECK(at_cr->content == utf8.substr(0, cr));
+    CHECK(at_cr->next == cr);
+    CHECK(preview::read_more(p, at_cr->next, 100, false).content.substr(0, 2) == "\r\n");
+    std::string all = first->content;
+    std::uint64_t at = first->next;
+    int pieces = 0;
+    for (;;) {
+        const auto piece = preview::read_more(p, at, 700, false);
+        ++pieces;
+        CHECK_FALSE(piece.lossy);
+        all += piece.content;
+        if (piece.end) {
+            CHECK(piece.next == utf8.size());
+            break;
+        }
+        CHECK(piece.content.back() == '\n');
+        CHECK(piece.next > at);
+        at = piece.next;
+    }
+    CHECK(pieces > 2);
+    CHECK(all == utf8);
+
+    // Latin-1 stays Latin-1; a piece past the end is empty and the end
+    const std::string latin_bytes = "caf\xE9\nna\xEFve\nd\xE9j\xE0\n";
+    const auto l = write_bytes(dir.path(), "l.txt", fixtures::text(latin_bytes));
+    const auto start = preview::read_text(l, 6);
+    REQUIRE(start.has_value());
+    CHECK(start->latin1);
+    CHECK(start->content == "caf\xC3\xA9\nn");
+    const auto rest = preview::read_more(l, start->next, 1000, true);
+    CHECK(rest.end);
+    CHECK(start->content + rest.content == "caf\xC3\xA9\nna\xC3\xAFve\nd\xC3\xA9j\xC3\xA0\n");
+    CHECK(preview::read_more(l, latin_bytes.size() + 5, 100, true).content.empty());
+    CHECK(preview::read_more(l, latin_bytes.size() + 5, 100, true).end);
+
+    // one long line: cut between characters, never inside one; bytes that aren't UTF-8 later on become U+FFFD
+    const auto line = write_bytes(dir.path(), "line.txt", fixtures::text("\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xFF!"));
+    const auto a = preview::read_more(line, 0, 5, false);
+    CHECK(a.content == "\xC3\xA9\xC3\xA9");
+    CHECK(a.next == 4);
+    const auto b = preview::read_more(line, a.next, 100, false);
+    CHECK(b.content == "\xC3\xA9\xC3\xA9\xEF\xBF\xBD!");
+    CHECK(b.lossy);
+    CHECK(b.end);
+}

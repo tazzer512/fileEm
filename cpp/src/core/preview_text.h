@@ -14,6 +14,10 @@ enum class Kind { Image, Psd, Raw, ImageIo, Video, Pdf, Mail, Model3d, Word, Tex
 
 /// Text is shown up to this much; the window says when a file is longer.
 inline constexpr std::size_t MAX_TEXT_BYTES = 256 * 1024;
+/// "Show the whole file" (C++ only) reads the rest of a longer text in pieces of this size...
+inline constexpr std::size_t TEXT_PIECE_BYTES = 4 * 1024 * 1024;
+/// ...up to this much in all; the window says when a file is longer still.
+inline constexpr std::size_t MAX_WHOLE_TEXT_BYTES = 64 * 1024 * 1024;
 
 /// The kind judged from the name alone (`extension` lower case, may be empty). Unknown files are
 /// Other; read_text may still find text in them.
@@ -27,12 +31,29 @@ bool is_markdown(std::string_view extension);
 struct Text {
     std::string content;
     bool truncated = false;
+    /// Where the file goes on after `content` (bytes; a character cut off at the limit isn't part of it), and whether
+    /// it was read as Latin-1: what read_more needs.
+    std::uint64_t next = 0;
+    bool latin1 = false;
+};
+
+/// A further piece of a text file (C++ only).
+struct TextPiece {
+    std::string content;
+    std::uint64_t next = 0;  // where the file goes on after this piece
+    bool end = false;        // nothing is left after `next`
+    bool lossy = false;      // bytes that aren't UTF-8 became U+FFFD (the start was UTF-8)
 };
 
 /// Reads the start of a file as text (UTF-8, else Latin-1), or nullopt when it looks binary (NUL
 /// bytes or many control characters) or is not a regular file. Reads at most `max_bytes`. Throws
 /// std::runtime_error when the file can't be read.
 std::optional<Text> read_text(const std::filesystem::path& file, std::size_t max_bytes);
+
+/// The piece of `file` from byte `offset` on, at most `max_bytes`, decoded as the start was (`latin1`, else UTF-8). A
+/// piece that isn't the file's last ends after its last line end (when it has one), so a "\r\n" or a character is
+/// never split between two pieces. Throws std::runtime_error when the file can't be read.
+TextPiece read_more(const std::filesystem::path& file, std::uint64_t offset, std::size_t max_bytes, bool latin1);
 
 /// NUL bytes, or more than 5% control characters (other than tab, newline, CR, form feed, escape)
 /// in the first 8 KB.

@@ -35,7 +35,8 @@ std::string info_message(const std::string& name, const std::string& type, long 
                          const std::string& reason);
 /// The reason for a kind of file whose decoder gave nothing ("This raw file has no embedded preview to show.").
 std::string no_picture_reason(preview::Kind kind);
-/// The text of a truncated file's note: "… (only the first 256 KB is shown)".
-std::string truncated_note();
+/// The text of a truncated file's note: "… (only the first 256 KB is shown)"; with `shown`, that many bytes (the
+/// whole file's limit, C++ only: "… (only the first 64 MB is shown)").
+std::string truncated_note(std::size_t shown = preview::MAX_TEXT_BYTES);
 
 }  // namespace fileem::preview_view

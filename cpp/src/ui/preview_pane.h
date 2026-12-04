@@ -71,6 +71,13 @@ public:
     void show_markdown(const QString& source);
     /// A document shown as rich text (C++ only: a Word document's HTML), with the same button to its plain text.
     void show_document(const QString& html, const QString& plain);
+    // ---- the rest of a long text (C++ only): only its start shows at first ----
+    /// The shown text was cut: the "Show the whole file" button shows (`more`), disabled while the rest is read.
+    void set_more_text(bool more, bool reading = false);
+    bool more_text() const { return more_text_; }
+    /// The next piece of the shown text, after dropping its last `drop` characters (the note that it was cut). What
+    /// the reader sees stays where it is: the scroll position, the cursor, the find bar's current match.
+    void append_text(const QString& more, qsizetype drop);
     /// Whether the rich text shown is a document's (not a Markdown file's).
     bool shows_document() const { return markdown_ && document_; }
     /// Rendered or as text; only while a Markdown file shows.
@@ -224,6 +231,8 @@ signals:
     void text_save_clicked(const QString& text);
     /// The edit ended (saved, cancelled or discarded): the preview may follow the selection again.
     void edit_ended();
+    /// "Show the whole file" (C++ only).
+    void whole_text_clicked();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -288,6 +297,9 @@ private:
     const syntax::Language* language_ = nullptr;
     bool colours_ = true;
     void update_highlighter();
+    QToolButton* whole_text_ = nullptr;  // "Show the whole file" (C++ only)
+    bool more_text_ = false;
+    bool reading_more_ = false;
     QToolButton* edit_button_ = nullptr;
     QToolButton* text_save_ = nullptr;
     QToolButton* edit_cancel_ = nullptr;
@@ -306,6 +318,12 @@ private:
     /// Shows or hides the bar for what the pane shows now, without touching find_wanted_ or the focus.
     void show_find_bar(bool show);
     void select_match(int index);
+    /// The find bar's "3 of 12" for the current match.
+    void select_match_count();
+    /// The matches of `term` in the shown text, added to matches_.
+    void collect_matches(const QString& term);
+    /// The matches again after the text grew, keeping the current one and what shows.
+    void refresh_matches();
     QToolButton* info_ = nullptr;
     QLabel* summary_ = nullptr;
     QPointer<QWidget> info_popup_;

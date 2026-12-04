@@ -67,6 +67,9 @@ public:
     /// while record_loads_for_tests is on (the app would keep every file it ever previewed).
     const std::vector<std::filesystem::path>& loads() const { return loads_; }
     static void record_loads_for_tests(bool on);
+    /// "Show all" reads pieces of `piece` bytes up to `whole` in all (0, 0: the real ones, preview::TEXT_PIECE_BYTES and
+    /// MAX_WHOLE_TEXT_BYTES). Tests make them small instead of writing 64 MB.
+    static void set_whole_text_limits_for_tests(std::size_t piece, std::size_t whole);
     /// Whether the wanted file's content is still on its way (a load started and nothing was shown for it yet).
     bool loading() const { return loading_; }
     /// Replaces the decoding of text and pictures (tests make a load wait or fail).
@@ -92,6 +95,9 @@ private:
     void remember_geometry();
     void load(const std::optional<FileEntry>& entry);
     void stop_loading();
+    /// "Show the whole file" (C++ only): the rest of the shown text, read piece by piece and added as it comes.
+    void read_more();
+    void read_next_piece(std::uint64_t gen);
     void show_info(const FileEntry& e, const std::string& reason);
     /// Saves the shown picture turned `quarters` clockwise, in a job; errors in a dialog.
     void save_rotation(int quarters);
@@ -130,6 +136,11 @@ private:
     JobHandle save_frame_;
     JobHandle save_text_;
     std::string loaded_text_;  // the shown text file's text as read (what a quick edit must find on disk)
+    JobHandle more_;            // the next piece of a long text (C++ only)
+    std::uint64_t more_from_ = 0;  // where the file goes on after loaded_text_
+    bool more_latin1_ = false;
+    bool more_lossy_ = false;      // a piece had bytes that aren't UTF-8
+    qsizetype more_drop_ = 0;      // the note at the end of the shown text, replaced by the next piece
     std::vector<std::filesystem::path> loads_;
 };
 

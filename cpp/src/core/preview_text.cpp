@@ -7,6 +7,7 @@
 #include <set>
 #include <stdexcept>
 #include <system_error>
+#include <vector>
 
 #include "core/file_types.h"
 #include "core/fs_util.h"
@@ -79,7 +80,10 @@ bool looks_binary(std::span<const std::uint8_t> data) {
     return n > 0 && control * 20 > n;
 }
 
-std::string decode(std::span<const std::uint8_t> data, bool truncated) {
+namespace {
+
+/// decode, also saying how many bytes of `data` the text holds and whether it fell back to Latin-1.
+std::string decode_counted(std::span<const std::uint8_t> data, bool truncated, std::size_t& used, bool& latin1) {
     const std::size_t start =
         data.size() >= 3 && data[0] == 0xef && data[1] == 0xbb && data[2] == 0xbf ? 3 : 0;  // byte order mark
     std::size_t end = data.size();
@@ -95,13 +99,25 @@ std::string decode(std::span<const std::uint8_t> data, bool truncated) {
     }
     const std::string_view utf8(reinterpret_cast<const char*>(data.data()) + start, end - start);
     if (valid_utf8(utf8)) {
+        used = end;
+        latin1 = false;
         return std::string(utf8);
     }
     std::string out;  // Latin-1: every byte is the code point of the same value
     for (std::size_t i = start; i < data.size(); ++i) {
         text::append(out, data[i]);
     }
+    used = data.size();
+    latin1 = true;
     return out;
+}
+
+}  // namespace
+
+std::string decode(std::span<const std::uint8_t> data, bool truncated) {
+    std::size_t used = 0;
+    bool latin1 = false;
+    return decode_counted(data, truncated, used, latin1);
 }
 
 std::optional<Text> read_text(const std::filesystem::path& file, std::size_t max_bytes) {
@@ -120,7 +136,77 @@ std::optional<Text> read_text(const std::filesystem::path& file, std::size_t max
     if (looks_binary(data)) {
         return std::nullopt;
     }
-    return Text{decode(data, truncated), truncated};
+    Text t;
+    std::size_t used = 0;
+    t.content = decode_counted(data, truncated, used, t.latin1);
+    t.truncated = truncated;
+    if (truncated && !t.content.empty() && t.content.back() == '\r') {
+        // a "\r\n" cut in two would read as two line ends once the rest follows
+        t.content.pop_back();
+        --used;
+    }
+    t.next = used;
+    return t;
+}
+
+TextPiece read_more(const std::filesystem::path& file, std::uint64_t offset, std::size_t max_bytes, bool latin1) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in) {
+        throw std::runtime_error("cannot read " + fs_util::to_utf8(file));
+    }
+    in.seekg(static_cast<std::streamoff>(offset));
+    std::vector<std::uint8_t> data(max_bytes);
+    if (in) {
+        in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(max_bytes));
+    }
+    data.resize(static_cast<std::size_t>(std::max<std::streamsize>(in.gcount(), 0)));
+    in.clear();
+    TextPiece piece;
+    piece.end = data.size() < max_bytes || in.peek() == std::ifstream::traits_type::eof();
+    std::size_t used = data.size();
+    if (!piece.end) {
+        const auto newline = std::find(data.rbegin(), data.rend(), std::uint8_t{'\n'});
+        if (newline != data.rend()) {
+            used = static_cast<std::size_t>(data.rend() - newline);  // just after it
+        } else if (!latin1) {
+            // one long line: don't split a character
+            std::size_t back = 0;
+            while (back < 3 && back < used && (data[used - back - 1] & 0xc0) == 0x80) {
+                ++back;
+            }
+            if (back < used && (data[used - back - 1] & 0xc0) == 0xc0) {
+                used -= back + 1;
+            }
+            if (used > 0 && data[used - 1] == '\r') {
+                --used;
+            }
+        } else if (used > 0 && data[used - 1] == '\r') {
+            --used;
+        }
+        if (used == 0) {
+            used = data.size();  // nothing to hold back: go on regardless
+        }
+    }
+    piece.next = offset + used;
+    const std::string_view bytes(reinterpret_cast<const char*>(data.data()), used);
+    piece.content.reserve(used);
+    if (latin1) {
+        for (const char c : bytes) {
+            text::append(piece.content, static_cast<unsigned char>(c));
+        }
+    } else {
+        std::size_t pos = 0;
+        while (pos < bytes.size()) {
+            const char32_t cp = text::next(bytes, pos);
+            if (cp >= text::kRawByteBase) {
+                text::append(piece.content, U'\uFFFD');
+                piece.lossy = true;
+            } else {
+                text::append(piece.content, cp);
+            }
+        }
+    }
+    return piece;
 }
 
 bool is_markdown(std::string_view extension) {

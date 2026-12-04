@@ -52,6 +52,18 @@ namespace {
 std::mutex g_hook_mutex;
 PreviewWindow::Loader g_hook;
 std::atomic<bool> g_record_loads{false};
+std::atomic<std::size_t> g_piece_bytes{0};  // 0: preview::TEXT_PIECE_BYTES
+std::atomic<std::size_t> g_whole_bytes{0};  // 0: preview::MAX_WHOLE_TEXT_BYTES
+
+std::size_t piece_bytes() {
+    const std::size_t n = g_piece_bytes.load();
+    return n != 0 ? n : preview::TEXT_PIECE_BYTES;
+}
+
+std::size_t whole_bytes() {
+    const std::size_t n = g_whole_bytes.load();
+    return n != 0 ? n : preview::MAX_WHOLE_TEXT_BYTES;
+}
 
 /// What a load hands back: a picture, or the start of a text file; either may be missing.
 struct Loaded {
@@ -220,6 +232,11 @@ void PreviewWindow::record_loads_for_tests(bool on) {
     g_record_loads.store(on);
 }
 
+void PreviewWindow::set_whole_text_limits_for_tests(std::size_t piece, std::size_t whole) {
+    g_piece_bytes.store(piece);
+    g_whole_bytes.store(whole);
+}
+
 void PreviewWindow::set_load_hook(Loader hook) {
     const std::lock_guard lock(g_hook_mutex);
     g_hook = std::move(hook);
@@ -262,6 +279,7 @@ PreviewWindow::PreviewWindow(Services& services, QWidget* owner, DockHost host)
     connect(pane_, &PreviewPane::video_facts_changed, this, &PreviewWindow::show_video_info);
     connect(pane_, &PreviewPane::save_frame_clicked, this, &PreviewWindow::save_frame);
     connect(pane_, &PreviewPane::text_save_clicked, this, &PreviewWindow::save_text);
+    connect(pane_, &PreviewPane::whole_text_clicked, this, &PreviewWindow::read_more);
     // an edit ended: follow the selection again (it may have moved while the edited file stayed)
     connect(pane_, &PreviewPane::edit_ended, this, [this] {
         if (enabled_ && !same(wanted_, shown_)) {
@@ -474,6 +492,70 @@ void PreviewWindow::select(const std::optional<FileEntry>& entry) {
 void PreviewWindow::stop_loading() {
     load_.cancel();
     load_ = JobHandle();
+    more_.cancel();
+    more_ = JobHandle();
+}
+
+void PreviewWindow::read_more() {
+    if (!shown_ || kind_ != preview::Kind::Text || !pane_->more_text() || pane_->editing()) {
+        return;
+    }
+    pane_->set_more_text(true, true);
+    more_lossy_ = false;
+    read_next_piece(generation_.current());
+}
+
+void PreviewWindow::read_next_piece(std::uint64_t gen) {
+    // the job copies what it needs; a piece for another file (or after a reload) is dropped
+    const fs::path path = shown_->path();
+    const std::uint64_t from = more_from_;
+    const bool latin1 = more_latin1_;
+    const std::uint64_t whole = whole_bytes();
+    const auto size = static_cast<std::size_t>(std::min<std::uint64_t>(piece_bytes(), whole - std::min(from, whole)));
+    more_ = services_.jobs.io(
+        [path, from, size, latin1](std::stop_token) {
+            if (size == 0) {
+                preview::TextPiece none;
+                none.next = from;
+                return none;
+            }
+            return preview::read_more(path, from, size, latin1);
+        },
+        [this, gen, from, whole](preview::TextPiece piece) {
+            if (!generation_.is_current(gen)) {
+                return;
+            }
+            more_from_ = piece.next;
+            more_lossy_ = more_lossy_ || piece.lossy;
+            loaded_text_ += piece.content;
+            // the whole file's limit reached with more to come (or, never, a piece that read nothing)
+            const bool capped = !piece.end && (piece.next >= whole || piece.next <= from);
+            QString add = qstr(piece.content);
+            const QString note = capped ? qstr(pv::truncated_note(static_cast<std::size_t>(whole))) : QString();
+            add += note;
+            pane_->append_text(add, more_drop_);
+            more_drop_ = note.size();
+            if (!piece.end && !capped) {
+                read_next_piece(gen);
+                return;
+            }
+            pane_->set_more_text(false);
+            if (piece.end) {
+                // the whole file is here: the quick edit may take it (pieces that weren't UTF-8 couldn't be saved back)
+                const auto refusal = more_lossy_ ? std::optional<std::string>(
+                                                       "Parts of this file aren't valid UTF-8: it can't be edited here.")
+                                                 : preview::edit_refusal(loaded_text_, false);
+                pane_->set_editable(!refusal, refusal ? qstr(*refusal) : QString());
+            }
+        },
+        [this, gen](const std::string& error) {
+            if (generation_.is_current(gen)) {
+                const QString note = qstr("\n\n\xE2\x80\xA6 (the rest can't be read: " + error + ")");
+                pane_->append_text(note, more_drop_);
+                more_drop_ = note.size();
+                pane_->set_more_text(true);  // Show all tries again
+            }
+        });
 }
 
 void PreviewWindow::show_info(const FileEntry& e, const std::string& reason) {
@@ -635,6 +717,13 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                                          ? std::optional<std::string>("A Word document can't be edited here.")
                                          : preview::edit_refusal(loaded.text->content, loaded.text->truncated);
                 pane_->set_editable(!refusal, refusal ? qstr(*refusal) : QString());
+                // a long text file: its start shows, "Show all" reads the rest (C++ only)
+                if (loaded.text->truncated && loaded.html.empty() && !mail) {
+                    more_from_ = loaded.text->next;
+                    more_latin1_ = loaded.text->latin1;
+                    more_drop_ = qstr(pv::truncated_note()).size();
+                    pane_->set_more_text(true);
+                }
             }
         },
         [this, gen, e](const std::string& error) {
@@ -698,7 +787,7 @@ void PreviewWindow::save_text(const QString& edited) {
     save_text_ = services_.jobs.io(
         [path, loaded, text](std::stop_token stop) {
             // a file that grew past what the preview reads has changed: twice the limit is enough to tell
-            const auto file = read_whole(path, 2 * preview::MAX_TEXT_BYTES, stop);
+            const auto file = read_whole(path, 2 * preview::MAX_WHOLE_TEXT_BYTES, stop);
             if (!file) {
                 throw std::runtime_error("The file changed since it was opened. Open it again to see the new version.");
             }

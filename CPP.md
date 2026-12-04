@@ -509,7 +509,11 @@ button and F3 again switch it off. A selection change waits 120 ms (arrow keys t
 item); a new load cancels the one before. Pictures come from `img::decode` at 4096 px (Photoshop, JPEG 2000 and Netpbm
 at 2048), never enlarged and fitted to the pane until the user zooms; Ctrl+wheel and the buttons (Zoom out/in, Fit, 100%)
 zoom, a drag on the picture pans (the C++ app has no pan arrows: removed on request, Java still has them); text (UTF-8 then Latin-1, 256 KB, binary refused) zooms
-by font size. Folders, binary files and pictures a decoder cannot show give a message with the name, type and size.
+by font size. A longer text says it was cut, and its **Show all** button (C++ only) reads the rest in the background,
+4 MB at a time (`preview::read_more`: pieces end at a line end and keep the start's encoding), up to 64 MB with a note
+past that; each piece is added where the text ends while the scroll position, the cursor, the line filter and the find
+bar's current match stay; the quick edit is offered once the whole file is in. A new file or a reload drops the pieces
+(generation); tests make the sizes small with `PreviewWindow::set_whole_text_limits_for_tests`. Folders, binary files and pictures a decoder cannot show give a message with the name, type and size.
 Showing the window hands the activation back to the main window and keys pressed in it go on to the file list.
 - **Layers**: toolkit-free `core/preview_zoom` (limits, steps, fit, decode sides, messages) over `core/preview_text`;
   Qt `ui/preview_pane` (the content: a message, a picture or text, and the buttons), `ui/preview_window` (the window,

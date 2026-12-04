@@ -377,6 +377,11 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
                                    QStringLiteral("preview-markdown"));
     markdown_button_->setCheckable(true);  // checked: rendered
     row->addWidget(markdown_button_);
+    whole_text_ = make_button("mdi2f-file-document-outline", QStringLiteral("Show the whole file"),
+                              QStringLiteral("preview-whole-text"));
+    whole_text_->setText(QStringLiteral("Show all"));
+    whole_text_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);  // the one tool that says what it does
+    row->addWidget(whole_text_);
     edit_button_ = make_button("mdi2p-pencil-outline", QStringLiteral("Edit"), QStringLiteral("preview-edit"));
     row->addWidget(edit_button_);
     text_save_ = make_button("mdi2c-content-save", QStringLiteral("Save (Ctrl+S)"), QStringLiteral("preview-text-save"));
@@ -434,6 +439,11 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
     highlighter_ = new TextHighlighter(text_->document());
     connect(colours_button_, &QToolButton::toggled, this, [this](bool on) { set_colours(on); });
     connect(edit_button_, &QToolButton::clicked, this, [this] { start_edit(); });
+    connect(whole_text_, &QToolButton::clicked, this, [this] {
+        if (more_text_ && !reading_more_) {
+            emit whole_text_clicked();
+        }
+    });
     connect(text_save_, &QToolButton::clicked, this, [this] {
         if (editing_ && !saving_text_) {
             emit text_save_clicked(edited_text());
@@ -618,6 +628,10 @@ void PreviewPane::update_image_tools() {
                              ? QStringLiteral("%1 colours").arg(QString::fromUtf8(syntax::name(*language_)))
                              : QStringLiteral("Colours");
     colours_button_->setToolTip(what + (colours_ ? QStringLiteral(": on") : QStringLiteral(": off")));
+    whole_text_->setVisible((text || content_ == Content::Markdown) && more_text_ && !editing_);
+    whole_text_->setEnabled(!reading_more_);
+    whole_text_->setToolTip(reading_more_ ? QStringLiteral("Reading the rest of the file\u2026")
+                                          : QStringLiteral("Show the whole file"));
     edit_button_->setVisible(text && !editing_);
     edit_button_->setEnabled(editable_);
     edit_button_->setToolTip(!editable_ ? (edit_why_not_.isEmpty() ? QStringLiteral("This file can't be edited here")
@@ -911,12 +925,7 @@ void PreviewPane::find(const QString& term) {
     matches_.clear();
     current_match_ = -1;
     if (content_ == Content::Text && !term.isEmpty()) {
-        constexpr std::size_t MAX_MATCHES = 10000;
-        const QString all = text_->toPlainText();
-        for (qsizetype at = all.indexOf(term, 0, Qt::CaseInsensitive); at >= 0 && matches_.size() < MAX_MATCHES;
-             at = all.indexOf(term, at + term.size(), Qt::CaseInsensitive)) {
-            matches_.emplace_back(static_cast<int>(at), static_cast<int>(term.size()));
-        }
+        collect_matches(term);
     }
     mark_matches();
     if (!matches_.empty()) {
@@ -971,6 +980,10 @@ void PreviewPane::select_match(int index) {
         text_->setTextCursor(c);
         text_->ensureCursorVisible();
     }
+    select_match_count();
+}
+
+void PreviewPane::select_match_count() {
     const bool term = !find_field_->text().isEmpty();
     find_count_->setText(!term ? QString()
                          : matches_.empty() ? QStringLiteral("No matches")
@@ -1280,6 +1293,85 @@ void PreviewPane::finish_edit(const QString& saved) {
     emit edit_ended();
 }
 
+void PreviewPane::set_more_text(bool more, bool reading) {
+    more_text_ = more;
+    reading_more_ = more && reading;
+    update_image_tools();
+}
+
+void PreviewPane::append_text(const QString& more, qsizetype drop) {
+    if ((content_ != Content::Text && content_ != Content::Markdown) || editing_) {
+        return;
+    }
+    drop = std::clamp<qsizetype>(drop, 0, full_text_.size());
+    full_text_.chop(drop);
+    full_text_ += more;
+    working_ = full_text_;
+    if (markdown_ && !document_) {
+        QScrollBar* bar = markdown_view_->verticalScrollBar();
+        const int at = bar->value();
+        markdown_view_->document()->setMarkdown(full_text_, QTextDocument::MarkdownDialectGitHub);
+        bar->setValue(at);
+    }
+    // what the reader sees stays put
+    const int h = text_->horizontalScrollBar()->value();
+    const int v = text_->verticalScrollBar()->value();
+    const int anchor = text_->textCursor().anchor();
+    const int position = text_->textCursor().position();
+    const int match = current_match_;
+    if (view_filtered_) {
+        apply_line_filter();  // the new lines that match join the view
+    } else {
+        QTextDocument* doc = text_->document();
+        const bool undo = doc->isUndoRedoEnabled();
+        doc->setUndoRedoEnabled(false);  // nobody undoes reading
+        QTextCursor end(doc);
+        end.movePosition(QTextCursor::End);
+        if (drop > 0) {
+            end.movePosition(QTextCursor::Left, QTextCursor::KeepAnchor, static_cast<int>(drop));
+        }
+        end.insertText(more);  // replaces the note
+        doc->setUndoRedoEnabled(undo);
+        doc->setModified(false);
+        if (find_open()) {
+            refresh_matches();
+        }
+    }
+    const int last = text_->document()->characterCount() - 1;
+    QTextCursor c(text_->document());
+    c.setPosition(std::clamp(anchor, 0, last));
+    c.setPosition(std::clamp(position, 0, last), QTextCursor::KeepAnchor);
+    text_->setTextCursor(c);
+    if (match >= 0 && match < static_cast<int>(matches_.size())) {
+        current_match_ = match;
+        select_match_count();
+    }
+    text_->horizontalScrollBar()->setValue(h);
+    text_->verticalScrollBar()->setValue(v);
+}
+
+void PreviewPane::collect_matches(const QString& term) {
+    constexpr std::size_t MAX_MATCHES = 10000;
+    const QString all = text_->toPlainText();
+    for (qsizetype at = all.indexOf(term, 0, Qt::CaseInsensitive); at >= 0 && matches_.size() < MAX_MATCHES;
+         at = all.indexOf(term, at + term.size(), Qt::CaseInsensitive)) {
+        matches_.emplace_back(static_cast<int>(at), static_cast<int>(term.size()));
+    }
+}
+
+void PreviewPane::refresh_matches() {
+    const QString term = find_field_->text();
+    matches_.clear();
+    if (!term.isEmpty()) {
+        collect_matches(term);
+    }
+    if (current_match_ >= static_cast<int>(matches_.size())) {
+        current_match_ = -1;
+    }
+    mark_matches();
+    select_match_count();
+}
+
 void PreviewPane::reset_text_file() {
     const bool was_editing = editing_;
     editing_ = false;
@@ -1290,6 +1382,8 @@ void PreviewPane::reset_text_file() {
     language_ = nullptr;
     full_text_.clear();
     working_.clear();
+    more_text_ = false;
+    reading_more_ = false;
     view_filtered_ = false;
     view_lines_.clear();
     view_shown_.clear();
