@@ -19,6 +19,7 @@
 #include <fstream>
 #include <limits>
 #include <mutex>
+#include <utility>
 
 #include "core/formats.h"
 #include <charconv>
@@ -54,6 +55,7 @@ PreviewWindow::Loader g_hook;
 std::atomic<bool> g_record_loads{false};
 std::atomic<std::size_t> g_piece_bytes{0};  // 0: preview::TEXT_PIECE_BYTES
 std::atomic<std::size_t> g_whole_bytes{0};  // 0: preview::MAX_WHOLE_TEXT_BYTES
+std::atomic<bool> g_hold_pieces{false};
 
 std::size_t piece_bytes() {
     const std::size_t n = g_piece_bytes.load();
@@ -237,6 +239,16 @@ void PreviewWindow::set_whole_text_limits_for_tests(std::size_t piece, std::size
     g_whole_bytes.store(whole);
 }
 
+void PreviewWindow::hold_pieces_for_tests(bool hold) {
+    g_hold_pieces.store(hold);
+}
+
+void PreviewWindow::resume_pieces_for_tests() {
+    if (const auto gen = std::exchange(held_piece_, std::nullopt)) {
+        read_next_piece(*gen);
+    }
+}
+
 void PreviewWindow::set_load_hook(Loader hook) {
     const std::lock_guard lock(g_hook_mutex);
     g_hook = std::move(hook);
@@ -279,7 +291,6 @@ PreviewWindow::PreviewWindow(Services& services, QWidget* owner, DockHost host)
     connect(pane_, &PreviewPane::video_facts_changed, this, &PreviewWindow::show_video_info);
     connect(pane_, &PreviewPane::save_frame_clicked, this, &PreviewWindow::save_frame);
     connect(pane_, &PreviewPane::text_save_clicked, this, &PreviewWindow::save_text);
-    connect(pane_, &PreviewPane::whole_text_clicked, this, &PreviewWindow::read_more);
     // an edit ended: follow the selection again (it may have moved while the edited file stayed)
     connect(pane_, &PreviewPane::edit_ended, this, [this] {
         if (enabled_ && !same(wanted_, shown_)) {
@@ -496,16 +507,14 @@ void PreviewWindow::stop_loading() {
     more_ = JobHandle();
 }
 
-void PreviewWindow::read_more() {
-    if (!shown_ || kind_ != preview::Kind::Text || !pane_->more_text() || pane_->editing()) {
+void PreviewWindow::read_next_piece(std::uint64_t gen) {
+    if (!shown_ || !generation_.is_current(gen)) {
         return;
     }
-    pane_->set_more_text(true, true);
-    more_lossy_ = false;
-    read_next_piece(generation_.current());
-}
-
-void PreviewWindow::read_next_piece(std::uint64_t gen) {
+    if (g_hold_pieces.load()) {
+        held_piece_ = gen;
+        return;
+    }
     // the job copies what it needs; a piece for another file (or after a reload) is dropped
     const fs::path path = shown_->path();
     const std::uint64_t from = more_from_;
@@ -531,7 +540,9 @@ void PreviewWindow::read_next_piece(std::uint64_t gen) {
             // the whole file's limit reached with more to come (or, never, a piece that read nothing)
             const bool capped = !piece.end && (piece.next >= whole || piece.next <= from);
             QString add = qstr(piece.content);
-            const QString note = capped ? qstr(pv::truncated_note(static_cast<std::size_t>(whole))) : QString();
+            const QString note = capped      ? qstr(pv::truncated_note(static_cast<std::size_t>(whole)))
+                                 : piece.end ? QString()
+                                             : qstr(pv::reading_note());
             add += note;
             pane_->append_text(add, more_drop_);
             more_drop_ = note.size();
@@ -539,7 +550,6 @@ void PreviewWindow::read_next_piece(std::uint64_t gen) {
                 read_next_piece(gen);
                 return;
             }
-            pane_->set_more_text(false);
             if (piece.end) {
                 // the whole file is here: the quick edit may take it (pieces that weren't UTF-8 couldn't be saved back)
                 const auto refusal = more_lossy_ ? std::optional<std::string>(
@@ -553,7 +563,6 @@ void PreviewWindow::read_next_piece(std::uint64_t gen) {
                 const QString note = qstr("\n\n\xE2\x80\xA6 (the rest can't be read: " + error + ")");
                 pane_->append_text(note, more_drop_);
                 more_drop_ = note.size();
-                pane_->set_more_text(true);  // Show all tries again
             }
         });
 }
@@ -699,7 +708,11 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                 kind_ = preview::Kind::Text;
                 loaded_text_ = loaded.text->content;
                 std::string content = loaded.text->content;
-                if (loaded.text->truncated) {
+                // a long text file: its start shows now, the rest is read after it (C++ only)
+                const bool more = loaded.text->truncated && loaded.html.empty() && !mail;
+                if (more) {
+                    content += pv::reading_note();
+                } else if (loaded.text->truncated) {
                     content += pv::truncated_note();
                 }
                 if (!loaded.html.empty()) {
@@ -716,13 +729,16 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                                      : !loaded.html.empty()
                                          ? std::optional<std::string>("A Word document can't be edited here.")
                                          : preview::edit_refusal(loaded.text->content, loaded.text->truncated);
-                pane_->set_editable(!refusal, refusal ? qstr(*refusal) : QString());
-                // a long text file: its start shows, "Show all" reads the rest (C++ only)
-                if (loaded.text->truncated && loaded.html.empty() && !mail) {
+                if (more) {
+                    pane_->set_editable(false, QStringLiteral("The file is still being read"));
                     more_from_ = loaded.text->next;
                     more_latin1_ = loaded.text->latin1;
-                    more_drop_ = qstr(pv::truncated_note()).size();
-                    pane_->set_more_text(true);
+                    more_lossy_ = false;
+                    more_drop_ = qstr(pv::reading_note()).size();
+                    held_piece_.reset();
+                    read_next_piece(gen);
+                } else {
+                    pane_->set_editable(!refusal, refusal ? qstr(*refusal) : QString());
                 }
             }
         },

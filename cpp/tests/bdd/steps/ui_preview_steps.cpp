@@ -306,14 +306,13 @@ const fileem::bdd::Step long_text("a file {string} of {int} bytes of text", [](W
     write_file(w.path(a.str(0)), text);
 });
 
-const fileem::bdd::Step cut_text("the preview shows the first 256 KB and says the text was cut", [](World& w, const StepArgs&) {
+const fileem::bdd::Step whole_text("the preview shows all of {string}", [](World& w, const StepArgs& a) {
     Driver& d = w.app();
-    expect(d.wait_until([&] { return pane(w).content() == PreviewPane::Content::Text; }), "no text is shown");
-    const std::string text = fileem::ui::utf8(pane(w).text());
-    const std::string note = fileem::preview_view::truncated_note();
-    expect(text.size() == 256 * 1024 + note.size(), "the text has " + std::to_string(text.size()) + " bytes");
-    expect(text.compare(text.size() - note.size(), note.size(), note) == 0, "the note is missing");
-    expect(note.find("256 KB") != std::string::npos, "the note does not name the 256 KB");
+    const std::string file = read_whole_file(w.path(a.str(0)));
+    expect(file.size() > 256 * 1024, "the file is not longer than the first read");
+    expect(d.wait_until([&] { return fileem::ui::utf8(pane(w).text()) == file; }),
+           "the text shown has " + std::to_string(fileem::ui::utf8(pane(w).text()).size()) + " of " +
+               std::to_string(file.size()) + " bytes");
 });
 
 // ---- quick selection ----

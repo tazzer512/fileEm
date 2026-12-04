@@ -75,7 +75,7 @@ build/linux-gcc-debug/src/app/fileem [FOLDER]
   resizable window, or **docked** as a pane on the right of the main window (the dock button in its
   header switches; drag the divider to size it). Images (also Photoshop files and camera raw photos)
   with zoom in / out, fit, 100% and pan buttons (or drag, Ctrl+wheel to zoom), text documents (the
-  first 256 KB, **Show all** for the rest up to 64 MB; zoom changes the font), and details for folders and other files. It loads in the
+  whole file up to 64 MB, its start first and the rest read after it; zoom changes the font), and details for folders and other files. It loads in the
   background, so browsing stays instant; quick selection changes only load the last one. Closing it
   (or F3 / Escape) switches it off; whether it's on, docked, its size and position are remembered.
   It also plays videos (a paused frame saves as a picture), shows PDFs, Outlook messages and 3MF models (a 3D view

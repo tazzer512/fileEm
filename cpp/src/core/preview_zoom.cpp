@@ -48,6 +48,10 @@ std::string no_picture_reason(preview::Kind kind) {
     }
 }
 
+std::string reading_note() {
+    return "\n\n\xE2\x80\xA6 (reading the rest of the file)";
+}
+
 std::string truncated_note(std::size_t shown) {
     return "\n\n\xE2\x80\xA6 (only the first " + formats::size(static_cast<std::int64_t>(shown)) +
            " is shown)";

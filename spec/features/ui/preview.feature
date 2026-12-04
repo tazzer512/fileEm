@@ -64,11 +64,11 @@ Feature: The preview pane
     Then the preview shows the folder's details
 
   @new
-  Scenario: Long text says it was cut
+  Scenario: Long text is shown whole, the rest read after its start
     Given a file "long.txt" of 400000 bytes of text
     And fileEm is showing <tmp> with the preview on
     When I select "long.txt"
-    Then the preview shows the first 256 KB and says the text was cut
+    Then the preview shows all of "long.txt"
 
   @java:MainWindowUiTest.quickSelectionChangesOnlyLoadTheLastOne
   Scenario: Quick selection changes load only the last one

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -98,6 +99,12 @@ inline std::vector<std::string> expand_range(const std::string& first, const std
         out.push_back(prefix + digits + suffix);
     }
     return out;
+}
+
+/// A whole file's bytes (empty when it can't be read).
+inline std::string read_whole_file(const std::filesystem::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
 inline void write_file(const std::filesystem::path& p, const std::string& text) {

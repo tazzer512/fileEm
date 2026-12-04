@@ -146,6 +146,8 @@ struct Fixture {
     }
     ~Fixture() {
         ui::PreviewWindow::set_load_hook(nullptr);
+        ui::PreviewWindow::set_whole_text_limits_for_tests(0, 0);
+        ui::PreviewWindow::hold_pieces_for_tests(false);
         ui::PreviewWindow::record_loads_for_tests(false);
     }
     void start() {
@@ -1094,6 +1096,8 @@ TEST_CASE("switching the preview off or quitting asks before an unsaved edit is 
 TEST_CASE("only whole text files with one kind of line end can be edited; Latin-1 stays Latin-1",
           "[ui][qt][preview][edit]") {
     Fixture f;
+    // big.txt is longer than the whole file's limit: never all of it is read (Fixture resets the limit)
+    ui::PreviewWindow::set_whole_text_limits_for_tests(0, preview::MAX_TEXT_BYTES + 5);
     write(f.dir / "mixed.txt", "a\r\nb\n");
     write(f.dir / "big.txt", std::string(preview::MAX_TEXT_BYTES + 10, 'x'));
     write(f.dir / "latin.txt", "caf\xE9\n");
@@ -1108,7 +1112,8 @@ TEST_CASE("only whole text files with one kind of line end can be edited; Latin-
     CHECK(edit->toolTip().contains(QStringLiteral("different ways")));
 
     f.select("big.txt");
-    REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("xxx")); }));
+    const QString cut = QString::fromStdString(pv::truncated_note(preview::MAX_TEXT_BYTES + 5));
+    REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("xxx")) && f.pane().text().endsWith(cut); }));
     CHECK_FALSE(edit->isEnabled());
 
     f.select("latin.txt");
@@ -1990,7 +1995,7 @@ TEST_CASE("the preview's 3D view draws in its own child window: the app's window
     CHECK(preview_window.destroyed == 0);
 }
 
-// ---- "Show all": the rest of a long text (C++ only) ----
+// ---- the rest of a long text, read after its start (C++ only) ----
 
 namespace {
 
@@ -2008,37 +2013,33 @@ struct WholeTextLimits {
     WholeTextLimits(std::size_t piece, std::size_t whole) {
         ui::PreviewWindow::set_whole_text_limits_for_tests(piece, whole);
     }
-    ~WholeTextLimits() { ui::PreviewWindow::set_whole_text_limits_for_tests(0, 0); }
+    ~WholeTextLimits() {
+        ui::PreviewWindow::set_whole_text_limits_for_tests(0, 0);
+        ui::PreviewWindow::hold_pieces_for_tests(false);
+    }
 };
 
 }  // namespace
 
-TEST_CASE("a long text shows its start; Show all adds the rest piece by piece and the view stays put (C++ only)",
+TEST_CASE("a long text shows its start, then the rest piece by piece while the view stays put (C++ only)",
           "[ui][qt][preview][whole-text]") {
     Fixture f;
     const WholeTextLimits limits(100 * 1024, 0);  // several pieces after the first 256 KB
+    ui::PreviewWindow::hold_pieces_for_tests(true);
     const std::string content = long_text(700 * 1024);
     write(f.dir / "long.txt", content);
-    write(f.dir / "short.txt", "short\n");
     f.start();
     f.on();
-    QToolButton* all = f.pane().button(QStringLiteral("preview-whole-text"));
     QToolButton* edit = f.pane().button(QStringLiteral("preview-edit"));
-    REQUIRE(all != nullptr);
-
-    f.select("short.txt");
-    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("short\n"); }));
-    CHECK_FALSE(all->isVisibleTo(&f.pane()));  // a whole file needs no button
 
     f.select("long.txt");
     REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("line 0")); }));
-    const QString note = QString::fromStdString(pv::truncated_note());
-    CHECK(f.pane().text().endsWith(note));
-    REQUIRE(all->isVisibleTo(&f.pane()));
-    CHECK(all->isEnabled());
+    const QString reading = QString::fromStdString(pv::reading_note());
+    CHECK(f.pane().text().endsWith(reading));  // it says the rest is coming
     CHECK_FALSE(edit->isEnabled());
+    CHECK(edit->toolTip().contains(QStringLiteral("still being read")));
 
-    // the find bar on a term, the reader somewhere in the text
+    // the find bar on a term, the reader somewhere in the text, before the rest comes
     f.pane().button(QStringLiteral("preview-find"))->click();
     QTest::keyClicks(f.pane().find_field(), QStringLiteral("needle"));
     const int before = f.pane().find_matches();
@@ -2048,16 +2049,18 @@ TEST_CASE("a long text shows its start; Show all adds the rest piece by piece an
     CHECK(current == 2);
     auto* text = f.pane().findChild<QPlainTextEdit*>(QStringLiteral("preview-text"));
     const int scrolled = text->verticalScrollBar()->value();
+    CHECK(scrolled > 0);
     const QString selected = f.pane().selected_text();
 
-    all->click();
-    REQUIRE(wait_for([&] { return !all->isVisibleTo(&f.pane()); }, 20000));
-    CHECK(f.pane().text() == QString::fromStdString(content));  // every piece, nothing twice, the note gone
+    ui::PreviewWindow::hold_pieces_for_tests(false);
+    f.preview().resume_pieces_for_tests();
+    REQUIRE(wait_for([&] { return f.pane().text() == QString::fromStdString(content); }, 20000));
+    // every piece, nothing twice, the note gone; the view as it was
     CHECK(text->verticalScrollBar()->value() == scrolled);
     CHECK(f.pane().selected_text() == selected);
     CHECK(f.pane().find_current() == current);
     CHECK(f.pane().find_matches() > before);  // the needles of the rest
-    CHECK(edit->isEnabled());  // now the whole file is here
+    CHECK(edit->isEnabled());                 // now the whole file is here
     CHECK_FALSE(text->document()->isUndoAvailable());
 
     // the quick edit saves the whole file
@@ -2069,11 +2072,32 @@ TEST_CASE("a long text shows its start; Show all adds the rest piece by piece an
     CHECK(read_all(f.dir / "long.txt") == "top\n" + content);
 }
 
-TEST_CASE("Show all stops at the whole file's limit and says so; Latin-1 and CRLF read on as they began (C++ only)",
+TEST_CASE("another file drops the rest of a long text still being read (C++ only)", "[ui][qt][preview][whole-text]") {
+    Fixture f;
+    const WholeTextLimits limits(64 * 1024, 0);
+    ui::PreviewWindow::hold_pieces_for_tests(true);
+    write(f.dir / "long.txt", long_text(500 * 1024));
+    write(f.dir / "short.txt", "short\n");
+    f.start();
+    f.on();
+    f.select("long.txt");
+    REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("line 0")); }));
+    f.select("short.txt");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("short\n"); }));
+    ui::PreviewWindow::hold_pieces_for_tests(false);
+    f.preview().resume_pieces_for_tests();  // the long file's next piece: not for what shows now
+    for (int i = 0; i < 10; ++i) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    CHECK(f.pane().text() == QStringLiteral("short\n"));
+}
+
+TEST_CASE("a long text stops at the whole file's limit and says so; Latin-1 and CRLF read on as they began (C++ only)",
           "[ui][qt][preview][whole-text]") {
     Fixture f;
     const WholeTextLimits limits(64 * 1024, 400 * 1024);
-    write(f.dir / "huge.txt", long_text(900 * 1024));
+    const std::string huge = long_text(900 * 1024);
+    write(f.dir / "huge.txt", huge);
     // Latin-1 (the é as one byte) with "\r\n" lines, one of them split by the first 256 KB
     std::string latin;
     for (const char c : long_text(300 * 1024, true)) {
@@ -2090,29 +2114,21 @@ TEST_CASE("Show all stops at the whole file's limit and says so; Latin-1 and CRL
     write(f.dir / "latin.txt", latin);
     f.start();
     f.on();
-    QToolButton* all = f.pane().button(QStringLiteral("preview-whole-text"));
     QToolButton* edit = f.pane().button(QStringLiteral("preview-edit"));
 
     f.select("huge.txt");
-    REQUIRE(wait_for([&] { return all->isVisibleTo(&f.pane()); }));
-    all->click();
-    REQUIRE(wait_for([&] { return !all->isVisibleTo(&f.pane()); }, 20000));
     const QString limit_note = QString::fromStdString(pv::truncated_note(400 * 1024));
     CHECK(limit_note.contains(QStringLiteral("400 KB")));
-    const QString shown = f.pane().text();
-    REQUIRE(shown.endsWith(limit_note));
-    const QString body = shown.chopped(limit_note.size());
-    CHECK(QString::fromStdString(long_text(900 * 1024)).startsWith(body));
+    REQUIRE(wait_for([&] { return f.pane().text().endsWith(limit_note); }, 20000));
+    const QString body = f.pane().text().chopped(limit_note.size());
+    CHECK(QString::fromStdString(huge).startsWith(body));
     CHECK(body.toUtf8().size() <= 400 * 1024);
     CHECK(body.toUtf8().size() > 390 * 1024);
     CHECK_FALSE(edit->isEnabled());  // not the whole file
 
     f.select("latin.txt");
-    REQUIRE(wait_for([&] { return all->isVisibleTo(&f.pane()); }));
-    all->click();
-    REQUIRE(wait_for([&] { return !all->isVisibleTo(&f.pane()); }, 20000));
     QString expected = QString::fromLatin1(latin.data(), static_cast<qsizetype>(latin.size()));
     expected.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));  // one line end each, also the split one
-    CHECK(f.pane().text() == expected);
+    REQUIRE(wait_for([&] { return f.pane().text() == expected; }, 20000));
     CHECK(edit->isEnabled());
 }

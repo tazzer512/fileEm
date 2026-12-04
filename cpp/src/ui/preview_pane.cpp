@@ -377,11 +377,6 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
                                    QStringLiteral("preview-markdown"));
     markdown_button_->setCheckable(true);  // checked: rendered
     row->addWidget(markdown_button_);
-    whole_text_ = make_button("mdi2f-file-document-outline", QStringLiteral("Show the whole file"),
-                              QStringLiteral("preview-whole-text"));
-    whole_text_->setText(QStringLiteral("Show all"));
-    whole_text_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);  // the one tool that says what it does
-    row->addWidget(whole_text_);
     edit_button_ = make_button("mdi2p-pencil-outline", QStringLiteral("Edit"), QStringLiteral("preview-edit"));
     row->addWidget(edit_button_);
     text_save_ = make_button("mdi2c-content-save", QStringLiteral("Save (Ctrl+S)"), QStringLiteral("preview-text-save"));
@@ -439,11 +434,6 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
     highlighter_ = new TextHighlighter(text_->document());
     connect(colours_button_, &QToolButton::toggled, this, [this](bool on) { set_colours(on); });
     connect(edit_button_, &QToolButton::clicked, this, [this] { start_edit(); });
-    connect(whole_text_, &QToolButton::clicked, this, [this] {
-        if (more_text_ && !reading_more_) {
-            emit whole_text_clicked();
-        }
-    });
     connect(text_save_, &QToolButton::clicked, this, [this] {
         if (editing_ && !saving_text_) {
             emit text_save_clicked(edited_text());
@@ -628,10 +618,6 @@ void PreviewPane::update_image_tools() {
                              ? QStringLiteral("%1 colours").arg(QString::fromUtf8(syntax::name(*language_)))
                              : QStringLiteral("Colours");
     colours_button_->setToolTip(what + (colours_ ? QStringLiteral(": on") : QStringLiteral(": off")));
-    whole_text_->setVisible((text || content_ == Content::Markdown) && more_text_ && !editing_);
-    whole_text_->setEnabled(!reading_more_);
-    whole_text_->setToolTip(reading_more_ ? QStringLiteral("Reading the rest of the file\u2026")
-                                          : QStringLiteral("Show the whole file"));
     edit_button_->setVisible(text && !editing_);
     edit_button_->setEnabled(editable_);
     edit_button_->setToolTip(!editable_ ? (edit_why_not_.isEmpty() ? QStringLiteral("This file can't be edited here")
@@ -1293,12 +1279,6 @@ void PreviewPane::finish_edit(const QString& saved) {
     emit edit_ended();
 }
 
-void PreviewPane::set_more_text(bool more, bool reading) {
-    more_text_ = more;
-    reading_more_ = more && reading;
-    update_image_tools();
-}
-
 void PreviewPane::append_text(const QString& more, qsizetype drop) {
     if ((content_ != Content::Text && content_ != Content::Markdown) || editing_) {
         return;
@@ -1382,8 +1362,6 @@ void PreviewPane::reset_text_file() {
     language_ = nullptr;
     full_text_.clear();
     working_.clear();
-    more_text_ = false;
-    reading_more_ = false;
     view_filtered_ = false;
     view_lines_.clear();
     view_shown_.clear();

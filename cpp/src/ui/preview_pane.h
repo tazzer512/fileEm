@@ -71,10 +71,7 @@ public:
     void show_markdown(const QString& source);
     /// A document shown as rich text (C++ only: a Word document's HTML), with the same button to its plain text.
     void show_document(const QString& html, const QString& plain);
-    // ---- the rest of a long text (C++ only): only its start shows at first ----
-    /// The shown text was cut: the "Show the whole file" button shows (`more`), disabled while the rest is read.
-    void set_more_text(bool more, bool reading = false);
-    bool more_text() const { return more_text_; }
+    // ---- the rest of a long text (C++ only): its start shows first, the rest is added as it is read ----
     /// The next piece of the shown text, after dropping its last `drop` characters (the note that it was cut). What
     /// the reader sees stays where it is: the scroll position, the cursor, the find bar's current match.
     void append_text(const QString& more, qsizetype drop);
@@ -231,8 +228,6 @@ signals:
     void text_save_clicked(const QString& text);
     /// The edit ended (saved, cancelled or discarded): the preview may follow the selection again.
     void edit_ended();
-    /// "Show the whole file" (C++ only).
-    void whole_text_clicked();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -297,9 +292,6 @@ private:
     const syntax::Language* language_ = nullptr;
     bool colours_ = true;
     void update_highlighter();
-    QToolButton* whole_text_ = nullptr;  // "Show the whole file" (C++ only)
-    bool more_text_ = false;
-    bool reading_more_ = false;
     QToolButton* edit_button_ = nullptr;
     QToolButton* text_save_ = nullptr;
     QToolButton* edit_cancel_ = nullptr;
