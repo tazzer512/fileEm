@@ -145,6 +145,10 @@ public:
     /// "Copy path": the paths as text on the clipboard, one per line.
     void copy_paths(const std::vector<std::filesystem::path>& paths);
     void open_terminal(const std::filesystem::path& dir);
+    /// "Run command…" (C++ only): asks for a command and runs it in `dir` with `files` as its arguments, in the
+    /// background or in a terminal (the box is remembered, session `run.terminal`; the commands are `run.history.<i>`).
+    void run_command(const std::filesystem::path& dir, const std::vector<std::filesystem::path>& files);
+    SearchHistory& run_history() { return *run_history_; }
     /// Tab / Shift+Tab: the focus goes round the tree, the files and the second side's files (when it shows).
     void cycle_focus(bool back);
     void reveal(const std::filesystem::path& p);
@@ -343,6 +347,7 @@ private:
     std::vector<QPointer<PropertiesWindow>> properties_;
     std::vector<QPointer<SearchWindow>> searches_;
     std::unique_ptr<SearchHistory> search_history_;
+    std::unique_ptr<SearchHistory> run_history_;
     std::unique_ptr<RecentFiles> recent_;
     /// The desktop's recent files as last read (platform/recent_system, in a job), merged into the section.
     std::vector<RecentEntry> system_recent_;

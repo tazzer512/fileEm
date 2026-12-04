@@ -12,6 +12,8 @@
 #include "platform/process.h"
 #include "temp_dir.h"
 
+using fileem::testing::TempDir;
+
 using namespace fileem;
 using namespace fileem::platform;
 namespace fs = std::filesystem;
@@ -56,6 +58,10 @@ public:
     std::vector<fs::path> opened() {
         const std::lock_guard l(mutex_);
         return opened_;
+    }
+    std::vector<fs::path> cwds() {
+        const std::lock_guard l(mutex_);
+        return cwds_;
     }
 
 private:
@@ -178,4 +184,106 @@ TEST_CASE("theRealLauncherDoesNotNeedAShellForOddNames", "[platform][shell]") {
     CHECK(!system_launcher().start({"fileem-no-such-program"}, {}).empty());
     const auto slow = system_launcher().run({"sleep", "5"}, std::chrono::milliseconds(100));
     CHECK(slow.timed_out);
+}
+
+// ---- Run command (C++ only) ----
+
+TEST_CASE("a typed command gets the selection as \"$@\" unless it names its arguments itself", "[platform][shell]") {
+    CHECK(Shell::run_script("  gimp ", true) == "gimp \"$@\"");
+    CHECK(Shell::run_script("gimp", false) == "gimp");
+    CHECK(Shell::run_script("bash", false) == "bash");
+    CHECK(Shell::run_script("cp \"$1\" /tmp", true) == "cp \"$1\" /tmp");
+    CHECK(Shell::run_script("for f in \"$@\"; do echo \"$f\"; done", true) == "for f in \"$@\"; do echo \"$f\"; done");
+    CHECK(Shell::run_script("echo ${2}", true) == "echo ${2}");
+    CHECK(Shell::run_script("echo $*", true) == "echo $*");
+    CHECK(Shell::run_script("echo $HOME", true) == "echo $HOME \"$@\"");  // $H is no argument
+    CHECK(Shell::run_script("echo $0", true) == "echo $0 \"$@\"");
+    CHECK(Shell::sh_command("x \"$@\"", {"/a b/c", "/d"}) ==
+          std::vector<std::string>{"/bin/sh", "-c", "x \"$@\"", "fileem", "/a b/c", "/d"});
+    CHECK(Shell::sh_quote("it's") == "'it'\\''s'");
+}
+
+TEST_CASE("file names reach a typed command as arguments, never as shell code", "[platform][shell]") {
+    TempDir dir;
+    const fs::path trap = dir / "pwned";
+    const std::vector<fs::path> files{dir / "a b", dir / ("$(touch " + trap.string() + ")"), dir / "it's;\"x\"`id`"};
+    const auto plain = system_launcher().run(Shell::sh_command(Shell::run_script("printf '[%s]'", true), files),
+                                             std::chrono::seconds(10));
+    REQUIRE(plain.started);
+    CHECK(plain.output == "[" + files[0].string() + "][" + files[1].string() + "][" + files[2].string() + "]");
+    const auto second = system_launcher().run(
+        Shell::sh_command(Shell::run_script("printf '<%s>' \"$2\"", true), files), std::chrono::seconds(10));
+    CHECK(second.output == "<" + files[1].string() + ">");
+    CHECK(!fs::exists(trap));
+}
+
+TEST_CASE("in a terminal the command runs in the folder, then shows its exit status and waits", "[platform][shell]") {
+    TempDir dir;
+    fs::create_directories(dir / "it's here");
+    const fs::path where = dir / "it's here";
+    const auto run = system_launcher().run(
+        Shell::sh_command(Shell::terminal_script(where, "pwd; printf '%s|' \"$@\"; exit 3", true), {"one", "two"}),
+        std::chrono::seconds(10));
+    REQUIRE(run.started);
+    // `read` meets the end of the input here; in the terminal it waits for Enter
+    CHECK(run.output.rfind(where.string() + "\none|two|", 0) == 0);
+    CHECK(run.output.find("exit status 3. Press Enter to close.") == std::string::npos);  // `exit` ends it at once
+    const auto ok = system_launcher().run(
+        Shell::sh_command(Shell::terminal_script(where, "true", false), {}), std::chrono::seconds(10));
+    CHECK(ok.output.find("[fileEm: exit status 0. Press Enter to close.]") != std::string::npos);
+}
+
+TEST_CASE("each terminal is given the command its own way", "[platform][shell]") {
+    const std::vector<std::string> argv{"/bin/sh", "-c", "x", "fileem", "a b"};
+    const auto with = [&](std::set<std::string> programs, const std::string& env = "") {
+        return Shell::terminal_run_command(kDir, argv, env, only(std::move(programs)), Os::Linux);
+    };
+    using V = std::vector<std::string>;
+    CHECK(*with({"gnome-terminal"}) == V{"gnome-terminal", "--working-directory=/work/dir", "--", "/bin/sh", "-c", "x",
+                                         "fileem", "a b"});
+    CHECK(*with({"konsole"}) == V{"konsole", "--workdir", "/work/dir", "-e", "/bin/sh", "-c", "x", "fileem", "a b"});
+    CHECK(*with({"xfce4-terminal"}) ==
+          V{"xfce4-terminal", "--working-directory=/work/dir", "-x", "/bin/sh", "-c", "x", "fileem", "a b"});
+    CHECK(*with({"tilix"}) == V{"tilix", "-w", "/work/dir", "-e", "'/bin/sh' '-c' 'x' 'fileem' 'a b'"});
+    CHECK(*with({"kitty"}) == V{"kitty", "--directory", "/work/dir", "/bin/sh", "-c", "x", "fileem", "a b"});
+    CHECK(*with({"wezterm"}) == V{"wezterm", "start", "--cwd", "/work/dir", "--", "/bin/sh", "-c", "x", "fileem", "a b"});
+    CHECK(*with({"xterm"}) == V{"xterm", "-e", "/bin/sh", "-c", "x", "fileem", "a b"});
+    CHECK(*with({"foot", "xterm"}, "foot") == V{"foot", "-e", "/bin/sh", "-c", "x", "fileem", "a b"});
+    CHECK(!with({}));
+}
+
+TEST_CASE("on macOS Terminal runs the command through osascript, quoted for sh and AppleScript", "[platform][shell]") {
+    const auto cmd = Shell::terminal_run_command("/Users/u/a \"b\"", {"/bin/sh", "-c", "echo \"hi\"\nread -r _"}, "",
+                                                 only({}), Os::Mac);
+    REQUIRE(cmd);
+    REQUIRE(cmd->size() == 5);
+    CHECK((*cmd)[0] == "osascript");
+    CHECK((*cmd)[2] == "tell application \"Terminal\" to activate");
+    // sh line: cd '/Users/u/a "b"' && '/bin/sh' '-c' 'echo "hi"<newline>read -r _'; then \ and " escaped, the newline as \n
+    CHECK((*cmd)[4] == "tell application \"Terminal\" to do script \"cd '/Users/u/a \\\"b\\\"' && '/bin/sh' '-c' "
+                       "'echo \\\"hi\\\"\\nread -r _'\"");
+}
+
+TEST_CASE("Run command starts sh in the folder, or a terminal; with launching off it is only recorded",
+          "[platform][shell]") {
+    {
+        NoLaunch guard(false);
+        QueueDispatcher ui;
+        Jobs jobs(ui);
+        RecordingLauncher launcher;
+        Shell shell(jobs, launcher);
+        shell.run_command("/w", "gimp", {"/w/a.png"}, false, nullptr);
+        REQUIRE(ui.run_until([&] { return !launcher.started().empty(); }, std::chrono::seconds(10)));
+        CHECK(launcher.started()[0] == std::vector<std::string>{"/bin/sh", "-c", "gimp \"$@\"", "fileem", "/w/a.png"});
+        CHECK(launcher.cwds()[0] == fs::path("/w"));
+    }
+    NoLaunch guard(true);
+    QueueDispatcher ui;
+    Jobs jobs(ui);
+    RecordingLauncher launcher;
+    Shell shell(jobs, launcher);
+    shell.run_command("/w", " htop ", {}, true, nullptr);
+    shell.run_command("/w", "wc -l", {"/w/a", "/w/b c"}, false, nullptr);
+    CHECK(Shell::launched() == std::vector<std::string>{"run /w: htop [terminal]", "run /w: wc -l (a, b c)"});
+    CHECK(launcher.started().empty());
 }

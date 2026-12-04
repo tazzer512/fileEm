@@ -1,12 +1,14 @@
 #pragma once
-// Hands files to the operating system (port of fs/Shell): open, terminal, show in file manager.
-// Programs are started with argument lists only. With FILEEM_NO_LAUNCH=1 (every test) or
+// Hands files to the operating system (port of fs/Shell): open, terminal, show in file manager, and
+// (C++ only) a command the user typed, run by /bin/sh. Programs are started with argument lists only; file
+// names reach a command only as arguments ("$@"), never as part of a script. With FILEEM_NO_LAUNCH=1 (every test) or
 // Shell::set_no_launch(true) nothing is started: the request is only recorded in launched().
 
 #include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/jobs.h"
@@ -33,6 +35,11 @@ public:
     void open_terminal(const std::filesystem::path& dir, ErrorCallback on_error);
     /// Shows the item selected in the OS file manager (falls back to opening its folder).
     void reveal(const std::filesystem::path& p, ErrorCallback on_error);
+    /// Runs `command` (a line for /bin/sh, C++ only) in `dir` with `files` as its arguments: in the background, or in a
+    /// terminal window that waits for Enter when the command ends. With launching off it is recorded as
+    /// "run <dir>: <command> (<file names>) [terminal]" (the parts in brackets only when there are files / a terminal).
+    void run_command(const std::filesystem::path& dir, const std::string& command,
+                     const std::vector<std::filesystem::path>& files, bool in_terminal, ErrorCallback on_error);
 
     /// Whether launching is switched off: set_no_launch(true), or else $FILEEM_NO_LAUNCH == "1".
     static bool no_launch();
@@ -51,6 +58,24 @@ public:
     static std::optional<std::vector<std::string>> terminal_command(const std::filesystem::path& dir,
                                                                     const std::string& env_terminal,
                                                                     const Installed& installed, Os os = current_os());
+
+    /// The script sh runs for a typed command: `command` itself, with ` "$@"` added when there are files and it
+    /// names none of its arguments ($@, $*, $1 … $9, also in braces).
+    static std::string run_script(const std::string& command, bool has_files);
+    /// `/bin/sh -c <script> fileem <files…>`: the files are the script's "$@", never parsed by the shell.
+    static std::vector<std::string> sh_command(const std::string& script, const std::vector<std::filesystem::path>& files);
+    /// run_script for a terminal window: into `dir` first, then the command, then its exit status and a wait for
+    /// Enter, so the output can be read before the window closes.
+    static std::string terminal_script(const std::filesystem::path& dir, const std::string& command, bool has_files);
+    /// The command that opens a terminal in `dir` running `argv` (one terminal_command knows, with its own way of
+    /// taking a command; on macOS Terminal through osascript), or nullopt when none is installed.
+    static std::optional<std::vector<std::string>> terminal_run_command(const std::filesystem::path& dir,
+                                                                        const std::vector<std::string>& argv,
+                                                                        const std::string& env_terminal,
+                                                                        const Installed& installed,
+                                                                        Os os = current_os());
+    /// `s` in single quotes for sh (a quote inside becomes '\'').
+    static std::string sh_quote(std::string_view s);
 
     /// The GVariant array literal for FileManager1.ShowItems: `['file:///home/u/it%27s.txt']`. The
     /// apostrophe is percent-encoded or it would end the quoted string early.

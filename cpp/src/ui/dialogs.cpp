@@ -1,6 +1,8 @@
 #include "ui/dialogs.h"
 
 #include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QDialogButtonBox>
 #include <QLabel>
 #include <QLineEdit>
@@ -167,6 +169,47 @@ QDialog* ask_text(QWidget* owner, const std::string& title, const std::string& p
     d->open();
     editor->setFocus();
     editor->selectAll();
+    return d;
+}
+
+QDialog* ask_command(QWidget* owner, const std::string& message, const std::vector<std::string>& history,
+                     bool in_terminal, std::function<void(const std::string&, bool)> on_accept) {
+    QDialog* d = make(owner, "Run command");
+    auto* layout = new QVBoxLayout(d);
+    layout->addWidget(text_label(message, d));
+    auto* combo = new QComboBox(d);
+    combo->setObjectName(QStringLiteral("dialog-command"));
+    combo->setEditable(true);
+    combo->setInsertPolicy(QComboBox::NoInsert);  // the history changes only through on_accept's caller
+    combo->setMinimumWidth(480);
+    for (const auto& h : history) {
+        combo->addItem(qstr(h));
+    }
+    combo->setCurrentIndex(-1);
+    combo->lineEdit()->setObjectName(QStringLiteral("dialog-editor"));
+    combo->lineEdit()->clear();
+    combo->lineEdit()->setPlaceholderText(QStringLiteral("For example: bash, htop, gimp, tar -czf out.tar.gz"));
+    layout->addWidget(combo);
+    auto* terminal = new QCheckBox(QStringLiteral("Run in terminal (it stays open until Enter)"), d);
+    terminal->setObjectName(QStringLiteral("dialog-terminal"));
+    terminal->setChecked(in_terminal);
+    layout->addWidget(terminal);
+    auto* box = new QDialogButtonBox(d);
+    QPushButton* ok = add_button(box, QStringLiteral("Run"), "dialog-ok", QDialogButtonBox::AcceptRole);
+    ok->setDefault(true);
+    QPushButton* cancel = add_button(box, QStringLiteral("Cancel"), "dialog-cancel", QDialogButtonBox::RejectRole);
+    layout->addWidget(box);
+    QObject::connect(cancel, &QPushButton::clicked, d, &QDialog::reject);
+    QObject::connect(ok, &QPushButton::clicked, d, [d, combo, terminal, on_accept = std::move(on_accept)] {
+        const std::string command = utf8(combo->currentText().trimmed());
+        const bool in_terminal = terminal->isChecked();
+        d->accept();
+        if (!command.empty()) {
+            on_accept(command, in_terminal);
+        }
+    });
+    d->open();
+    combo->setFocus();
     return d;
 }
 

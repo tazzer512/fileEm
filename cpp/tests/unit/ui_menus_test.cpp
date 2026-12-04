@@ -1,6 +1,8 @@
 // Context menus (M9): the rules of the menu model, and the window's menus on a real folder. The scenarios
 // in spec/features/ui/context_menus.feature drive the same code; these pin the rules and the regressions.
 #include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QDialog>
 #include <QLabel>
 #include <QCoreApplication>
@@ -199,6 +201,14 @@ TEST_CASE("the empty-space menu: Sort by marks the sort, labels compare without 
     const auto none = menu::background_menu({}, st, env());
     CHECK_FALSE(enabled(none, "New"));
     CHECK_FALSE(offers(none, "Copy path"));
+}
+
+TEST_CASE("Run command is offered for a selection, a folder's empty space and the tree (C++ only)", "[menu]") {
+    CHECK(offers(menu::file_menu({{kDir / "a.txt", false}, {kDir / "b", true}}, kDir, env()), "Run command…"));
+    CHECK(offers(menu::background_menu(kDir, {}, env()), "Run command…"));
+    CHECK_FALSE(offers(menu::background_menu({}, {}, env()), "Run command…"));  // no folder shown yet
+    CHECK(offers(menu::tree_menu({menu::TreeKind::Folder, kDir / "d"}, env()), "Run command…"));
+    CHECK(menu::icon_for("run-command") == "mdi2p-play");
 }
 
 // ---- the window ----
@@ -593,4 +603,63 @@ TEST_CASE("New folder and Rename look up, check and change names in jobs, not on
     REQUIRE(wait_for([&] { return fs::exists(d / "new.txt") && !fs::exists(d / "old.txt"); }));
     f.idle();
     CHECK(Fixture::dialog() == nullptr);
+}
+
+TEST_CASE("Run command runs the typed line with the selection; the history and the terminal box are remembered (C++ only)",
+          "[menu][ui]") {
+    testing::qt_app();
+    platform::Shell::set_no_launch(std::nullopt);  // FILEEM_NO_LAUNCH=1: requests are only recorded
+    platform::Shell::clear_launched();
+    Fixture f;
+    f.file("a.txt");
+    f.file("b c.txt");
+    f.start();
+    f.show(f.window->tab(), f.tmp.path());
+    const std::string dir = f.tmp.path().string();
+
+    f.select({"a.txt", "b c.txt"});
+    f.choose("Run command…");
+    REQUIRE(wait_for([] { return Fixture::dialog() != nullptr; }));
+    QDialog* d = Fixture::dialog();
+    auto* editor = d->findChild<QLineEdit*>(QStringLiteral("dialog-editor"));
+    auto* terminal = d->findChild<QCheckBox*>(QStringLiteral("dialog-terminal"));
+    REQUIRE(editor != nullptr);
+    REQUIRE(terminal != nullptr);
+    CHECK(editor->text().isEmpty());
+    CHECK_FALSE(terminal->isChecked());
+    CHECK(d->findChild<QLabel*>()->text().contains(QStringLiteral("The 2 selected items are passed as \"$@\"")));
+    editor->setText(QStringLiteral("  wc -l "));
+    terminal->setChecked(true);
+    d->findChild<QPushButton*>(QStringLiteral("dialog-ok"))->click();
+    f.idle();
+    CHECK(platform::Shell::launched() ==
+          std::vector<std::string>{"run " + dir + ": wc -l (a.txt, b c.txt) [terminal]"});
+    CHECK(f.window->run_history().items() == std::vector<std::string>{"wc -l"});
+    CHECK(f.window->services().session->get_bool("run.terminal", false));
+
+    // the folder's own menu: no files; the dialog offers the last command and keeps the box; a blank line runs nothing
+    f.window->tab()->table()->clearSelection();
+    f.choose("Run command…");
+    REQUIRE(wait_for([] { return Fixture::dialog() != nullptr; }));
+    d = Fixture::dialog();
+    auto* combo = d->findChild<QComboBox*>(QStringLiteral("dialog-command"));
+    REQUIRE(combo != nullptr);
+    REQUIRE(combo->count() == 1);
+    CHECK(combo->itemText(0) == QStringLiteral("wc -l"));
+    CHECK(d->findChild<QCheckBox*>(QStringLiteral("dialog-terminal"))->isChecked());
+    d->findChild<QCheckBox*>(QStringLiteral("dialog-terminal"))->setChecked(false);
+    d->findChild<QPushButton*>(QStringLiteral("dialog-ok"))->click();  // blank
+    f.idle();
+    CHECK(platform::Shell::launched().size() == 1);
+    f.choose("Run command…");
+    REQUIRE(wait_for([] { return Fixture::dialog() != nullptr; }));
+    d = Fixture::dialog();
+    d->findChild<QLineEdit*>(QStringLiteral("dialog-editor"))->setText(QStringLiteral("gimp"));
+    d->findChild<QCheckBox*>(QStringLiteral("dialog-terminal"))->setChecked(false);
+    d->findChild<QPushButton*>(QStringLiteral("dialog-ok"))->click();
+    f.idle();
+    CHECK(platform::Shell::launched().back() == "run " + dir + ": gimp");
+    CHECK(f.window->run_history().items() == std::vector<std::string>{"gimp", "wc -l"});
+    CHECK_FALSE(f.window->services().session->get_bool("run.terminal", true));
+    platform::Shell::clear_launched();
 }

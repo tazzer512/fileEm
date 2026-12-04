@@ -57,3 +57,19 @@ TEST_CASE("survivesARestartThroughTheSession", "[search_history]") {
         << "search.history.0=b\nsearch.history.1=\nsearch.history.2=b\nsearch.history.3=a\n";
     CHECK(SearchHistory(*Session::load(file)).items() == Names{"b", "a"});
 }
+
+TEST_CASE("another key prefix keeps its own list: the Run command history (C++ only)", "[search_history]") {
+    TempDir dir;
+    auto session = Session::load(dir / "s.properties");
+    SearchHistory search(*session);
+    SearchHistory run(*session, "run.history.");
+    search.add("*.jpg");
+    run.add("htop");
+    run.add(" wc -l ");
+    CHECK(search.items() == Names{"*.jpg"});
+    CHECK(run.items() == Names{"wc -l", "htop"});
+    CHECK(session->get("run.history.0") == "wc -l");
+    CHECK(session->get("search.history.0") == "*.jpg");
+    CHECK(!session->get("search.history.1"));
+    CHECK(SearchHistory(*session, "run.history.").items() == Names{"wc -l", "htop"});  // read back
+}

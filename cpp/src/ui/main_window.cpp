@@ -112,6 +112,7 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
     Session& s = *services_->session;
     bookmarks_ = std::make_unique<Bookmarks>(s);
     search_history_ = std::make_unique<SearchHistory>(s);
+    run_history_ = std::make_unique<SearchHistory>(s, "run.history.");
     recent_ = std::make_unique<RecentFiles>(s);
 
     show_hidden_ = s.get_bool("showHidden", false);
@@ -1601,6 +1602,27 @@ void MainWindow::open_terminal(const fs::path& dir) {
     }
 }
 
+void MainWindow::run_command(const fs::path& dir, const std::vector<fs::path>& files) {
+    if (dir.empty()) {
+        return;
+    }
+    std::string message = "Runs in " + fs_util::to_utf8(dir) + " with /bin/sh.";
+    if (!files.empty()) {
+        message += files.size() == 1 ? " The selected item is passed as \"$@\"" :
+                                       " The " + std::to_string(files.size()) + " selected items are passed as \"$@\"";
+        message += " (added at the end unless the command uses $@ or $1 …).";
+    }
+    dialogs::ask_command(this, message, run_history_->items(), services_->session->get_bool("run.terminal", false),
+                         [this, dir, files](const std::string& command, bool in_terminal) {
+                             run_history_->add(command);
+                             services_->session->put_bool("run.terminal", in_terminal);
+                             services_->shell.run_command(dir, command, files, in_terminal,
+                                                          [this](const std::string& m) {
+                                                              dialogs::error(this, "Run command", m);
+                                                          });
+                         });
+}
+
 void MainWindow::reveal(const fs::path& p) {
     services_->shell.reveal(p, [this](const std::string& m) {
         dialogs::error(this, "Show in " + platform::Shell::file_manager_name(), m);
@@ -2018,6 +2040,8 @@ void MainWindow::run_file_command(const std::string& id, FileTab* t, const std::
             new_file_in(dir);
         } else if (id == "terminal") {
             open_terminal(dir);
+        } else if (id == "run-command") {
+            run_command(dir, {});
         } else if (id == "search") {
             search(dir);
         } else if (id == "open-folder") {
@@ -2041,6 +2065,8 @@ void MainWindow::run_file_command(const std::string& id, FileTab* t, const std::
         open_in_other_side(sel[0]);
     } else if (id == "terminal") {
         open_terminal(single_dir ? sel[0] : dir);
+    } else if (id == "run-command") {
+        run_command(dir, sel);
     } else if (id == "reveal") {
         reveal(sel[0]);
     } else if (id == "search") {
@@ -2070,6 +2096,8 @@ void MainWindow::run_tree_command(const std::string& id, ExplorerSide* side, con
         open_in_other_side(dir);
     } else if (id == "terminal") {
         open_terminal(dir);
+    } else if (id == "run-command") {
+        run_command(dir, {});
     } else if (id == "reveal") {
         reveal(dir);
     } else if (id == "search") {

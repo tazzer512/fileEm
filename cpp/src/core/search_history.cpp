@@ -6,13 +6,9 @@
 
 namespace fileem {
 
-namespace {
-constexpr std::string_view kPrefix = "search.history.";
-}
-
-SearchHistory::SearchHistory(Session& session) : session_(session) {
+SearchHistory::SearchHistory(Session& session, std::string prefix) : session_(session), prefix_(std::move(prefix)) {
     for (std::size_t i = 0; i < kMax; ++i) {
-        const auto p = session_.get(std::string(kPrefix) + std::to_string(i));
+        const auto p = session_.get(prefix_ + std::to_string(i));
         if (p && !text::is_blank(*p)) {
             const std::string stripped = text::strip(*p);
             if (std::find(items_.begin(), items_.end(), stripped) == items_.end()) {
@@ -35,9 +31,9 @@ void SearchHistory::add(std::string_view pattern) {
     if (items_.size() > kMax) {
         items_.resize(kMax);
     }
-    session_.remove_prefix(kPrefix);
+    session_.remove_prefix(prefix_);
     for (std::size_t i = 0; i < items_.size(); ++i) {
-        session_.put(std::string(kPrefix) + std::to_string(i), items_[i]);
+        session_.put(prefix_ + std::to_string(i), items_[i]);
     }
 }
 

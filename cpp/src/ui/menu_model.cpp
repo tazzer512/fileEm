@@ -77,6 +77,7 @@ std::string_view icon_for(std::string_view id) {
         {"open-other-side", "mdi2v-view-split-vertical"},
         {"open-containing", "mdi2f-folder-open-outline"},
         {"terminal", "mdi2c-console"},
+        {"run-command", "mdi2p-play"},
         {"search", "mdi2f-file-search-outline"},
         {"reveal", "mdi2f-folder-search-outline"},
         {"open-folder", "mdi2f-folder-search-outline"},
@@ -172,6 +173,7 @@ Items file_menu(const std::vector<Target>& selection, const std::filesystem::pat
         out.push_back(action("open-other-side", "Open in other side"));
     }
     out.push_back(action("terminal", "Open in terminal"));
+    out.push_back(action("run-command", "Run command…"));  // C++ only: the selection as its arguments
     if (single_dir) {
         out.push_back(search_item());
     }
@@ -252,6 +254,7 @@ Items background_menu(const std::filesystem::path& dir, const BackgroundState& s
     if (!dir.empty()) {
         out.push_back(search_item());
         out.push_back(action("terminal", "Open in terminal"));
+        out.push_back(action("run-command", "Run command…"));  // C++ only
         out.push_back(action("open-folder", "Open in " + env.file_manager));
         separator(out);
         out.push_back(bookmark_toggle(env));
@@ -272,6 +275,7 @@ Items tree_menu(const TreeTarget& t, const Environment& env) {
     out.push_back(action("open-new-tab", "Open in new tab"));
     out.push_back(action("open-other-side", "Open in other side"));
     out.push_back(action("terminal", "Open in terminal"));
+    out.push_back(action("run-command", "Run command…"));  // C++ only
     out.push_back(action("reveal", "Show in " + env.file_manager));
     out.push_back(search_item());
     separator(out);

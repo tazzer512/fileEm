@@ -630,6 +630,17 @@ a file, a folder, one archive (zip, and C++ only 7z and rar), several items, the
 (Quick access, bookmarks, drives) never offer cut, rename, delete or duplicate; drives not even Copy and Compress.
 The search results' menu also has Open in terminal (C++ only: in the result's folder, or in a folder result itself).
 
+**Run command… (C++ only)**: in the file menu, the folder's empty-space menu and the tree's menus, after Open in
+terminal. `dialogs::ask_command` asks for a line (an editable list of the last 15, newest first: `SearchHistory` under
+the prefix `run.history.`) and has a "Run in terminal" box (session `run.terminal`). `Shell::run_command` runs it with
+`/bin/sh -c <line> fileem <files…>` in the folder: the selected items (absolute paths) are the line's `"$@"`, and
+` "$@"` is added at the end when the line names none of its arguments ($@, $*, $1 … $9); file names are never part of
+the script, so no name is ever parsed by the shell (`shell_test` runs it with `$(…)`, quotes and backticks in names).
+In the background nothing is shown (for programs with windows); in a terminal (`Shell::terminal_run_command`: each
+known terminal's own way, `--`, `-e`, `-x`, tilix one string, `$TERMINAL -e`; macOS Terminal through `osascript` and
+`do script`) the script cds into the folder first and ends with the exit status and a wait for Enter. With
+`FILEEM_NO_LAUNCH` it is recorded as "run <dir>: <line> (<names>) [terminal]".
+
 **Recent files (C++ only)**: the tree's first section, always there (a muted "Files you open appear here" row,
 `TreeNode::Kind::Note`, while it is empty). It merges two lists newest first (`RecentFiles::merged`, at most 15):
 the files opened from fileEm (the list's Open / Enter / double-click, search results, the section itself; the last 10

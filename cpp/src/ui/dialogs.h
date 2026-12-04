@@ -44,6 +44,13 @@ QDialog* ask_target(QWidget* owner, const std::string& title, const std::string&
 QDialog* ask_text(QWidget* owner, const std::string& title, const std::string& prompt, const std::string& initial,
                   std::function<void(const std::string&)> on_accept);
 
+/// Asks for a command to run (C++ only, "Run command…"): `message` above an editable list of `history` (newest first;
+/// the field starts empty, named "dialog-editor" like the other dialogs' fields, the list "dialog-command") and a
+/// "Run in terminal" box ("dialog-terminal") set to `in_terminal`. Run ("dialog-ok") calls `on_accept` with the trimmed
+/// command and the box; a blank command only closes the dialog.
+QDialog* ask_command(QWidget* owner, const std::string& message, const std::vector<std::string>& history,
+                     bool in_terminal, std::function<void(const std::string&, bool)> on_accept);
+
 /// A question with `accept_text` and Cancel; `on_accept` runs only for the first.
 QDialog* confirm(QWidget* owner, const std::string& title, const std::string& message, const std::string& accept_text,
                  std::function<void()> on_accept);
