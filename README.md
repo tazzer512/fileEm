@@ -9,13 +9,14 @@ the Java app is on the [`java`](../../tree/java) branch and the Rust port on [`r
 
 ## Install
 
-Every push builds packages in CI (GitHub Actions, *C++* workflow): download the `fileem-qt-Linux` or `fileem-qt-macOS`
-artifact of a run (`gh run download <run id> -R tazzer512/fileEm`), or a release.
+GitHub has macOS packages only: a [release](../../releases), or the `fileem-qt-macOS` artifact of a *C++* workflow run
+(`gh run download <run id> -R tazzer512/fileEm`). On Linux, build it from a checkout (CI builds and tests Linux but
+doesn't package it).
 
 - **macOS**: open the dmg and drag fileEm to Applications. The app is signed ad hoc, not notarized: the first time,
   right-click it and choose *Open* (or run `xattr -dr com.apple.quarantine /Applications/fileEm.app`).
-- **Linux**: `sudo apt install ./fileem-qt_<version>_<arch>.deb`, or per user (no root) from a checkout, with Qt 6.8
-  (with Qt Multimedia and Qt Pdf), CMake and Ninja:
+- **Linux**: from a checkout, with Qt 6.8 (with Qt Multimedia and Qt Pdf), CMake and Ninja: per user (no root), or a
+  .deb to install with `sudo apt install ./cpp/build/fileem-qt_<version>_<arch>.deb`:
 
 ```sh
 cpp/packaging/linux/make-dist.sh && cpp/packaging/linux/install.sh   # again to update

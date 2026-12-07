@@ -8,9 +8,9 @@ the acceptance tests are the Gherkin features in `spec/features` (see `spec/READ
 
 What exists: all milestones of the plan, M0 to M16: core, file operations, platform services, the main window with
 tabs, the second side, menus, drag & drop, eight views and thumbnails, the preview, search, bookmarks and drives,
-themes and the About box, and the Linux packaging. Not done: the release checklist (the `@manual` scenarios) has
-not been run on a real Linux desktop yet, and an AppImage (see `CPP_MIGRATION.md`, M16). The macOS build (after M16, see "macOS" below) is only built and tested in CI too, and
-not signed with a Developer ID.
+themes and the About box, and the Linux packaging. Not done: the release checklist (the `@manual` scenarios, see
+`CPP_MIGRATION.md`, M16) has not been run on a real Linux desktop or a real Mac yet, and there is no AppImage. The
+macOS build (after M16, see "macOS" below) is only built and tested in CI, and not signed with a Developer ID.
 
 ## Prerequisites
 
@@ -453,8 +453,8 @@ desktop's file dialogs). The component `fileem` leaves out what fetched projects
   (`/opt/fileem-qt`, `/usr/bin/fileem-qt`, the entry and icons; about 22 MB). It conflicts with the Rust app's `fileem`
   package: both use the app id `com.fileem.FileEm` for the launcher entry and icons (`install.sh` too: the last one
   installed owns the entry). The Java app's install is a different id and stays.
-- **CI** (`.github/workflows/cpp.yml`) uploads `fileem-qt-Linux` (the .deb and a tarball of the folder) and
-  `fileem-qt-macOS` (the dmg and a zip of `fileEm.app`, see "macOS").
+- **CI** (`.github/workflows/cpp.yml`) packages macOS only: it uploads `fileem-qt-macOS` (the dmg and a zip of
+  `fileEm.app`, see "macOS"), the files a GitHub release is made from. Linux packages are made locally, as above.
 - Tests: `packaging_test` (install refuses without a build, reinstalling replaces, the .deb's files, owner and
   permissions) and `steps/packaging_steps.cpp` (the packaging scenarios install this build's component into a temp
   folder and start the app from there with `LD_LIBRARY_PATH` cleared). Install tests use a stand-in folder and
@@ -665,7 +665,8 @@ read the user's list: `qt_app()` and the BDD runner install an empty one (`recen
 ## CI
 
 `.github/workflows/cpp.yml`: `ubuntu-24.04` (GCC) and `macos-15` (Clang, Apple Silicon),
-Release presets, warnings as errors, `ctest` (unit + bdd), the packages (Linux folder + .deb, macOS dmg + zip). Qt 6.8.3 comes from
+Release presets, warnings as errors, `ctest` (unit + bdd), and on macOS the packages (dmg + zip; Linux isn't packaged
+in CI). Qt 6.8.3 comes from
 `jurplel/install-qt-action` (official binaries; vcpkg would build qtbase from source on every run).
 It runs on pushes and pull requests that touch `cpp/**`, `spec/**` or the workflow.
 

@@ -3,6 +3,8 @@ name: C++
 # fileEm (cpp/, see CPP.md). Qt comes from install-qt-action (the official binaries, 6.8.3), not from vcpkg:
 # building qtbase there takes far too long without a binary cache. Catch2 is fetched by CMake (pinned tag). Linux and
 # macOS only (Windows was dropped on 2026-12-04). The Java and Rust apps live on the `java` and `rust` branches.
+# Only macOS is packaged here (the release's dmg and zip); Linux is built and tested, and packaged locally
+# (cpp/packaging/linux, see CPP.md "Install").
 on:
   push:
     paths:
@@ -70,17 +72,6 @@ jobs:
           FILEEM_BDD_TRACE: ${{ runner.os == 'macOS' && '1' || '' }}
         run: ctest --preset ${{ matrix.preset }}
 
-      # The self-contained folder (the app, its Qt libraries and plugins) and the packages made from it.
-      - name: Package (Linux folder and .deb)
-        if: runner.os == 'Linux'
-        working-directory: cpp
-        run: |
-          # Qt's deploy step wants an absolute prefix
-          cmake --install build/${{ matrix.preset }} --component fileem --prefix "$PWD/build/dist"
-          env -u LD_LIBRARY_PATH QT_QPA_PLATFORM=offscreen build/dist/bin/fileem --version
-          FILEEM_DIST="$PWD/build/dist" packaging/linux/make-deb.sh
-          tar -C build -czf build/fileem-qt-linux-x86_64.tar.gz dist
-
       # fileEm.app (Qt frameworks and plugins by macdeployqt, signed ad hoc), then a dmg and a zip of it.
       - name: Package (macOS dmg and zip)
         if: runner.os == 'macOS'
@@ -93,12 +84,11 @@ jobs:
           FILEEM_DIST="$PWD/build/dist" packaging/macos/make-dmg.sh
 
       - name: Upload packages
+        if: runner.os == 'macOS'
         uses: actions/upload-artifact@v4
         with:
-          name: fileem-qt-${{ runner.os }}
+          name: fileem-qt-macOS
           path: |
-            cpp/build/*.deb
-            cpp/build/*.tar.gz
             cpp/build/*.dmg
             cpp/build/fileem-qt-*-macos-*.zip
           if-no-files-found: warn

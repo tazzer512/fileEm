@@ -144,8 +144,9 @@ Details in `CPP_MIGRATION.md` → lessons and in `CPP.md`.
   never the whole install (fetched projects add their headers). A Qt plugin the Linux app needs is added to the list in
   `src/app/CMakeLists.txt` (the generic deploy tool copies no plugins). Packaging tests use stand-in folders and
   `XDG_DATA_HOME` in a temp folder, never the real `~/.local`; the C++ and Rust launcher entries share the app id.
-- C++ releases (GitHub, public repo): CI only uploads packages as run artifacts (`fileem-qt-Linux`,
-  `-macOS`); a release is made by hand from a green `C++` run of the commit, only when the user asks:
+- C++ releases (GitHub, public repo): macOS only. CI packages only macOS and uploads it as the run artifact
+  `fileem-qt-macOS` (Linux is built and tested there, packaged locally); a release is made by hand from a green
+  `C++` run of the commit, only when the user asks:
   `gh run download <run> -n fileem-qt-macOS -D <scratch dir>`, then `gh release create cpp-v<version>-<yyyymmdd>
   --target <sha> --prerelease` with the dmg and zip. The macOS app is signed ad hoc, not notarized: the notes say how
   to open it the first time (right-click → Open, or `xattr -dr com.apple.quarantine fileEm.app`). Same version

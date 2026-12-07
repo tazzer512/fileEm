@@ -1,21 +1,24 @@
 # Migration plan: Java/JavaFX → C++/Qt
 
-The plan for porting fileEm to C++, written for AI agents that implement it one milestone at a
-time. The Java app in `src/` is the reference (behaviour, tests, edge cases); the Rust port in
-`crates/` is a second reading of the same behaviour and its `MIGRATION.md` lessons are worth
-knowing. Neither is changed or removed by this port.
+The plan for porting fileEm to C++, written for AI agents that implemented it one milestone at a time. **The port is
+finished and this file is now its history**: the milestone sections below keep the decisions and lessons as they were
+made, so they still talk about the Java app in `src/` and the Rust port in `crates/` (both now on their own frozen
+branches, `java` and `rust`), about Windows (dropped on 2026-12-04: no sources, presets, packaging or CI job) and about
+`mvn test`. For the app as it is, read `CPP.md`; for the rules, `AGENTS.md`.
 
-**Goal**: a C++ fileEm with the Java app's features and behaviour, one native app per platform,
-for **Windows 11 (x64)** and **Linux (X11 and Wayland)**. macOS is not a target.
+**Goal** (as planned): a C++ fileEm with the Java app's features and behaviour, one native app per platform, for
+Windows 11 (x64) and Linux (X11 and Wayland). **Now**: Linux (X11 and Wayland) and macOS on Apple Silicon (added after
+M16).
 
 **Acceptance**: the BDD specification in `spec/features` (376 scenarios, every Java test traced;
-see `spec/README.md`). It was written before any C++ code. A milestone is done when its
-scenarios pass on Linux and Windows in CI, plus its unit tests.
+see `spec/README.md`). It was written before any C++ code. A milestone was done when its
+scenarios passed in CI, plus its unit tests.
 
-**Status (2026-11-29)**: M0–M16 done in code (Linux GCC verified locally, Clang built locally; Windows/MSVC built
-and tested in CI, green since 2026-11-29 with the zip and MSI packages, never run by hand); the gate is 16. Still open: M16's release checklist (the `@manual` scenarios on a real
-Windows 11 machine and a real Linux desktop), so the port is not ready for daily use until that has been run. M4's manual clipboard check against Nautilus/Dolphin/Explorer is still open. `FILEEM_BDD_MILESTONE` (CMake cache, see
-`CPP.md`) is the last finished milestone: raise it when a milestone lands.
+**Status (2026-12-07)**: M0–M16 done, plus the icons and macOS. Linux (GCC and Clang) is built and tested locally and
+in CI; macOS is built, tested and packaged (dmg + zip, signed ad hoc) in CI only, and GitHub releases are macOS only.
+Still open: M16's release checklist (the `@manual` scenarios and the packages, by hand on a real Linux desktop and a
+real Mac, see M16), so the app is not signed off for daily use until that has been run. M4's manual clipboard check
+is part of it. `FILEEM_BDD_MILESTONE` (CMake cache, see `CPP.md`) is the last finished milestone.
 
 | Milestone | Scope | Scenarios (highest `@M` tag) | Status |
 | --- | --- | --- | --- |
@@ -23,7 +26,7 @@ Windows 11 machine and a real Linux desktop), so the port is not ready for daily
 | M1 | Core utilities, file entries, ETA | 41 | done |
 | M2 | Background jobs, session, bookmarks, search history | 23 | done |
 | M3 | File operation engine (copy/move/delete/trash/archives) | 51 | done |
-| M4 | Platform services: shell, volumes, eject, watcher, clipboard | 29 | done (manual clipboard check open) |
+| M4 | Platform services: shell, volumes, eject, watcher, clipboard | 29 | done (manual clipboard check open: M16 checklist) |
 | M5 | Image readers, preview text, file search | 44 | done |
 | M6 | Main window: tree, Details list, navigation, address, filter | 40 | done |
 | M7 | Dialogs, clipboard, progress window, properties | 26 | done |
@@ -35,9 +38,9 @@ Windows 11 machine and a real Linux desktop), so the port is not ready for daily
 | M13 | Search window | 8 | done |
 | M14 | Bookmarks UI, drives in the tree, eject flow | 14 | done (1 @manual scenario: a real USB stick) |
 | M15 | Themes, icons, About | 14 | done (1 @manual scenario: each look checked by eye) |
-| M16 | Packaging, release checklist, cutover | 5 | done in code; the manual checklist is open |
+| M16 | Packaging, release checklist, cutover | 5 | done in code; the manual checklist is open (Linux and macOS) |
 
-`python3 spec/check_coverage.py` prints these counts.
+`spec/check_coverage.py` on the `java` branch printed these counts (it needs the Java tests).
 
 ---
 
@@ -751,15 +754,17 @@ The heart of the app's safety. Port `FileOperation` and every `FileOperationTest
   - Not done: the AppImage (it needs linuxdeploy, which isn't on the dev machine or in CI; the .deb and the folder
     cover Linux); a .deb through CPack (a script like the Rust port's, tested, instead); anything on Windows beyond CI
     (the zip, the MSI, the manifest's effects are unverified).
-  - **Release checklist** (the `@manual` scenarios plus a smoke test of the packages), not run yet; results go here:
-    1. `ui/drag_drop_and_selection_box` "Drag and drop with other applications" (Nautilus/Dolphin, Explorer).
-    2. `ui/bookmarks_and_eject` "Ejecting a real USB stick" (two partitions on Linux; Windows).
-    3. `operations/delete_and_trash` "Trash goes to the desktop's Trash / Recycle Bin".
+  - **Release checklist** (the `@manual` scenarios plus a smoke test of the packages), on a real Linux desktop and a
+    real Mac (Windows was dropped on 2026-12-04, so its items are gone), not run yet; results go here:
+    1. `ui/drag_drop_and_selection_box` "Drag and drop with other applications" (Nautilus/Dolphin, Finder).
+    2. `ui/bookmarks_and_eject` "Ejecting a real USB stick" (two partitions on Linux; macOS).
+    3. `operations/delete_and_trash` "Trash goes to the desktop's Trash" (freedesktop Trash; the macOS Trash).
     4. `ui/themes_session_properties` "Each theme looks right": the snapshots were looked at on Linux (offscreen,
-       M15); on a real desktop and on Windows not yet.
-    5. M4's clipboard check against Nautilus/Dolphin/Explorer.
+       M15); on a real Linux desktop and on macOS not yet.
+    5. M4's clipboard check against Nautilus/Dolphin and Finder.
     6. Install the .deb and the per-user install on a real Linux desktop (launcher entry, dock icon on Wayland and
-       X11); unzip and the MSI on Windows 11 (icon, sharp text at 150 %, a path longer than 260 characters).
+       X11); on macOS, the dmg from a GitHub release (first start through right-click → Open, Dock icon, sharp text
+       on a Retina screen).
 - **Cutover**: like the Rust plan, the Java app stays the reference until the C++ app has been
   in daily use; removing either other implementation is the user's decision, not part of this plan.
 

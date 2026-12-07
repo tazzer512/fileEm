@@ -48,9 +48,8 @@ Every scenario runs in a fresh **world**:
 - Trash is never used for real: tests trash paths that don't exist, or use the fake trash the driver
   installs (`Given a test trash`). Eject goes to a fake ejector, drives are faked
   (`Given a removable drive "…"`). Time for speed/ETA is a fake clock.
-- Links: `Given a link …` creates a symbolic link. Where the OS refuses (Windows without
-  Developer Mode or the symlink privilege) the scenario is skipped with that reason, not failed;
-  CI runs Windows with symlinks allowed.
+- Links: `Given a link …` creates a symbolic link. Where the OS refuses the scenario is skipped
+  with that reason, not failed (this was for Windows, which the C++ app no longer builds for).
 - Waiting: every `Then` about the UI or the disk waits up to 10 s for the condition (never a fixed
   sleep). `Then … stays …` checks a condition is still true after the app went idle.
 
