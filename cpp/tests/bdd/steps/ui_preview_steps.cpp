@@ -2,12 +2,16 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QToolButton>
+#include <QMenu>
 #include <QMouseEvent>
+#include <QPlainTextEdit>
+#include <QTimer>
 #include <QWheelEvent>
 #include <QtTest/QTest>
 #include <charconv>
 #include <cmath>
 #include <fstream>
+#include <functional>
 
 #include "../../fixtures/fixtures_qt.h"
 #include "core/chars.h"
@@ -19,6 +23,7 @@
 #include "ui/preview_window.h"
 #include "ui/search_window.h"
 #include "ui/qt_text.h"
+#include "ops_state.h"
 #include "ui_common.h"
 
 namespace {
@@ -516,6 +521,140 @@ const fileem::bdd::Step select_and_press("I select {string} and press {string}",
     d.select_names({a.str(0)});
     d.press(a.str(1));
     d.wait_idle();
+});
+
+// ---- checking and formatting (C++ only, spec/features/ui/preview_text_check.feature) ----
+
+const fileem::bdd::Step file_doc("a file {string} containing:", [](World& w, const StepArgs& a) {
+    expect(a.doc_string != nullptr, "the step needs the text below it");
+    const fs::path p = w.path(a.str(0));
+    fs::create_directories(p.parent_path());
+    std::ofstream(p, std::ios::binary) << *a.doc_string;
+});
+
+const fileem::bdd::Step file_contains_doc("the file {string} contains:", [](World& w, const StepArgs& a) {
+    expect(a.doc_string != nullptr, "the step needs the text below it");
+    const fs::path p = w.path(a.str(0));
+    std::string content;
+    // the save is a job: wait for it
+    const bool same = w.app().wait_until([&] {
+        content = fileem::bdd::read_all(p);
+        return content == *a.doc_string;
+    });
+    expect(same, "the file \"" + a.str(0) + "\" contains:\n" + content);
+});
+
+QString check_text(World& w) {
+    return pane(w).checked() ? pane(w).check_text() : QString();
+}
+
+// (the messages are made after waiting: the order a call's arguments are evaluated in is not fixed)
+const fileem::bdd::Step check_says("the preview's check says {string}", [](World& w, const StepArgs& a) {
+    const QString want = fileem::ui::qstr(a.str(0));
+    // the check as it is now, without a note after it
+    const bool ok =
+        w.app().wait_until([&] { return check_text(w).section(QStringLiteral("  \u00b7  "), 0, 0) == want; });
+    expect(ok, "the check says \"" + fileem::ui::utf8(pane(w).check_text()) + "\" for the text \"" +
+                   fileem::ui::utf8(pane(w).text()) + "\"");
+});
+
+const fileem::bdd::Step check_ends("the preview's check ends with {string}", [](World& w, const StepArgs& a) {
+    const QString want = fileem::ui::qstr(a.str(0));
+    const bool ok = w.app().wait_until([&] { return pane(w).check_text().endsWith(want); });
+    expect(ok, "the check says \"" + fileem::ui::utf8(pane(w).check_text()) + "\"");
+});
+
+const fileem::bdd::Step no_check("the preview has no check and no format button", [](World& w, const StepArgs&) {
+    wait_loaded(w);
+    w.app().wait_idle();
+    expect(pane(w).check_text().isEmpty(), "the check says \"" + fileem::ui::utf8(pane(w).check_text()) + "\"");
+    expect(!pane(w).button(QStringLiteral("preview-format"))->isVisible(), "the format button shows");
+});
+
+const fileem::bdd::Step text_is("the preview's text is:", [](World& w, const StepArgs& a) {
+    expect(a.doc_string != nullptr, "the step needs the text below it");
+    const QString want = fileem::ui::qstr(*a.doc_string);
+    const bool ok = w.app().wait_until([&] { return pane(w).text() == want; });
+    expect(ok, "the preview shows:\n" + fileem::ui::utf8(pane(w).text()));
+});
+
+// as a user does it: a click on the button opens its menu (which runs its own event loop), a click on the item
+const fileem::bdd::Step choose_format("I choose {string} from the preview's format menu", [](World& w,
+                                                                                             const StepArgs& a) {
+    Driver& d = w.app();
+    wait_loaded(w);
+    QToolButton* b = pane(w).button(QStringLiteral("preview-format"));
+    expect(d.wait_until([&] { return b->isVisible() && b->isEnabled() && pane(w).checked(); }),
+           "the format button is not shown or not enabled");
+    const QString item = fileem::ui::qstr(a.str(0));
+    bool found = false;
+    bool enabled = false;
+    QString items;
+    int tries = 0;
+    std::function<void()> pick = [&] {
+        auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        if (menu == nullptr) {
+            if (++tries < 200) {
+                QTimer::singleShot(10, pick);
+            }
+            return;
+        }
+        for (QAction* action : menu->actions()) {
+            items += QStringLiteral("\"") + action->text() + QStringLiteral("\" ");
+            if (action->text() == item) {
+                found = true;
+                enabled = action->isEnabled();
+                if (enabled) {
+                    QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier, menu->actionGeometry(action).center());
+                    return;
+                }
+            }
+        }
+        menu->close();
+    };
+    QTimer::singleShot(10, pick);
+    QTest::mouseClick(b, Qt::LeftButton);
+    d.wait_idle();
+    expect(tries < 200, "the format button opened no menu");
+    expect(found, "the menu has no \"" + a.str(0) + "\", only " + fileem::ui::utf8(items));
+    expect(enabled, "\"" + a.str(0) + "\" is disabled");
+});
+
+QPlainTextEdit& text_edit(World& w) {
+    auto* t = pane(w).findChild<QPlainTextEdit*>(QStringLiteral("preview-text"));
+    expect(t != nullptr, "no text in the preview");
+    return *t;
+}
+
+const fileem::bdd::Step start_edit("I edit the previewed file", [](World& w, const StepArgs&) {
+    wait_loaded(w);
+    QToolButton* b = pane(w).button(QStringLiteral("preview-edit"));
+    const bool ok =
+        w.app().wait_until([&] { return b->isVisible() && b->isEnabled() && b->toolTip() == QStringLiteral("Edit"); });
+    expect(ok, "the file can't be edited: " + fileem::ui::utf8(b->toolTip()));
+    QTest::mouseClick(b, Qt::LeftButton);
+    w.app().wait_idle();
+    expect(pane(w).editing(), "the Edit button did not start editing");
+});
+
+const fileem::bdd::Step type_at_end("I type {string} at the end of the preview's text", [](World& w,
+                                                                                          const StepArgs& a) {
+    expect(pane(w).editing(), "the text is not being edited");
+    QPlainTextEdit& t = text_edit(w);
+    t.setFocus(Qt::OtherFocusReason);
+    t.moveCursor(QTextCursor::End);
+    for (const char c : a.str(0)) {
+        QTest::keyClick(&t, c);
+    }
+    w.app().wait_idle();
+});
+
+const fileem::bdd::Step press_in_text("I press {string} in the preview's text", [](World& w, const StepArgs& a) {
+    QPlainTextEdit& t = text_edit(w);
+    t.setFocus(Qt::OtherFocusReason);
+    t.window()->activateWindow();
+    w.app().press_in(*t.window(), a.str(0));
+    w.app().wait_idle();
 });
 
 }  // namespace

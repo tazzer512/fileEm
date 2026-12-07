@@ -29,6 +29,8 @@ set(XZ_TOOL_LZMAINFO OFF CACHE BOOL "" FORCE)
 set(XZ_TOOL_SCRIPTS OFF CACHE BOOL "" FORCE)
 set(XZ_TOOL_SYMLINKS OFF CACHE BOOL "" FORCE)
 set(XZ_TOOL_SYMLINKS_LZMA OFF CACHE BOOL "" FORCE)
+# the sandbox is the xz tool's (none is built), and xz refuses it under -fsanitize (the linux-fuzz preset)
+set(XZ_SANDBOX no CACHE STRING "" FORCE)
 set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
 
 FetchContent_Declare(xz

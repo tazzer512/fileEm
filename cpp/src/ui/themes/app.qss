@@ -1,2 +1,8 @@
 /* fileEm's own style sheet, under every theme (the Java app's app.css). The theme sheets come right after it, so
    they can override it. Empty for now: the widgets take what every family shares from the palette. */
+
+/* The preview's text while it is being edited (C++ only): a red border, focused or not. Classic has no colour tokens;
+   the theme sheets after this one give their own red (@danger). */
+QPlainTextEdit[editing="true"], QPlainTextEdit[editing="true"]:focus {
+    border: 1px solid #e01b24;
+}

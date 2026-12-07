@@ -107,6 +107,44 @@ TEST_CASE("a log line's level is its first level word", "[preview][lines]") {
     CHECK_FALSE(is_log("x.log.gz"));
 }
 
+TEST_CASE("a log line's severity is its first level word, info and trace included (C++ only)", "[preview][lines]") {
+    CHECK(log_severity("2026-12-02 10:00 FATAL out of memory") == Severity::Fatal);
+    CHECK(log_severity("<crit> disk gone") == Severity::Fatal);
+    CHECK(log_severity("[err] disk") == Severity::Error);
+    CHECK(log_severity("SEVERE: lost connection") == Severity::Error);
+    CHECK(log_severity("java.lang.Exception thrown") == Severity::Error);
+    CHECK(log_severity("W WARN low space") == Severity::Warning);
+    CHECK(log_severity("INFO: 0 errors") == Severity::Info);  // the first one decides
+    CHECK(log_severity("notice: restarted") == Severity::Info);
+    CHECK(log_severity("DEBUG: error handled") == Severity::Debug);
+    CHECK(log_severity("<trace> enter") == Severity::Trace);
+    CHECK_FALSE(log_severity("    at com.example.Main.run(Main.java:12)"));
+    CHECK_FALSE(log_severity("terrible errors, everything is fine"));  // whole words; "fine" is no level
+    CHECK_FALSE(log_severity(""));
+}
+
+TEST_CASE("the level box shows a level and the more severe ones; lines without a level go with the line above",
+          "[preview][lines]") {
+    using Idx = std::vector<std::size_t>;
+    const auto lines = split_lines(
+        "started\n"                 // 0: no level yet
+        "INFO up\n"                 // 1
+        "DEBUG cache warm\n"        // 2
+        "ERROR boom\n"              // 3
+        "    at Main.run\n"         // 4: the error's stack trace
+        "WARN slow\n"               // 5
+        "TRACE enter\n"             // 6
+        "FATAL gone\n");            // 7 (the empty part after it is no line)
+    CHECK(lines_at_level(lines, std::nullopt) == Idx{0, 1, 2, 3, 4, 5, 6, 7});
+    CHECK(lines_at_level(lines, Severity::Trace) == Idx{1, 2, 3, 4, 5, 6, 7});  // the line before any level is out
+    CHECK(lines_at_level(lines, Severity::Debug) == Idx{1, 2, 3, 4, 5, 7});
+    CHECK(lines_at_level(lines, Severity::Info) == Idx{1, 3, 4, 5, 7});
+    CHECK(lines_at_level(lines, Severity::Warning) == Idx{3, 4, 5, 7});
+    CHECK(lines_at_level(lines, Severity::Error) == Idx{3, 4, 7});
+    CHECK(lines_at_level(lines, Severity::Fatal) == Idx{7});
+    CHECK(lines_at_level({}, Severity::Error).empty());
+}
+
 TEST_CASE("an unchanged edit saves the very same bytes, whatever the encoding and line ends", "[preview][lines]") {
     const std::vector<std::string> files = {
         "plain\nlines\n",
@@ -150,4 +188,28 @@ TEST_CASE("an edit is refused when the file changed, was read only in part or mi
     CHECK(edit_refusal("old mac\rlines\r", false));
     CHECK_THROWS_AS(encode_edit(bytes("a\r\nb\n"), "a\r\nb\n", "a\nb\n"), std::runtime_error);
     CHECK(str(encode_edit(f, "one\ntwo\n", "one\n")) == "one\n");
+}
+
+// C++ only (asked for 2026-12-07): Tab and Shift+Tab while editing use the file's own indentation.
+TEST_CASE("Tab indents with the file's own indentation, Shift+Tab takes one step away", "[preview][lines][edit]") {
+    using fileem::text_check::Kind;
+    CHECK(edit_indent("a\n\tb\n\t\tc\n", std::nullopt) == "\t");
+    CHECK(edit_indent("a\n    b\n        c\n", std::nullopt) == "    ");
+    CHECK(edit_indent("a\n  b\n", std::nullopt) == "  ");
+    CHECK(edit_indent("no indentation\nat all\n", std::nullopt) == "\t");  // a plain text file: a tab
+    CHECK(edit_indent("a: 1\n", Kind::Yaml) == "  ");                       // YAML can't hold tabs
+    CHECK(edit_indent("{\n    \"a\": 1\n}\n", Kind::Json) == "    ");
+
+    CHECK(indent_at(0, "\t") == "\t");
+    CHECK(indent_at(0, "    ") == "    ");
+    CHECK(indent_at(1, "    ") == "   ");  // to the next stop
+    CHECK(indent_at(4, "    ") == "    ");
+    CHECK(indent_at(5, "  ") == " ");
+
+    CHECK(outdent_width("\tx", "    ") == 1);
+    CHECK(outdent_width("      x", "    ") == 4);
+    CHECK(outdent_width("  x", "    ") == 2);  // fewer than a step: what is there
+    CHECK(outdent_width("x", "    ") == 0);
+    CHECK(outdent_width("        x", "\t") == 4);  // spaces in a tab-indented file: a tab's width of them
+    CHECK(outdent_width("", "  ") == 0);
 }

@@ -18,6 +18,7 @@
 #include <QWheelEvent>
 #include <QSet>
 #include <QMenu>
+#include <QComboBox>
 #include <QTest>
 #include <QTextBlock>
 #include <QTextCursor>
@@ -42,6 +43,7 @@
 #include "temp_dir.h"
 #include "ui/dialogs.h"
 #include "ui/explorer_side.h"
+#include "ui/themes.h"
 #include "ui/keep_above.h"
 #include "ui/main_window.h"
 #include "ui/properties_window.h"
@@ -1024,6 +1026,112 @@ TEST_CASE("an edit made while lines are filtered saves the whole file", "[ui][qt
     // the whole file, its \r\n kept, whatever the filter showed
     CHECK(read_all(f.dir / "a.log") == "INFO start\r\nERROR one fixed\r\nINFO middle!\r\nERROR two\r\nINFO end\r\n");
     CHECK(f.pane().text() == QStringLiteral("ERROR one fixed\nERROR two"));  // still filtered
+}
+
+// C++ only (asked for 2026-12-07): the text being edited has a red border (the theme's danger colour), not the blue
+// focus border.
+TEST_CASE("the text being edited has a red border", "[ui][qt][preview][edit]") {
+    Fixture f;
+    write(f.dir / "a.txt", "one\ntwo\n");
+    f.start();
+    f.on();
+    f.select("a.txt");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text; }));
+    auto* text = f.pane().findChild<QPlainTextEdit*>(QStringLiteral("preview-text"));
+    REQUIRE(text != nullptr);
+    const auto border = [&] {
+        QCoreApplication::processEvents();
+        const QImage image = text->grab().toImage();
+        return image.pixelColor(0, image.height() / 2).rgb();
+    };
+    // Classic (no theme sheet): app.qss's red; a theme: its own @danger, in light and dark
+    struct Look {
+        theme::Family family;
+        bool dark;
+        QColor red;
+    };
+    const std::vector<Look> looks{
+        {theme::Family::Classic, false, QColor(QStringLiteral("#e01b24"))},
+        {theme::Family::MacOs, true,
+         QColor(QString::fromStdString(ui::themes::colors(theme::Family::MacOs, true).at("danger")))},
+        {theme::Family::Adwaita, false,
+         QColor(QString::fromStdString(ui::themes::colors(theme::Family::Adwaita, false).at("danger")))},
+    };
+    for (const Look& look : looks) {
+        CAPTURE(std::string(theme::id(look.family)), look.dark);
+        ui::themes::apply(look.family, look.dark);
+        const QRgb before = border();
+        const int frame_before = text->frameWidth();
+        CHECK(before != look.red.rgb());
+
+        f.pane().button(QStringLiteral("preview-edit"))->click();
+        REQUIRE(f.pane().editing());
+        text->window()->activateWindow();  // a theme switch may take the activation (offscreen)
+        text->setFocus(Qt::OtherFocusReason);
+        QCoreApplication::processEvents();
+        CHECK(text->hasFocus());
+        CHECK(border() == look.red.rgb());  // focused: red, not the theme's focus colour
+        f.pane().set_line_filter_open(true);  // the focus goes to the filter field: still red
+        CHECK(border() == look.red.rgb());
+        f.pane().set_line_filter_open(false);
+
+        f.pane().button(QStringLiteral("preview-edit-cancel"))->click();  // no changes: no question
+        REQUIRE_FALSE(f.pane().editing());
+        CHECK(border() == before);
+        CHECK(text->frameWidth() == frame_before);  // no frame left behind (Classic gets one only while editing)
+    }
+    ui::themes::apply(theme::Family::Classic, false);  // the next tests start from the default
+}
+
+// C++ only (asked for 2026-12-07): a log file's level box shows the lines at a level and the more severe ones.
+TEST_CASE("a log file's level box shows a level and the more severe ones, with the line filter too",
+          "[ui][qt][preview][lines]") {
+    Fixture f;
+    write(f.dir / "a.log", "INFO start\nDEBUG cache\nERROR boom\n    at Main.run\nWARN slow\nINFO end\n");
+    write(f.dir / "b.log", "TRACE x\nFATAL y\n");
+    write(f.dir / "notes.txt", "ERROR not a log\nINFO\n");
+    f.start();
+    f.on();
+    f.select("a.log");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text; }));
+    QComboBox* box = f.pane().log_level_box();
+    REQUIRE(box->isVisibleTo(&f.pane()));
+    QStringList items;
+    for (int i = 0; i < box->count(); ++i) {
+        items << box->itemText(i);
+    }
+    CHECK(items == QStringList{"All", "Fatal", "Error", "Warning", "Info", "Debug", "Trace"});
+    CHECK(box->currentText() == QStringLiteral("All"));
+    CHECK(f.pane().log_level_count().isEmpty());
+
+    box->setCurrentIndex(box->findText(QStringLiteral("Warning")));  // as picking it does
+    CHECK(f.pane().text() == QStringLiteral("ERROR boom\n    at Main.run\nWARN slow"));  // the stack trace goes along
+    CHECK(f.pane().log_level_count() == QStringLiteral("3 of 6 lines"));
+    box->setCurrentIndex(box->findText(QStringLiteral("Info")));
+    CHECK(f.pane().text() == QStringLiteral("INFO start\nERROR boom\n    at Main.run\nWARN slow\nINFO end"));
+
+    // with the line filter: lines that pass both
+    f.pane().set_line_filter_open(true);
+    f.pane().set_line_filter(QStringLiteral("s"));
+    CHECK(f.pane().text() == QStringLiteral("INFO start\nWARN slow"));
+    CHECK(f.pane().line_filter_count() == QStringLiteral("2 of 6 lines"));
+    f.pane().set_line_filter_open(false);
+
+    // kept for the next log file; a file that isn't a log has no box and shows every line
+    f.select("b.log");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("FATAL y"); }));
+    CHECK(box->currentText() == QStringLiteral("Info"));
+    f.select("notes.txt");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("ERROR not a log\nINFO\n"); }));
+    CHECK_FALSE(box->isVisibleTo(&f.pane()));
+    CHECK(f.pane().log_level_count().isEmpty());
+
+    // All shows every line again
+    f.select("a.log");
+    REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("INFO start\nERROR")); }));
+    box->setCurrentIndex(0);
+    CHECK(f.pane().text() == QStringLiteral("INFO start\nDEBUG cache\nERROR boom\n    at Main.run\nWARN slow\nINFO end\n"));
+    CHECK(f.pane().log_level_count().isEmpty());
 }
 
 TEST_CASE("a quick edit never overwrites a file changed meanwhile, and cancelling puts the text back",
@@ -2131,4 +2239,213 @@ TEST_CASE("a long text stops at the whole file's limit and says so; Latin-1 and 
     expected.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));  // one line end each, also the split one
     REQUIRE(wait_for([&] { return f.pane().text() == expected; }, 20000));
     CHECK(edit->isEnabled());
+}
+
+// C++ only (asked for 2026-12-07): JSON, XML, YAML and .properties are checked as they show and while they are
+// edited; the check bar names the first problem, links to it and marks its line.
+TEST_CASE("JSON, XML, YAML and properties files are checked, live while editing", "[ui][qt][preview][check]") {
+    Fixture f;
+    write(f.dir / "good.json", "{\"a\": 1}\n");
+    write(f.dir / "bad.json", "{\n  \"a\": 1,\n}\n");
+    write(f.dir / "bad.yaml", "a: 1\n b: 2\n");
+    write(f.dir / "dup.properties", "a=1\na=2\n");
+    write(f.dir / "good.xml", "<a><b/></a>\n");
+    write(f.dir / "notes.txt", "{ not checked\n");
+    f.start();
+    f.on();
+    const auto show = [&](const char* name) {  // waits for that file's own text and its check
+        const QString content = QString::fromStdString(read_all(f.dir / name));
+        f.select(name);
+        REQUIRE(wait_for([&] { return f.pane().text() == content && f.pane().checked(); }));
+    };
+    show("good.json");
+    CHECK(f.pane().check_text() == QStringLiteral("✓ Valid JSON"));
+    CHECK(f.pane().button(QStringLiteral("preview-format"))->isVisibleTo(&f.pane()));
+    show("good.xml");
+    CHECK(f.pane().check_text() == QStringLiteral("✓ Valid XML"));
+    show("bad.yaml");
+    CHECK(f.pane().check_text().startsWith(QStringLiteral("Line 2, column ")));
+    show("dup.properties");
+    CHECK(f.pane().check_text() ==
+          QStringLiteral("Line 2, column 1: The key \"a\" is given twice (first on line 1); the later value wins"));
+
+    show("bad.json");
+    CHECK(f.pane().check_text() == QStringLiteral("Line 2, column 9: A comma before '}' is not allowed"));
+    auto* text = f.pane().findChild<QPlainTextEdit*>(QStringLiteral("preview-text"));
+    // its line is marked, and the link puts the cursor on the problem
+    const auto marked_line = [&] {
+        for (const QTextEdit::ExtraSelection& s : text->extraSelections()) {
+            if (s.format.property(QTextFormat::FullWidthSelection).toBool()) {
+                return s.cursor.blockNumber() + 1;
+            }
+        }
+        return 0;
+    };
+    CHECK(marked_line() == 2);
+    f.pane().go_to_problem();
+    CHECK(text->textCursor().blockNumber() == 1);
+    CHECK(text->textCursor().positionInBlock() == 8);
+
+    // live while editing: fixed, then broken again
+    f.pane().button(QStringLiteral("preview-edit"))->click();
+    REQUIRE(f.pane().editing());
+    QTextCursor c(text->document()->findBlockByNumber(1));
+    c.movePosition(QTextCursor::EndOfBlock);
+    c.deletePreviousChar();  // the comma
+    REQUIRE(wait_for([&] { return f.pane().checked() && f.pane().check_text() == QStringLiteral("✓ Valid JSON"); }));
+    CHECK(marked_line() == 0);
+    c.insertText(QStringLiteral(" x"));
+    REQUIRE(wait_for([&] { return f.pane().checked() && f.pane().check_problem().has_value(); }));
+    CHECK(f.pane().check_text().startsWith(QStringLiteral("Line 2, column 10: ")));
+    f.pane().discard_edit();
+
+    // a file that isn't one of them has neither the bar nor the button
+    show("good.json");
+    f.select("notes.txt");
+    REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("{ not")); }));
+    CHECK(f.pane().check_text().isEmpty());
+    CHECK_FALSE(f.pane().button(QStringLiteral("preview-format"))->isVisibleTo(&f.pane()));
+}
+
+// C++ only (asked for 2026-12-07): formatting for a look (the file stays), formatting saved to the file, and
+// formatting the text being edited.
+TEST_CASE("formatting shows a formatted view, saves the formatted file, or formats the edit",
+          "[ui][qt][preview][check][edit]") {
+    Fixture f;
+    write(f.dir / "a.json", "{\"a\":[1,2],\"b\":{}}\r\n");
+    write(f.dir / "bad.json", "[1,]\n");
+    f.start();
+    f.on();
+    f.select("a.json");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text && f.pane().checked(); }));
+    const auto act = [&](const char* id) {
+        QAction* a = f.pane().format_menu()->findChild<QAction*>(QString::fromLatin1(id));
+        REQUIRE(a != nullptr);
+        REQUIRE(a->isEnabled());
+        a->trigger();
+    };
+    const QString formatted = QStringLiteral("{\n  \"a\": [\n    1,\n    2\n  ],\n  \"b\": {}\n}\n");
+
+    // the formatted view: the file stays as it was
+    act("format-view");
+    REQUIRE(wait_for([&] { return f.pane().formatted_view(); }));
+    CHECK(f.pane().text() == formatted);
+    CHECK(f.pane().check_text().endsWith(QStringLiteral("Formatted view: the file is unchanged")));
+    CHECK(read_all(f.dir / "a.json") == "{\"a\":[1,2],\"b\":{}}\r\n");
+    CHECK(f.pane().format_menu()->findChild<QAction*>(QStringLiteral("format-view"))->isChecked());
+    act("format-view");  // again: the file's own text
+    CHECK_FALSE(f.pane().formatted_view());
+    CHECK(f.pane().text() == QStringLiteral("{\"a\":[1,2],\"b\":{}}\n"));
+
+    // format and save: the file is formatted, its \r\n line ends kept
+    act("format-save");
+    REQUIRE(wait_for([&] { return read_all(f.dir / "a.json") != "{\"a\":[1,2],\"b\":{}}\r\n" && !f.pane().editing(); }));
+    QString expected = formatted;
+    expected.replace(QStringLiteral("\n"), QStringLiteral("\r\n"));
+    CHECK(read_all(f.dir / "a.json") == expected.toStdString());
+    CHECK(f.pane().text() == formatted);
+    // formatted already
+    act("format-view");
+    REQUIRE(wait_for([&] { return f.pane().check_text().endsWith(QStringLiteral("Already formatted")); }));
+    CHECK_FALSE(f.pane().formatted_view());
+
+    // while editing: the edit is formatted, Ctrl+Z undoes it, nothing is saved until Save
+    f.pane().button(QStringLiteral("preview-edit"))->click();
+    REQUIRE(f.pane().editing());
+    auto* text = f.pane().findChild<QPlainTextEdit*>(QStringLiteral("preview-text"));
+    {
+        QTextCursor c(text->document());
+        c.select(QTextCursor::Document);
+        c.insertText(QStringLiteral("[3,4]"));
+    }
+    CHECK(f.pane().format_menu()->findChild<QAction*>(QStringLiteral("format-save")) == nullptr);
+    act("format-edit");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("[\n  3,\n  4\n]"); }));
+    text->undo();
+    CHECK(f.pane().text() == QStringLiteral("[3,4]"));
+    CHECK(read_all(f.dir / "a.json") == expected.toStdString());
+    f.pane().discard_edit();
+
+    // a file that isn't valid is left as it is, with the reason
+    f.select("bad.json");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("[1,]\n") && f.pane().checked(); }));
+    act("format-save");
+    REQUIRE(wait_for([&] { return f.pane().check_text().contains(QStringLiteral("Not formatted: ")); }));
+    CHECK(f.pane().check_text().endsWith(QStringLiteral("Not formatted: A comma before ']' is not allowed")));
+    CHECK_FALSE(f.pane().editing());
+    CHECK(read_all(f.dir / "bad.json") == "[1,]\n");
+
+    // not while the line filter hides lines
+    f.pane().set_line_filter_open(true);
+    f.pane().set_line_filter(QStringLiteral("1"));
+    CHECK_FALSE(f.pane().button(QStringLiteral("preview-format"))->isEnabled());
+}
+
+// C++ only (asked for 2026-12-07): while editing, Tab and Shift+Tab indent in the file's own way instead of moving
+// the focus; outside an edit Tab still moves it.
+TEST_CASE("Tab and Shift+Tab indent the edited text in the file's own indentation", "[ui][qt][preview][edit]") {
+    Fixture f;
+    write(f.dir / "a.txt", "one\n    two\nthree\n");  // indented by 4 spaces
+    write(f.dir / "tabs.txt", "plain\nlines\n");    // nothing indented: a tab
+    f.start();
+    f.on();
+    f.select("a.txt");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("one\n    two\nthree\n"); }));
+    auto* text = f.pane().findChild<QPlainTextEdit*>(QStringLiteral("preview-text"));
+    const auto key = [&](Qt::Key k, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        QTest::keyClick(text->window()->windowHandle(), k, mods);  // through the window, like typing
+        QCoreApplication::processEvents();
+    };
+
+    // not editing: Tab moves the focus and changes nothing
+    text->setFocus(Qt::OtherFocusReason);
+    text->window()->activateWindow();
+    REQUIRE(wait_for([&] { return text->hasFocus(); }));
+    key(Qt::Key_Tab);
+    CHECK(f.pane().text() == QStringLiteral("one\n    two\nthree\n"));
+
+    f.pane().button(QStringLiteral("preview-edit"))->click();
+    REQUIRE(f.pane().editing());
+    REQUIRE(wait_for([&] { return text->hasFocus(); }));
+    // at the cursor: to the next stop of 4
+    QTextCursor c(text->document());
+    c.setPosition(1);  // "o|ne"
+    text->setTextCursor(c);
+    key(Qt::Key_Tab);
+    CHECK(f.pane().text() == QStringLiteral("o   ne\n    two\nthree\n"));
+    CHECK(text->hasFocus());
+    text->undo();
+    // the selected lines: each one step in, then out again; one undo step each
+    c.setPosition(0);
+    c.setPosition(text->document()->findBlockByNumber(2).position() + 2, QTextCursor::KeepAnchor);
+    text->setTextCursor(c);
+    key(Qt::Key_Tab);
+    CHECK(f.pane().text() == QStringLiteral("    one\n        two\n    three\n"));
+    key(Qt::Key_Backtab, Qt::ShiftModifier);
+    key(Qt::Key_Backtab, Qt::ShiftModifier);
+    CHECK(f.pane().text() == QStringLiteral("one\ntwo\nthree\n"));
+    text->undo();
+    CHECK(f.pane().text() == QStringLiteral("one\n    two\nthree\n"));
+    text->undo();
+    CHECK(f.pane().text() == QStringLiteral("    one\n        two\n    three\n"));
+    text->undo();
+    CHECK(f.pane().text() == QStringLiteral("one\n    two\nthree\n"));
+    // Shift+Tab on the cursor's line, wherever the cursor is in it
+    c = QTextCursor(text->document()->findBlockByNumber(1));
+    c.movePosition(QTextCursor::EndOfBlock);
+    text->setTextCursor(c);
+    key(Qt::Key_Backtab, Qt::ShiftModifier);
+    CHECK(f.pane().text() == QStringLiteral("one\ntwo\nthree\n"));
+    CHECK(text->textCursor().positionInBlock() == 3);
+    f.pane().discard_edit();
+
+    // a file with nothing indented gets a tab
+    f.select("tabs.txt");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("plain\nlines\n"); }));
+    f.pane().button(QStringLiteral("preview-edit"))->click();
+    REQUIRE(f.pane().editing());
+    text->moveCursor(QTextCursor::Start);
+    key(Qt::Key_Tab);
+    CHECK(f.pane().text() == QStringLiteral("\tplain\nlines\n"));
+    f.pane().discard_edit();
 }

@@ -19,6 +19,7 @@ mdi2b-bookmark-remove
 mdi2c-camera
 mdi2c-clipboard-text-outline
 mdi2c-close
+mdi2c-code-braces
 mdi2c-console
 mdi2c-content-copy
 mdi2c-content-cut

@@ -16,8 +16,8 @@ macOS build (after M16, see "macOS" below) is only built and tested in CI, and n
 
 - CMake 3.28+, Ninja, a C++20 compiler: GCC 13+ or Clang 17+ (Linux), Apple Clang (macOS).
 - Qt 6.8 or newer (Core, Widgets, Multimedia with its FFmpeg plugin, for video in the preview; Shader Tools at build
-  time only, for the 3D view's shaders). Catch2 v3, minizip-ng, zlib-ng, OpenJPEG, libarchive, xz (liblzma), zlib and
-  bzip2 are fetched by CMake at pinned tags (needs network and git on the first configure; no system zlib, bzip2,
+  time only, for the 3D view's shaders). Catch2 v3, minizip-ng, zlib-ng, OpenJPEG, libarchive, xz (liblzma), zlib,
+  bzip2 and yaml-cpp (0.8.0, `cmake/YamlCpp.cmake`, for the preview's YAML check) are fetched by CMake at pinned tags (needs network and git on the first configure; no system zlib, bzip2,
   minizip, libarchive or liblzma headers are used). libarchive's configure checks add about 3 minutes to a first configure.
 - **Qt without sudo** (Linux): `pip install aqtinstall`, then
   `aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtmultimedia qtpdf qtshadertools -O ~/Qt` (to add the modules to
@@ -286,6 +286,13 @@ mkdir -p build/fuzz-work/psd && build/linux-fuzz/tests/fuzz/fuzz_psd build/fuzz-
 
 (`fuzz_raw`, `fuzz_netpbm`, `fuzz_jpeg2000` the same; the first folder is the working corpus libFuzzer grows.)
 M5 run (2026-11-16, clang 18, 300 s per target, libFuzzer, ASan + UBSan, seed corpus from `fuzz_seeds`): psd 702,721 runs, raw 3,158,599, netpbm 1,579,227, jpeg2000 5,253 (OpenJPEG decodes at ~17 runs/s); no crash, leak, timeout or out-of-memory. `-fsanitize=function` is off in the preset: it flags OpenJPEG's own function-pointer casts, which are benign. Crash inputs land in the current folder as `crash-*`; replay one with `fuzz_psd <file>`.
+`fuzz_text_check` (the preview's checks and formatters; the first byte picks JSON, XML, YAML or properties; a format
+that works must check clean), 2026-12-07: it found two bugs, both fixed with regression tests in `text_check_test` —
+yaml-cpp 0.8.0 reading empty documents forever at a lone `,` (now a parser loop with an event handler that stops when
+a document starts where the last one did, or events outnumber the text's size), and a NUL byte, which YAML doesn't
+allow and yaml-cpp took for the end of the text (control characters are now refused, and every formatter reads back
+its final text); then 522,507 runs in 300 s, nothing more. The xz sandbox is off (`XZ_SANDBOX=no`: it is the xz
+tool's, none is built), because xz refuses it under `-fsanitize`, which had broken the preset's configure.
 
 ## Drag & drop and the selection box (M10)
 
@@ -564,7 +571,12 @@ Showing the window hands the activation back to the main window and keys pressed
   the line; "12 of 340 lines"; cleared when another file shows, Escape shows every line again). Log files (`*.log`,
   `*.log.<n>`) colour their lines by their first level word (`core/preview_lines` `log_level`: errors red, warnings
   yellow, debug green; colours `log-error`, `log-warning`, `log-debug` in `ui/mdi`'s defaults, which a theme may
-  retint). Programming languages and formats are coloured by syntax (`core/syntax`: the language by file name or
+  retint). A log file's level box (`preview-log-level`: All, Fatal, Error, Warning, Info, Debug, Trace; asked for
+  2026-12-07) shows only the lines at that level and the more severe ones (`core/preview_lines` `log_severity`, the first
+  level word, info and notice included, and `lines_at_level`): a line without a level (a stack trace) goes with the line
+  above it, lines before the first level show only for All. "12 of 340 lines" next to it; it works together with the
+  line filter (lines that pass both) and the quick edit (hidden lines stay as they were), and the choice is kept for the
+  next log file. Programming languages and formats are coloured by syntax (`core/syntax`: the language by file name or
   extension, a line scanner with a state for what goes on to the next line: block comments, Python's and TOML's triple
   quotes, JavaScript templates, XML comments, CDATA and tags; C/C++, C#, Java, Kotlin, Scala, Groovy, JavaScript,
   TypeScript, Go, Rust, Swift, Dart, PHP, CSS/SCSS, Python, Ruby, Lua, shell, PowerShell, batch, SQL, CMake, Makefile,
@@ -576,6 +588,9 @@ Showing the window hands the activation back to the main window and keys pressed
   The text's zoom is kept for the next text file.
 - **Quick edit (C++ only)**: `preview-edit` makes a text file editable (not a truncated one, not one whose lines end
   in more than one way, not an Outlook message); Save or Ctrl+S saves, Cancel and Escape ask before dropping changes.
+  While it is being edited the text has a red border, focused or not (asked for 2026-12-07; the property
+  `editing="true"` on `preview-text`: the theme sheets' `@danger`, `app.qss`'s red under Classic, which gets a frame
+  only while editing).
   It works while the line filter shows some lines too: the edited view's lines go back among the hidden ones
   (`preview::merge_filtered_edit`: unchanged shown lines are found again, changed ones replace theirs in place, new
   ones follow the shown line above them, hidden lines stay as and where they are), so the save always writes the whole
@@ -586,6 +601,47 @@ Showing the window hands the activation back to the main window and keys pressed
   is used (`toPlainText` would turn non-breaking spaces into spaces). While there are unsaved changes, selecting another
   item asks (once) whether to discard them (Discard shows the selection, Cancel keeps the edited file), and switching
   the preview off, closing its window or quitting asks first.
+  While editing, Tab and Shift+Tab indent instead of moving the focus (C++ only, asked for 2026-12-07; outside an edit
+  Tab still moves it): Tab inserts the file's own indentation at the cursor (a tab, or the spaces to the next stop) or
+  indents every selected line (empty ones stay empty), Shift+Tab takes a tab or one step of spaces from the start of
+  the cursor's line or the selected lines; the lines stay selected, and each press is one undo step. The indentation
+  is worked out when editing starts (`preview::edit_indent`: `text_check::indent_of` for JSON, XML, YAML and
+  .properties, so YAML gets spaces; any other file its own, or a tab when nothing is indented). Ctrl+Tab stays the
+  window's. Tests: `preview_lines_test`, `preview_pane_test` (keys through the window).
+- **Checking and formatting JSON, XML, YAML and .properties (C++ only, asked for 2026-12-07)**: `core/text_check`
+  (toolkit-free; the kind by extension, `text_check::kind_for`). The check bar under the text (`preview-check`) shows
+  "✓ Valid JSON" or the first problem, "Line 3, column 9: ..." (columns count characters), whose link puts the cursor
+  there; the problem's line is marked (a full-width red background next to the find marks, only while every line
+  shows). The check runs as the file shows and again 400 ms after typing pauses while editing, in an I/O job that
+  gets a copy of the whole text (whatever the filters show); a newer check or another file drops the result. JSON: own
+  strict RFC 8259 reader (no comments or trailing commas). XML: well-formedness only (one root, tags closed in order,
+  quoted attributes once each, the five entities or any once a DOCTYPE may declare them, no `--` in comments, the
+  declaration first); no DTD or schema. YAML: yaml-cpp (every document), plus a quoted string left open to the end,
+  which yaml-cpp lets pass; nesting deeper than 100 levels is not handed to it (job threads have small stacks on
+  macOS). Properties: malformed `\uXXXX` escapes and keys given twice (the later value wins in Java).
+  The format button (`preview-format`, a menu): **Formatted view** shows the file formatted without changing it (the
+  check, the find bar and the filters work on it; Edit from there starts with the formatting as the change), **Format
+  and save** formats and saves through the quick edit's save (the file's encoding and line ends kept; only where Edit
+  is offered), and while editing **Format the text being edited** replaces the edit in one undoable step. Not while
+  the line filter or the level box hides lines. Formatting uses the file's own indentation (`indent_of`: tabs, or the
+  most common step of 2, 3, 4 or 8; 2 when nothing is indented) and never changes what the file means: each formatter
+  reads its result back and compares (JSON's tokens; XML's nodes but whitespace-only text; YAML's documents through
+  yaml-cpp, kinds, tags, scalars and key order; the properties' entries) and refuses ("Formatting would change what
+  this file means") when they differ. JSON: one value per line, `{}` and `[]` kept together, strings and numbers as
+  written. XML: elements that hold only elements, comments and instructions get one per line; an element with text,
+  CDATA or `xml:space="preserve"` is kept byte for byte, and so are tags, attributes and comments. YAML: a line-based
+  formatter (no library writes YAML back with its comments): block nesting re-indented by one step, one space after
+  `-` and `key:`, trailing spaces dropped; comments, quoting, flow collections, block scalars (moved with their key)
+  and plain scalars over lines kept; complex keys (`? `) and content after `---` are refused. Properties: `key =
+  value`, continuation lines indented by the file's own step, comments, blank lines and order kept. Nothing recurses
+  per nesting level; JSON and XML deeper than 500 levels aren't formatted (the indentation alone would be huge).
+  Tests: `text_check_test` (problems with places, formatting, refusals, the repository's own files, deep nesting),
+  `preview_pane_test` (the bar, live checks while editing, the three ways to format) and the BDD feature
+  `spec/features/ui/preview_text_check.feature` (asked for 2026-12-07; a new, C++-only feature, so its scenarios were
+  written for it: they click the format button and pick from its menu the way a user does); fuzz target
+  `fuzz_text_check` (a format that works must check clean). A survey of 3,000 JSON, XML, YAML and .properties files
+  on a Linux system (2026-12-07) found only real problems (JSON Lines, empty files, a bare `&`, a missing space
+  between attributes) and one bug, fixed: a quote in a comment of a DOCTYPE's internal subset.
 - **Word documents (C++ only)**: `preview::Kind::Word` (`docx docm dotx dotm`; not the old binary `.doc`).
   `core/docx` reads `word/document.xml` through `ops::zip_entries` with a small XML pull reader: paragraphs, bold /
   italic / underline / strikethrough runs, tabs and line breaks, headings by the paragraph styles' names in

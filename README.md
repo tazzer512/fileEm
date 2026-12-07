@@ -82,7 +82,12 @@ build/linux-gcc-debug/src/app/fileem [FOLDER]
   (or F3 / Escape) switches it off; whether it's on, docked, its size and position are remembered.
   It also plays videos (a paused frame saves as a picture), shows PDFs, Outlook messages and 3MF models (a 3D view
   you can turn), turns pictures and saves them turned (JPEGs without re-encoding), and has word wrap and a find bar
-  for text and an information popup with a picture's or video's details.
+  for text and an information popup with a picture's or video's details. Log files are coloured by level, and a
+  level box (All, Fatal, Error, Warning, Info, Debug, Trace) shows only the lines at that level and above.
+  JSON, XML, YAML and .properties files are checked as you look and while you edit (the first problem, with its line
+  and column), and the format button shows them formatted, formats and saves them, or formats the text being edited,
+  in the file's own indentation and without changing what the file means. While a file is edited, its text has a red
+  border, and Tab and Shift+Tab indent and unindent the line or the selected lines in the file's own indentation.
 - **Camera raw photos** (Canon CR2/CR3, Nikon NEF, Sony ARW, DNG, Fujifilm RAF, Olympus ORF,
   Panasonic RW2, Pentax PEF and more) show the JPEG the camera embedded in the file, turned upright,
   in the preview and as thumbnails. Raws without an embedded preview (e.g. merged HDR DNGs) show their

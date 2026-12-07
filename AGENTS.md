@@ -158,6 +158,10 @@ Details in `CPP_MIGRATION.md` → lessons and in `CPP.md`.
   package). Both readers go through `Impl::prepare_entry` / `write_entry` (name checks, duplicates, the declared
   size); a new format does too. RAR can't be written by any open tool: RAR tests use libarchive's test files in
   `tests/data/rar`, 7z tests write their archives with libarchive's 7z writer.
+- C++ text checks (C++ only): `core/text_check` checks and formats JSON, XML, YAML (yaml-cpp, fetched and static) and
+  .properties. Every formatter reads its result back and refuses when the meaning changed; nothing recurses per
+  nesting level (macOS job threads have 512 KB stacks), YAML deeper than `kMaxYamlDepth` never reaches yaml-cpp. The
+  pane runs checks and formats in jobs on copies of the text; formatting saves only through the quick edit's save.
 - C++ paths: names go through `fs_util::from_utf8` / `to_utf8` (kept from the Windows build, which is gone: they keep
   Linux's raw-byte names exact and are the one place to change if another system comes back).
 - C++ on macOS (Apple Silicon, after M16): `#ifndef __APPLE__` is "Linux"; Linux-only calls (statx, renameat2,

@@ -84,6 +84,7 @@ TEST_CASE("every feature file in spec/features parses", "[gherkin]") {
             CHECK(s.milestone() >= 0);
         }
     }
-    CHECK(definitions.size() == 376);  // what spec/check_coverage.py counts
+    // what spec/check_coverage.py counts (376 from the Java app), plus the C++-only preview_text_check.feature (6)
+    CHECK(definitions.size() == 382);
     CHECK(runnable >= definitions.size());
 }

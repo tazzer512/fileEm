@@ -10,6 +10,8 @@
 #include <string_view>
 #include <vector>
 
+#include "core/text_check.h"
+
 namespace fileem::preview {
 
 // ---- the line filter ----
@@ -51,6 +53,17 @@ enum class LogLevel { None, Error, Warning, Debug };
 /// A log line's level: the first of the level words in it, whole words, case ignored (error, err, fatal, critical,
 /// crit, severe, panic, alert, emerg, exception; warning, warn; debug, trace, dbg, verbose).
 LogLevel log_level(std::string_view line);
+/// The levels the preview's level box offers, most severe first (C++ only).
+enum class Severity { Fatal, Error, Warning, Info, Debug, Trace };
+/// A log line's own level: the first of the level words in it, whole words, case ignored (fatal, critical, crit,
+/// panic, alert, emerg, emergency; error, err, severe, exception; warning, warn; info, notice; debug, dbg, verbose;
+/// trace). nullopt: the line names no level (a stack trace's lines, a message's next lines).
+std::optional<Severity> log_severity(std::string_view line);
+/// The indexes of the lines a level box set to `at_least` shows: lines at that level or a more severe one. A line
+/// without a level of its own goes with the line above it; lines before the first line with a level show only for
+/// nullopt (All), which shows every line. The empty part after a final line end is never a line.
+std::vector<std::size_t> lines_at_level(const std::vector<std::string>& lines, std::optional<Severity> at_least);
+
 /// Log files by name: "*.log" and rotated ones ("*.log.1"), case ignored.
 bool is_log(std::string_view file_name);
 
@@ -67,5 +80,20 @@ std::optional<std::string> edit_refusal(std::string_view loaded, bool truncated)
 /// can't hold, or edit_refusal's.
 std::vector<std::uint8_t> encode_edit(std::span<const std::uint8_t> on_disk, std::string_view loaded,
                                       std::string_view edited);
+
+// ---- Tab and Shift+Tab while editing (C++ only, asked for 2026-12-07) ----
+
+/// The indentation one Tab adds in `text`: the file's own (a tab, or its step of spaces). JSON, XML, YAML and
+/// .properties go by text_check::indent_of (2 spaces when nothing is indented: YAML can't hold tabs); any other text
+/// with no indented lines gets a tab.
+std::string edit_indent(std::string_view text, std::optional<text_check::Kind> kind);
+
+/// What Tab inserts at `column` (characters from the line's start) with that indentation: a tab, or the spaces to
+/// the next multiple of the step.
+std::string indent_at(std::size_t column, std::string_view indent);
+
+/// How many characters at the start of `line` Shift+Tab removes: a leading tab, or up to one step of spaces (fewer
+/// when the line has fewer); 0 when it doesn't start with white space.
+std::size_t outdent_width(std::string_view line, std::string_view indent);
 
 }  // namespace fileem::preview

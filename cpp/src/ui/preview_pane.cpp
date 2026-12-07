@@ -24,13 +24,16 @@
 #include <QWheelEvent>
 #include <QSyntaxHighlighter>
 #include <QTextBlock>
+#include <QStyle>
 #include <QTextLayout>
 #include <algorithm>
+#include <iterator>
 #include <cmath>
 
 #include "core/file_types.h"
 #include "core/preview_lines.h"
 #include "core/syntax.h"
+#include "core/text_check.h"
 #include "core/preview_zoom.h"
 #include "ui/dialogs.h"
 #include "ui/qt_text.h"
@@ -383,10 +386,39 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
     row->addWidget(text_save_);
     edit_cancel_ = make_button("mdi2c-close", QStringLiteral("Cancel editing"), QStringLiteral("preview-edit-cancel"));
     row->addWidget(edit_cancel_);
+    // formatting JSON, XML, YAML and .properties (C++ only): a menu, built for the state when it opens
+    format_button_ = make_button("mdi2c-code-braces", QStringLiteral("Format"), QStringLiteral("preview-format"));
+    format_button_->setPopupMode(QToolButton::InstantPopup);
+    format_button_->setMenu(format_menu());
+    format_button_->hide();
+    row->addWidget(format_button_);
     line_filter_button_ = make_button("mdi2f-filter-outline", QStringLiteral("Show only lines with\u2026"),
                                       QStringLiteral("preview-line-filter"));
     line_filter_button_->setCheckable(true);
     row->addWidget(line_filter_button_);
+    // the log level box (C++ only): its items' data is the level's index in preview::Severity, -1 for All
+    log_level_box_ = new QComboBox(tools);
+    log_level_box_->setObjectName(QStringLiteral("preview-log-level"));
+    log_level_box_->setToolTip(QStringLiteral("Show the lines at this level and the more severe ones"));
+    log_level_box_->setFocusPolicy(Qt::TabFocus);
+    log_level_box_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    log_level_box_->addItem(QStringLiteral("All"), -1);
+    for (const auto& [name, level] : {std::pair{"Fatal", preview::Severity::Fatal}, std::pair{"Error", preview::Severity::Error},
+                                      std::pair{"Warning", preview::Severity::Warning}, std::pair{"Info", preview::Severity::Info},
+                                      std::pair{"Debug", preview::Severity::Debug}, std::pair{"Trace", preview::Severity::Trace}}) {
+        log_level_box_->addItem(QString::fromLatin1(name), static_cast<int>(level));
+    }
+    log_level_box_->hide();
+    row->addWidget(log_level_box_);
+    log_level_count_ = new QLabel(tools);
+    log_level_count_->setObjectName(QStringLiteral("preview-log-level-count"));
+    log_level_count_->setForegroundRole(QPalette::PlaceholderText);
+    log_level_count_->hide();
+    row->addWidget(log_level_count_);
+    connect(log_level_box_, &QComboBox::currentIndexChanged, this, [this] {
+        const int v = log_level_box_->currentData().toInt();
+        set_log_level(v < 0 ? std::nullopt : std::optional(static_cast<preview::Severity>(v)));
+    });
     colours_button_ = make_button("mdi2p-palette-outline", QStringLiteral("Colours"), QStringLiteral("preview-colours"));
     colours_button_->setCheckable(true);
     row->addWidget(colours_button_);
@@ -469,6 +501,28 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
     find_row->addWidget(close_find);
     find_bar_->hide();
     column->addWidget(find_bar_);
+    // the check bar (C++ only): "Valid JSON", or the first problem with a link to it
+    check_bar_ = new QWidget(this);
+    check_bar_->setObjectName(QStringLiteral("preview-check-bar"));
+    auto* check_row = new QHBoxLayout(check_bar_);
+    check_row->setContentsMargins(8, 3, 8, 3);
+    check_label_ = new QLabel(check_bar_);
+    check_label_->setObjectName(QStringLiteral("preview-check"));
+    check_label_->setTextFormat(Qt::RichText);
+    check_label_->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+    check_label_->setWordWrap(true);
+    check_row->addWidget(check_label_, 1);
+    check_bar_->hide();
+    column->addWidget(check_bar_);
+    connect(check_label_, &QLabel::linkActivated, this, [this] { go_to_problem(); });
+    check_timer_.setSingleShot(true);
+    connect(&check_timer_, &QTimer::timeout, this, [this] { run_check(); });
+    // a change of the shown text while editing: checked again once typing pauses
+    connect(text_->document(), &QTextDocument::contentsChange, this, [this](int, int removed, int added) {
+        if (editing_ && check_kind_ && (removed > 0 || added > 0)) {
+            schedule_check(400);
+        }
+    });
     connect(find_field_, &QLineEdit::textChanged, this, [this](const QString& term) { find(term); });
     connect(previous, &QToolButton::clicked, this, [this] { find_next(true); });
     connect(next, &QToolButton::clicked, this, [this] { find_next(false); });
@@ -609,6 +663,13 @@ void PreviewPane::update_image_tools() {
         line_filter_button_->setChecked(line_filter_open());
     }
     colours_button_->setVisible(text && (log_file_ || language_ != nullptr));
+    log_level_box_->setVisible(text && log_file_);
+    format_button_->setVisible(text && check_kind_.has_value());
+    format_button_->setEnabled(!view_filtered_ && !saving_text_);
+    format_button_->setToolTip(view_filtered_ ? QStringLiteral("Show every line to format")
+                                              : QStringLiteral("Format"));
+    check_bar_->setVisible(text && check_kind_.has_value());
+    log_level_count_->setVisible(text && log_file_ && !log_level_count_->text().isEmpty());
     {
         const QSignalBlocker quiet(colours_button_);
         colours_button_->setChecked(colours_);
@@ -899,7 +960,7 @@ void PreviewPane::show_find_bar(bool show) {
     } else {
         matches_.clear();
         current_match_ = -1;
-        text_->setExtraSelections({});
+        mark_matches();  // the check's mark stays
     }
 }
 
@@ -943,6 +1004,19 @@ void PreviewPane::find_next(bool backward) {
 
 void PreviewPane::mark_matches() {
     QList<QTextEdit::ExtraSelection> marks;
+    // the check's problem line (only where the view shows the whole text: its line numbers are the text's)
+    if (checked_ && check_problem_ && !view_filtered_ && content_ == Content::Text) {
+        const QTextBlock block = text_->document()->findBlockByNumber(static_cast<int>(check_problem_->line) - 1);
+        if (block.isValid()) {
+            QTextEdit::ExtraSelection mark;
+            mark.cursor = QTextCursor(block);
+            QColor red = mdi::color("log-error");
+            red.setAlpha(45);
+            mark.format.setBackground(red);
+            mark.format.setProperty(QTextFormat::FullWidthSelection, true);
+            marks.append(mark);
+        }
+    }
     QColor colour = palette().color(QPalette::Highlight);
     colour.setAlpha(90);
     for (const auto& [at, length] : matches_) {
@@ -1122,16 +1196,35 @@ void PreviewPane::apply_line_filter() {
         return;
     }
     // while editing, the edits so far become the whole text the new view is made from
-    const QString base = editing_ ? current_text() : full_text_;
+    const QString base = editing_ ? current_text() : formatted_view_ ? formatted_text_ : full_text_;
     working_ = base;
     QString shown = base;
     QString count;
-    view_filtered_ = line_filtered();
+    QString level_count;
+    const bool by_text = line_filtered();
+    const bool by_level = log_file_ && log_level_.has_value();
+    view_filtered_ = by_text || by_level;
     view_lines_.clear();
     view_shown_.clear();
     if (view_filtered_) {
         view_lines_ = preview::split_lines(base.toStdString());
-        view_shown_ = preview::matching_lines(view_lines_, preview::LineMatcher(line_filter_field_->text().toStdString()));
+        if (by_level) {
+            // the levels come from the whole text: a hidden line's level still carries over to the lines below it
+            view_shown_ = preview::lines_at_level(view_lines_, log_level_);
+            level_count = QStringLiteral("%1 of %2 lines").arg(view_shown_.size()).arg(preview::line_count(view_lines_));
+        }
+        if (by_text) {
+            const auto matching =
+                preview::matching_lines(view_lines_, preview::LineMatcher(line_filter_field_->text().toStdString()));
+            if (by_level) {
+                std::vector<std::size_t> both;
+                std::set_intersection(view_shown_.begin(), view_shown_.end(), matching.begin(), matching.end(),
+                                      std::back_inserter(both));
+                view_shown_ = std::move(both);
+            } else {
+                view_shown_ = matching;
+            }
+        }
         std::vector<std::string> lines;
         lines.reserve(view_shown_.size());
         for (const std::size_t i : view_shown_) {
@@ -1140,7 +1233,8 @@ void PreviewPane::apply_line_filter() {
         shown = QString::fromStdString(preview::join_lines(lines));
         count = QStringLiteral("%1 of %2 lines").arg(view_shown_.size()).arg(preview::line_count(view_lines_));
     }
-    line_filter_count_->setText(count);
+    line_filter_count_->setText(by_text ? count : QString());
+    log_level_count_->setText(level_count);
     if (text_->toPlainText() != shown || text_->document()->isEmpty()) {
         text_->setPlainText(shown);
     }
@@ -1160,8 +1254,257 @@ void PreviewPane::update_highlighter() {
 }
 
 void PreviewPane::set_log_file(bool log) {
+    const bool was = log_file_;
     log_file_ = log;
     update_highlighter();
+    if (was != log && log_level_ && content_ == Content::Text) {
+        apply_line_filter();  // the level box takes effect (or no longer) for this file
+    }
+}
+
+void PreviewPane::set_log_level(std::optional<preview::Severity> at_least) {
+    {
+        const QSignalBlocker quiet(log_level_box_);
+        log_level_box_->setCurrentIndex(at_least ? static_cast<int>(*at_least) + 1 : 0);
+    }
+    if (at_least == log_level_) {
+        return;
+    }
+    log_level_ = at_least;
+    if (content_ == Content::Text && log_file_) {
+        apply_line_filter();
+    }
+}
+
+QString PreviewPane::log_level_count() const {
+    return log_level_count_->text();
+}
+
+// ---- checking and formatting (C++ only) ----
+
+PreviewPane::~PreviewPane() {
+    check_job_.cancel();
+    format_job_.cancel();
+}
+
+void PreviewPane::set_check_kind(std::optional<text_check::Kind> kind) {
+    check_kind_ = kind;
+    check_problem_.reset();
+    checked_ = false;
+    format_note_.clear();
+    update_image_tools();
+    update_check_bar();
+    mark_matches();
+    schedule_check(0);
+}
+
+void PreviewPane::schedule_check(int delay_ms) {
+    if (!check_kind_ || content_ != Content::Text) {
+        return;
+    }
+    check_pending_ = true;
+    check_timer_.start(delay_ms);
+}
+
+void PreviewPane::run_check() {
+    if (!jobs_ || !check_kind_ || content_ != Content::Text) {
+        check_pending_ = false;
+        return;
+    }
+    // the job gets copies: the kind and the whole text, whatever the filter shows
+    const text_check::Kind kind = *check_kind_;
+    const std::string text = current_text().toStdString();
+    const std::uint64_t generation = ++check_generation_;
+    check_job_.cancel();
+    check_job_ = jobs_->io([kind, text](std::stop_token) { return text_check::check(kind, text); },
+                           [this, generation](std::optional<text_check::Problem> problem) {
+                               if (generation != check_generation_) {
+                                   return;
+                               }
+                               check_problem_ = std::move(problem);
+                               checked_ = true;
+                               check_pending_ = check_timer_.isActive();
+                               update_check_bar();
+                               mark_matches();
+                           });
+}
+
+QString PreviewPane::check_text() const {
+    return check_bar_->isHidden() ? QString() : check_plain_;
+}
+
+void PreviewPane::update_check_bar() {
+    if (!check_kind_ || content_ != Content::Text) {
+        check_bar_->hide();
+        check_label_->clear();
+        check_plain_.clear();
+        return;
+    }
+    const QString kind = QString::fromLatin1(text_check::name(*check_kind_));
+    const QString muted = palette().color(QPalette::PlaceholderText).name();
+    QString html;
+    if (!checked_) {
+        check_plain_ = QStringLiteral("Checking %1\u2026").arg(kind);
+        html = QStringLiteral("<span style='color:%1'>%2</span>").arg(muted, check_plain_.toHtmlEscaped());
+    } else if (check_problem_) {
+        const QString where =
+            QStringLiteral("Line %1, column %2").arg(check_problem_->line).arg(check_problem_->column);
+        const QString message = qstr(check_problem_->message);
+        check_plain_ = where + QStringLiteral(": ") + message;
+        const QString red = mdi::color("log-error").name();
+        html = QStringLiteral("<span style='color:%1'><a href='#problem' style='color:%1'>%2</a>: %3</span>")
+                   .arg(red, where, message.toHtmlEscaped());
+    } else {
+        check_plain_ = QStringLiteral("\u2713 Valid %1").arg(kind);
+        html = QStringLiteral("<span style='color:%1'>%2</span>").arg(muted, check_plain_.toHtmlEscaped());
+    }
+    if (!format_note_.isEmpty()) {
+        check_plain_ += QStringLiteral("  \u00b7  ") + format_note_;
+        html += QStringLiteral("<span style='color:%1'>&nbsp;&nbsp;\u00b7&nbsp;&nbsp;%2</span>")
+                    .arg(muted, format_note_.toHtmlEscaped());
+    }
+    check_label_->setText(html);
+    check_bar_->show();
+}
+
+void PreviewPane::go_to_problem() {
+    if (!check_problem_ || view_filtered_ || content_ != Content::Text) {
+        return;
+    }
+    const QTextBlock block = text_->document()->findBlockByNumber(static_cast<int>(check_problem_->line) - 1);
+    if (!block.isValid()) {
+        return;
+    }
+    QTextCursor c(block);
+    c.setPosition(block.position() +
+                  std::min(static_cast<int>(check_problem_->column) - 1, std::max(0, block.length() - 1)));
+    text_->setTextCursor(c);
+    text_->centerCursor();
+    text_->setFocus(Qt::OtherFocusReason);
+}
+
+QMenu* PreviewPane::format_menu() {
+    if (!format_menu_) {
+        format_menu_ = new QMenu(this);
+        format_menu_->setObjectName(QStringLiteral("preview-format-menu"));
+        format_menu_->setToolTipsVisible(true);
+        connect(format_menu_, &QMenu::aboutToShow, this, [this] { format_menu(); });
+    }
+    format_menu_->clear();
+    const auto add = [this](const QString& text, const QString& id, FormatAction action) {
+        QAction* a = format_menu_->addAction(text);
+        a->setObjectName(id);
+        connect(a, &QAction::triggered, this, [this, action] { format_text(action); });
+        return a;
+    };
+    if (editing_) {
+        add(QStringLiteral("Format the text being edited"), QStringLiteral("format-edit"), FormatAction::Edit)
+            ->setToolTip(QStringLiteral("Ctrl+Z undoes it; Save keeps it"));
+    } else {
+        QAction* view = add(QStringLiteral("Formatted view"), QStringLiteral("format-view"), FormatAction::View);
+        view->setCheckable(true);
+        view->setChecked(formatted_view_);
+        view->setToolTip(QStringLiteral("Shows the file formatted; the file is not changed"));
+        QAction* save = add(QStringLiteral("Format and save"), QStringLiteral("format-save"), FormatAction::Save);
+        save->setEnabled(editable_);
+        save->setToolTip(editable_ ? QStringLiteral("Formats the file and saves it")
+                                   : (edit_why_not_.isEmpty() ? QStringLiteral("This file can't be changed here")
+                                                              : edit_why_not_));
+    }
+    return format_menu_;
+}
+
+void PreviewPane::format_text(FormatAction action) {
+    if (!jobs_ || !check_kind_ || content_ != Content::Text || view_filtered_ || saving_text_) {
+        return;
+    }
+    if (action == FormatAction::View && formatted_view_) {
+        leave_formatted_view();
+        return;
+    }
+    if ((action == FormatAction::Edit) != editing_ || (action == FormatAction::Save && !editable_)) {
+        return;
+    }
+    const QString base = action == FormatAction::Edit ? current_text() : full_text_;
+    const text_check::Kind kind = *check_kind_;
+    const std::string text = base.toStdString();
+    const std::uint64_t generation = ++format_generation_;
+    format_job_.cancel();
+    format_note_ = QStringLiteral("Formatting\u2026");
+    update_check_bar();
+    format_job_ = jobs_->io([kind, text](std::stop_token) { return text_check::format(kind, text); },
+                            [this, generation, action, base](text_check::Formatted result) {
+                                if (generation == format_generation_) {
+                                    apply_format(action, base, result);
+                                }
+                            });
+}
+
+void PreviewPane::apply_format(FormatAction action, const QString& base, const text_check::Formatted& result) {
+    format_note_.clear();
+    // the text changed while formatting: the result is for a text that no longer shows
+    const bool changed = action == FormatAction::Edit ? (!editing_ || current_text() != base)
+                                                      : (editing_ || full_text_ != base || view_filtered_);
+    if (changed) {
+        update_check_bar();
+        return;
+    }
+    if (!result.ok()) {
+        format_note_ = QStringLiteral("Not formatted: ") + qstr(result.problem ? result.problem->message : "");
+        update_check_bar();
+        return;
+    }
+    const QString formatted = QString::fromStdString(*result.text);
+    QString plain = base;  // a file with \r\n line ends keeps them in its text; formatting gives '\n'
+    plain.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    if (formatted == plain) {
+        format_note_ = QStringLiteral("Already formatted");
+        update_check_bar();
+        return;
+    }
+    const auto replace_all = [this, &formatted] {
+        QTextCursor c(text_->document());  // one step to undo
+        c.beginEditBlock();
+        c.select(QTextCursor::Document);
+        c.insertText(formatted);
+        c.endEditBlock();
+    };
+    switch (action) {
+        case FormatAction::View:
+            formatted_view_ = true;
+            formatted_text_ = formatted;
+            apply_line_filter();
+            format_note_ = QStringLiteral("Formatted view: the file is unchanged");
+            schedule_check(0);
+            break;
+        case FormatAction::Edit:
+            replace_all();
+            format_note_ = QStringLiteral("Formatted (Ctrl+Z undoes it)");
+            break;
+        case FormatAction::Save:
+            start_edit();
+            if (!editing_) {
+                break;
+            }
+            replace_all();
+            format_note_ = QStringLiteral("Formatted");
+            emit text_save_clicked(edited_text());  // the quick edit's save: checked against the file, in one step
+            break;
+    }
+    update_check_bar();
+    update_image_tools();
+}
+
+void PreviewPane::leave_formatted_view() {
+    if (!formatted_view_) {
+        return;
+    }
+    formatted_view_ = false;
+    formatted_text_.clear();
+    format_note_.clear();
+    apply_line_filter();
+    schedule_check(0);
+    update_check_bar();
 }
 
 void PreviewPane::set_language(const syntax::Language* language) {
@@ -1213,12 +1556,31 @@ void PreviewPane::start_edit() {
         return;
     }
     editing_ = true;  // also while filtered: the save merges the shown lines back into the whole text
-    working_ = full_text_;
+    // from the formatted view the edit starts with the formatting as its change (Save keeps it)
+    working_ = formatted_view_ ? formatted_text_ : full_text_;
+    formatted_view_ = false;
+    format_note_.clear();
+    edit_indent_ = preview::edit_indent(working_.toStdString(), check_kind_);
     text_->setReadOnly(false);
+    show_edit_look();
     text_->document()->setModified(false);
     text_->window()->activateWindow();  // typing needs the window (the floating preview hands it back otherwise)
     text_->setFocus(Qt::OtherFocusReason);
     update_image_tools();
+}
+
+void PreviewPane::show_edit_look() {
+    // the theme draws an edited text's border red (`QPlainTextEdit[editing="true"]`); a property change needs a polish
+    if (text_->property("editing").toBool() == editing_) {
+        return;
+    }
+    text_->setProperty("editing", editing_);
+    text_->style()->unpolish(text_);
+    text_->style()->polish(text_);
+    // Classic draws no frame round the text, so the red border needs one while editing (the theme sheets draw theirs);
+    // set after the polish, which the frame's width is measured with
+    text_->setFrameShape(editing_ ? QFrame::StyledPanel : QFrame::NoFrame);
+    text_->update();
 }
 
 bool PreviewPane::has_unsaved_edits() const {
@@ -1253,9 +1615,11 @@ void PreviewPane::discard_edit() {
     editing_ = false;
     saving_text_ = false;
     text_->setReadOnly(true);
+    show_edit_look();
     working_ = full_text_;
     apply_line_filter();  // the file's text again, filtered as before
     update_image_tools();
+    schedule_check(0);
     emit edit_ended();
 }
 
@@ -1271,11 +1635,13 @@ void PreviewPane::finish_edit(const QString& saved) {
     editing_ = false;
     saving_text_ = false;
     text_->setReadOnly(true);
+    show_edit_look();
     if (markdown_) {
         markdown_view_->document()->setMarkdown(saved, QTextDocument::MarkdownDialectGitHub);
     }
     apply_line_filter();
     update_image_tools();
+    schedule_check(0);
     emit edit_ended();
 }
 
@@ -1283,6 +1649,10 @@ void PreviewPane::append_text(const QString& more, qsizetype drop) {
     if ((content_ != Content::Text && content_ != Content::Markdown) || editing_) {
         return;
     }
+    if (formatted_view_) {
+        leave_formatted_view();  // it was made from part of the file
+    }
+    schedule_check(300);  // the whole text again once the pieces stop coming
     drop = std::clamp<qsizetype>(drop, 0, full_text_.size());
     full_text_.chop(drop);
     full_text_ += more;
@@ -1366,8 +1736,22 @@ void PreviewPane::reset_text_file() {
     view_lines_.clear();
     view_shown_.clear();
     text_->setReadOnly(true);
+    show_edit_look();
     text_->document()->setModified(false);
     highlighter_->configure(false, false, nullptr);
+    // checking and formatting belong to the file they were for
+    check_timer_.stop();
+    check_job_.cancel();
+    format_job_.cancel();
+    ++check_generation_;
+    ++format_generation_;
+    check_kind_.reset();
+    check_problem_.reset();
+    checked_ = false;
+    format_note_.clear();
+    formatted_view_ = false;
+    formatted_text_.clear();
+    check_bar_->hide();
     if (was_editing) {
         emit edit_ended();
     }
@@ -1492,6 +1876,62 @@ void PreviewPane::apply_zoom() {
     }
 }
 
+namespace {
+
+/// Tab or Shift+Tab with no other modifier (Ctrl+Tab stays the window's).
+bool is_indent_key(const QKeyEvent& k) {
+    const auto others = k.modifiers() & ~Qt::KeyboardModifiers(Qt::ShiftModifier | Qt::KeypadModifier);
+    return (k.key() == Qt::Key_Tab || k.key() == Qt::Key_Backtab) && others == Qt::NoModifier;
+}
+
+}  // namespace
+
+void PreviewPane::indent_edit(bool back) {
+    QTextDocument* doc = text_->document();
+    QTextCursor c = text_->textCursor();
+    const std::string& indent = edit_indent_;
+    QTextBlock first = doc->findBlock(c.selectionStart());
+    QTextBlock last = doc->findBlock(c.selectionEnd());
+    if (c.hasSelection() && last != first && c.selectionEnd() == last.position()) {
+        last = last.previous();  // a selection that ends at a line's start leaves that line alone
+    }
+    if (!back && first == last && !(c.hasSelection() && c.selectionStart() == first.position() &&
+                                     c.selectionEnd() >= first.position() + first.length() - 1)) {
+        // within a line: the indentation at the cursor (it replaces a selection, like typing)
+        c.insertText(QString::fromStdString(preview::indent_at(
+            static_cast<std::size_t>(c.selectionStart() - first.position()), indent)));
+        text_->setTextCursor(c);
+        return;
+    }
+    QTextCursor edit(doc);
+    edit.beginEditBlock();  // one step to undo
+    for (QTextBlock b = first; b.isValid(); b = b.next()) {
+        const QString line = b.text();
+        if (back) {
+            const auto n = static_cast<int>(preview::outdent_width(line.left(8).toStdString(), indent));
+            if (n > 0) {
+                edit.setPosition(b.position());
+                edit.setPosition(b.position() + n, QTextCursor::KeepAnchor);
+                edit.removeSelectedText();
+            }
+        } else if (!line.trimmed().isEmpty()) {  // empty lines get no trailing white space
+            edit.setPosition(b.position());
+            edit.insertText(QString::fromStdString(indent));
+        }
+        if (b == last) {
+            break;
+        }
+    }
+    edit.endEditBlock();
+    // the lines stay selected, so another Tab or Shift+Tab moves them again
+    if (first != last || c.hasSelection()) {
+        QTextCursor selected(doc);
+        selected.setPosition(first.position());
+        selected.setPosition(last.position() + last.length() - 1, QTextCursor::KeepAnchor);
+        text_->setTextCursor(selected);
+    }
+}
+
 bool PreviewPane::eventFilter(QObject* watched, QEvent* event) {
     if (watched == scroll_->viewport()) {
         if (event->type() == QEvent::Resize && fitting_ && shows_picture()) {
@@ -1519,9 +1959,13 @@ bool PreviewPane::eventFilter(QObject* watched, QEvent* event) {
             cancel_edit();  // asks first when there are changes; never closes the preview over an edit
             return true;
         }
+        if (is_indent_key(*k)) {
+            indent_edit(k->key() == Qt::Key_Backtab || (k->modifiers() & Qt::ShiftModifier));
+            return true;
+        }
     } else if (watched == text_ && editing_ && event->type() == QEvent::ShortcutOverride) {
         auto* k = static_cast<QKeyEvent*>(event);
-        if (k->matches(QKeySequence::Save) || k->key() == Qt::Key_Escape) {
+        if (k->matches(QKeySequence::Save) || k->key() == Qt::Key_Escape || is_indent_key(*k)) {
             event->accept();  // ours, not a window shortcut's
             return true;
         }

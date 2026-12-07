@@ -6,6 +6,7 @@
 // the preview window and, docked, in the main window's splitter.
 
 #include <QByteArray>
+#include <QComboBox>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
@@ -15,14 +16,19 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QStackedWidget>
+#include <QTimer>
 #include <QTextBrowser>
 #include <QToolButton>
 #include <QUrl>
 #include <QWidget>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
+#include "core/jobs.h"
+#include "core/preview_lines.h"
+#include "core/text_check.h"
 #include "ui/mdi.h"
 
 namespace fileem::syntax {
@@ -55,6 +61,8 @@ public:
     enum class Content { Message, Image, Video, Pdf, Text, Model3d, Markdown };
 
     explicit PreviewPane(QWidget* parent = nullptr);
+    /// Cancels the check and format jobs (their results would come to a pane that is gone).
+    ~PreviewPane() override;
 
     void set_title(const QString& title);
     /// Docked: the close button shows and the dock button offers to float.
@@ -96,6 +104,40 @@ public:
     QString line_filter_count() const;
     /// Whether the shown text is filtered (the bar is open with a term).
     bool line_filtered() const;
+
+    // ---- checking and formatting (C++ only, asked for 2026-12-07): JSON, XML, YAML and .properties ----
+    /// The jobs the checks and formatting run in (the window's); without them nothing is checked.
+    void set_jobs(Jobs* jobs) { jobs_ = jobs; }
+    /// The shown text's kind (nullopt: not checked), set after show_text: it is checked at once, again shortly after
+    /// each change while editing, and the check bar shows the result.
+    void set_check_kind(std::optional<text_check::Kind> kind);
+    std::optional<text_check::Kind> check_kind() const { return check_kind_; }
+    /// The check bar's text ("Valid JSON", "Line 3, column 9: ..."), empty when it is hidden. For tests.
+    QString check_text() const;
+    /// The last check's problem (nullopt: valid, or not checked yet: see checked()).
+    const std::optional<text_check::Problem>& check_problem() const { return check_problem_; }
+    /// Whether the shown text was checked as it is now (no check waiting or under way).
+    bool checked() const { return checked_ && !check_pending_; }
+    /// Puts the cursor on the problem (the check bar's link).
+    void go_to_problem();
+    /// View: shows the file formatted without changing it (again: the file's own text). Save: formats the file and
+    /// saves it through the quick edit. Edit: formats the text being edited (Ctrl+Z undoes it). Not while lines are
+    /// hidden (the line filter, the level box).
+    enum class FormatAction { View, Save, Edit };
+    void format_text(FormatAction action);
+    /// Whether the formatted view shows (the file unchanged).
+    bool formatted_view() const { return formatted_view_; }
+    /// The format button's menu, built for the state now (also for tests).
+    QMenu* format_menu();
+
+    // ---- the log level box (C++ only): a log file shows only the lines at a level and the more severe ones ----
+    /// nullopt: All. Kept for the next log file; works together with the line filter.
+    void set_log_level(std::optional<preview::Severity> at_least);
+    std::optional<preview::Severity> log_level() const { return log_level_; }
+    /// The box (shown while a log file's text shows; also for tests).
+    QComboBox* log_level_box() const { return log_level_box_; }
+    /// "12 of 340 lines" while the box hides lines, else empty.
+    QString log_level_count() const;
 
     // ---- colours (C++ only): log files' levels (errors red, warnings yellow, debug green) and the syntax of
     // programming languages and formats (core/syntax), with one switch ----
@@ -231,6 +273,9 @@ signals:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    /// Tab while editing: indents the selected lines, or inserts the indentation at the cursor; Shift+Tab (`back`)
+    /// takes one step from the start of the current or selected lines. One step to undo (C++ only).
+    void indent_edit(bool back);
     void hideEvent(QHideEvent* event) override;
 
 private:
@@ -243,6 +288,14 @@ private:
     void reset_text_file();
     /// Puts the shown text (all of it, or the filtered lines) into the text view.
     void apply_line_filter();
+    void schedule_check(int delay_ms);
+    void run_check();
+    void update_check_bar();
+    void apply_format(FormatAction action, const QString& base, const text_check::Formatted& result);
+    /// Leaves the formatted view (the file's own text shows again).
+    void leave_formatted_view();
+    /// The text's border shows whether it is being edited (red, from the theme).
+    void show_edit_look();
     void show_line_filter_bar(bool show);
     /// The zoom at which the PDF's first page fills the view's width.
     double pdf_fit_zoom() const;
@@ -276,6 +329,7 @@ private:
     bool markdown_rendered_ = true;   // the choice for Markdown files, kept for the next one
     QString full_text_;               // the text file's text as on disk (the baseline of an edit)
     QString working_;                 // the whole text the view was made from (with edits made before a refilter)
+    std::string edit_indent_;         // what Tab indents by while editing: the file's own indentation (C++ only)
     std::vector<std::string> view_lines_;   // working_'s lines while the view is filtered
     std::vector<std::size_t> view_shown_;   // which of them the view shows
     bool view_filtered_ = false;
@@ -287,6 +341,27 @@ private:
     QLabel* line_filter_count_ = nullptr;
     bool line_filter_wanted_ = false;  // the filter bar is on: it shows again with the next text, until closed
     QToolButton* colours_button_ = nullptr;
+    QComboBox* log_level_box_ = nullptr;
+    QToolButton* format_button_ = nullptr;
+    QPointer<QMenu> format_menu_;
+    QWidget* check_bar_ = nullptr;
+    QLabel* check_label_ = nullptr;
+    Jobs* jobs_ = nullptr;
+    std::optional<text_check::Kind> check_kind_;
+    std::optional<text_check::Problem> check_problem_;
+    bool checked_ = false;
+    bool check_pending_ = false;  // a check is wanted or under way for the text as it is now
+    QString check_plain_;         // the check bar's text without its markup
+    QString format_note_;  // what the last format did, or why it didn't
+    QTimer check_timer_;
+    JobHandle check_job_;
+    JobHandle format_job_;
+    std::uint64_t check_generation_ = 0;
+    std::uint64_t format_generation_ = 0;
+    bool formatted_view_ = false;
+    QString formatted_text_;
+    QLabel* log_level_count_ = nullptr;
+    std::optional<preview::Severity> log_level_;
     TextHighlighter* highlighter_ = nullptr;
     bool log_file_ = false;
     const syntax::Language* language_ = nullptr;

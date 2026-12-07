@@ -42,6 +42,7 @@ add_library(fileem_core STATIC
     search_results.cpp
     session.cpp
     text.cpp
+    text_check.cpp
     theme.cpp
     view_mode.cpp)
 target_include_directories(fileem_core PUBLIC
@@ -49,3 +50,6 @@ target_include_directories(fileem_core PUBLIC
 find_package(Threads REQUIRED)
 target_link_libraries(fileem_core PUBLIC Threads::Threads)
 fileem_warnings(fileem_core)
+# the preview's YAML check (core/text_check): yaml-cpp, fetched and linked statically
+include("${CMAKE_SOURCE_DIR}/cmake/YamlCpp.cmake")
+target_link_libraries(fileem_core PRIVATE yaml-cpp::yaml-cpp)

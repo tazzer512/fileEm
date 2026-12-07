@@ -9,6 +9,13 @@ foreach(target psd raw netpbm jpeg2000)
     fileem_warnings(fuzz_${target})
 endforeach()
 
+# the preview's text checks and formatters (core/text_check, with yaml-cpp)
+add_executable(fuzz_text_check fuzz_text_check.cpp)
+target_link_libraries(fuzz_text_check PRIVATE fileem_core)
+target_compile_options(fuzz_text_check PRIVATE -fsanitize=fuzzer-no-link)
+target_link_options(fuzz_text_check PRIVATE -fsanitize=fuzzer,address,undefined)
+fileem_warnings(fuzz_text_check)
+
 add_executable(fuzz_seeds make_seeds.cpp)
 target_link_libraries(fuzz_seeds PRIVATE fileem_fixtures)
 fileem_warnings(fuzz_seeds)

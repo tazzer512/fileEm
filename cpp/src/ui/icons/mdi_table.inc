@@ -20,6 +20,7 @@
 {"mdi2c-camera", 0xF0100},
 {"mdi2c-clipboard-text-outline", 0xF0A38},
 {"mdi2c-close", 0xF0156},
+{"mdi2c-code-braces", 0xF0169},
 {"mdi2c-console", 0xF018D},
 {"mdi2c-content-copy", 0xF018F},
 {"mdi2c-content-cut", 0xF0190},

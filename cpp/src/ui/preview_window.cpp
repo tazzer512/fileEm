@@ -278,6 +278,7 @@ PreviewWindow::PreviewWindow(Services& services, QWidget* owner, DockHost host)
     layout_ = new QVBoxLayout(this);
     layout_->setContentsMargins(0, 0, 0, 0);
     pane_ = new PreviewPane(this);
+    pane_->set_jobs(&services_.jobs);  // the text checks and formatting (C++ only)
     layout_->addWidget(pane_);
     pane_->hide();
 
@@ -724,6 +725,8 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                 }
                 pane_->set_log_file(preview::is_log(e.name()));
                 pane_->set_language(syntax::language_for(e.name()));  // C++ only: syntax colours
+                // C++ only: JSON, XML, YAML and .properties are checked (a Word document or a message isn't)
+                pane_->set_check_kind(loaded.html.empty() && !mail ? text_check::kind_for(e.name()) : std::nullopt);
                 // the quick edit: only a whole text file whose lines all end the same way; never an Outlook message
                 const auto refusal = mail ? std::optional<std::string>("An Outlook message can't be edited here.")
                                      : !loaded.html.empty()

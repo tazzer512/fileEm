@@ -57,6 +57,7 @@ add_executable(fileem_unit_tests
     ui_tabs_test.cpp
     ui_views_test.cpp
     text_test.cpp
+    text_check_test.cpp
     theme_test.cpp
     ui_theme_test.cpp
     thumbs_test.cpp

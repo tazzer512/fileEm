@@ -1,5 +1,6 @@
 #include "core/preview_lines.h"
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <stdexcept>
@@ -297,6 +298,60 @@ LogLevel log_level(std::string_view line) {
     return LogLevel::None;
 }
 
+std::optional<Severity> log_severity(std::string_view line) {
+    static constexpr std::array<std::pair<std::string_view, Severity>, 19> kWords{{
+        {"fatal", Severity::Fatal},     {"critical", Severity::Fatal}, {"crit", Severity::Fatal},
+        {"panic", Severity::Fatal},     {"alert", Severity::Fatal},    {"emerg", Severity::Fatal},
+        {"emergency", Severity::Fatal}, {"error", Severity::Error},    {"err", Severity::Error},
+        {"severe", Severity::Error},    {"exception", Severity::Error}, {"warning", Severity::Warning},
+        {"warn", Severity::Warning},    {"info", Severity::Info},      {"notice", Severity::Info},
+        {"debug", Severity::Debug},     {"dbg", Severity::Debug},      {"verbose", Severity::Debug},
+        {"trace", Severity::Trace},
+    }};
+    // the first whole word that is a level word decides ("INFO: 0 errors" is info)
+    std::size_t i = 0;
+    while (i < line.size()) {
+        while (i < line.size() && !word_char(line[i])) {
+            ++i;
+        }
+        const std::size_t start = i;
+        while (i < line.size() && word_char(line[i])) {
+            ++i;
+        }
+        const std::size_t n = i - start;
+        if (n == 0 || n > 9) {
+            continue;
+        }
+        std::array<char, 9> word{};
+        for (std::size_t k = 0; k < n; ++k) {
+            word[k] = lower(line[start + k]);
+        }
+        const std::string_view w(word.data(), n);
+        for (const auto& [name, level] : kWords) {
+            if (w == name) {
+                return level;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+std::vector<std::size_t> lines_at_level(const std::vector<std::string>& lines, std::optional<Severity> at_least) {
+    std::vector<std::size_t> out;
+    const std::size_t n = line_count(lines);
+    out.reserve(n);
+    std::optional<Severity> current;  // the level of the last line that named one
+    for (std::size_t i = 0; i < n; ++i) {
+        if (const auto own = log_severity(lines[i])) {
+            current = own;
+        }
+        if (!at_least || (current && *current <= *at_least)) {
+            out.push_back(i);
+        }
+    }
+    return out;
+}
+
 bool is_log(std::string_view file_name) {
     const std::string name = text::to_lower(file_name);
     if (name.ends_with(".log")) {
@@ -378,6 +433,44 @@ std::vector<std::uint8_t> encode_edit(std::span<const std::uint8_t> on_disk, std
         out.push_back(static_cast<std::uint8_t>(c));
     }
     return out;
+}
+
+// ---- Tab and Shift+Tab while editing ----
+
+std::string edit_indent(std::string_view text, std::optional<text_check::Kind> kind) {
+    if (kind) {
+        return text_check::indent_of(*kind, text);
+    }
+    bool indented = false;
+    std::size_t start = 0;
+    while (start < text.size() && !indented) {
+        const std::size_t end = std::min(text.find('\n', start), text.size());
+        const std::string_view line = text.substr(start, end - start);
+        indented = !line.empty() && (line[0] == '\t' || line[0] == ' ') &&
+                   line.find_first_not_of(" \t\r") != std::string_view::npos;
+        start = end + 1;
+    }
+    // the generic count (tabs, or the commonest step of spaces) once something is indented
+    return indented ? text_check::indent_of(text_check::Kind::Json, text) : std::string("\t");
+}
+
+std::string indent_at(std::size_t column, std::string_view indent) {
+    if (indent.empty() || indent[0] == '\t') {
+        return "\t";
+    }
+    return std::string(indent.size() - column % indent.size(), ' ');
+}
+
+std::size_t outdent_width(std::string_view line, std::string_view indent) {
+    if (!line.empty() && line[0] == '\t') {
+        return 1;
+    }
+    const std::size_t step = indent.empty() || indent[0] == '\t' ? 4 : indent.size();
+    std::size_t n = 0;
+    while (n < step && n < line.size() && line[n] == ' ') {
+        ++n;
+    }
+    return n;
 }
 
 }  // namespace fileem::preview
