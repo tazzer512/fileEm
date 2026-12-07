@@ -44,6 +44,7 @@ public:
     QMenu* column_menu();
     /// The column headers' texts in their visual order, hidden ones left out.
     std::vector<columns::Column> shown_columns() const;
+    /// The width the column shows at (fitted to the list's width; the saved one is `layout().width`).
     int column_width(columns::Column column) const { return columnWidth(columns::index(column)); }
     QPoint header_point(columns::Column column) const;
 
@@ -129,9 +130,14 @@ protected:
     void dragLeaveEvent(QDragLeaveEvent* event) override;
     void dropEvent(QDropEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
+    bool viewportEvent(QEvent* event) override;
 
 private:
     void apply_layout();
+    /// Fits the shown columns to the list's width (`columns::fit`, C++ only): on every resize of the list, when the
+    /// layout is applied and when a column is shown or hidden. The saved widths stay; a column the user drags keeps
+    /// the width it was dragged to (the list may scroll sideways) until the list is resized.
+    void fit_columns();
     void apply_sort();
     void save_layout();
     void column_moved();
@@ -150,6 +156,8 @@ private:
     columns::Layout layout_;
     columns::Sort sort_;
     bool applying_ = false;
+    /// The list width the columns were last fitted to.
+    int fitted_width_ = -1;
     TypeAhead type_ahead_;
     bool marking_ = false;
     QPointer<QMenu> menu_;

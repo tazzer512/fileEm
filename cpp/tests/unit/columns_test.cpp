@@ -86,3 +86,52 @@ TEST_CASE("the sort is remembered; unsortable or unknown columns mean no column 
     session->put("sort.column", "");
     CHECK_FALSE(columns::Sort::restore(*session).column);
 }
+
+namespace {
+
+int sum(const std::vector<int>& ws) {
+    int s = 0;
+    for (int w : ws) {
+        s += w;
+    }
+    return s;
+}
+
+}  // namespace
+
+TEST_CASE("fitting the columns to the list's width (C++ only)", "[columns]") {
+    using columns::fit;
+    const std::vector<int> saved{300, 95, 140, 165};  // the defaults: 700 px
+
+    // Room enough: the saved widths, never wider.
+    CHECK(fit(saved, 0, 700) == saved);
+    CHECK(fit(saved, 0, 2000) == saved);
+
+    // A little narrower: only Name gives up width.
+    CHECK(fit(saved, 0, 600) == std::vector<int>{200, 95, 140, 165});
+    CHECK(fit(saved, 0, 520) == std::vector<int>{columns::kFitMinName, 95, 140, 165});
+
+    // Narrower still: Name stays at its minimum and the others share the rest by their slack above the minimum.
+    const auto narrow = fit(saved, 0, 420);
+    CHECK(narrow[0] == columns::kFitMinName);
+    CHECK(sum(narrow) == 420);
+    CHECK(narrow[1] < 95);
+    CHECK(narrow[2] < 140);
+    CHECK(narrow[3] < 165);
+    CHECK(narrow[3] - columns::kFitMinOther > narrow[1] - columns::kFitMinOther);  // more slack, more width kept
+    for (std::size_t i = 1; i < narrow.size(); ++i) {
+        CHECK(narrow[i] >= columns::kFitMinOther);
+    }
+
+    // Too narrow for the minimums: every column at its minimum, the list scrolls sideways.
+    CHECK(fit(saved, 0, 100) ==
+          std::vector<int>{columns::kFitMinName, columns::kFitMinOther, columns::kFitMinOther, columns::kFitMinOther});
+
+    // Name moved elsewhere or hidden; a column saved narrower than the minimum stays as it is.
+    CHECK(fit({95, 300, 165}, 1, 460) == std::vector<int>{95, 200, 165});
+    const auto no_name = fit({200, 30, 200}, -1, 330);
+    CHECK(no_name[1] == 30);
+    CHECK(sum(no_name) == 330);
+    CHECK(no_name[0] == no_name[2]);
+    CHECK(fit({}, -1, 100).empty());
+}

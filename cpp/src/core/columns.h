@@ -51,6 +51,17 @@ struct Layout {
     std::vector<Column> shown() const;
 };
 
+/// The narrowest the Name column gets when the columns are fitted to the list's width, and the other columns.
+constexpr int kFitMinName = 120;
+constexpr int kFitMinOther = 50;
+
+/// The widths the shown columns get in a list `available` px wide (C++ only; Java's table scrolled sideways). `preferred`
+/// are the shown columns' saved widths in order, `name_at` the position of the Name column among them (-1: not shown).
+/// When they don't fit, Name gives up its width first, down to kFitMinName, then the others shrink in proportion to
+/// what each has above kFitMinOther; a column already narrower than its minimum stays as it is. They never grow past
+/// `preferred`, and when even the minimums don't fit the list scrolls sideways.
+std::vector<int> fit(const std::vector<int>& preferred, int name_at, int available);
+
 struct Sort {
     /// nullopt: not sorted by a column (folders first, then by name).
     std::optional<Column> column = Column::Name;

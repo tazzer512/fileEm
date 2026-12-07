@@ -341,6 +341,14 @@ and About; see "Icons" below) (M8 added tabs, the second side and the F-key bar,
   (navigation, history, watching, refresh), `TreeModel` + `FolderTree` (lazy folders, marks, reveal, scroll),
   `AddressBar`, `ExplorerSide`, `MainWindow` (toolbar, the one key filter, session, autosave every 2 s). `Services`
   bundles what a window shares: `QtDispatcher`, `Jobs`, `DirWatcher`, the session, the shell.
+- **Columns fit the list's width** (C++ only; Java's table scrolled sideways): `columns::fit` gives the shown columns
+  their saved widths when they fit; in a narrower list the Name column gives up width first (down to 120 px), then the
+  others shrink in proportion to their width above 50 px, and only past those minimums does the list scroll sideways.
+  `FileTable` fits them whenever the list's width changes (not its height: the horizontal scroll bar a wider column
+  brings must not undo the user's drag), when the layout is applied and when a column is shown or hidden. Fitting never
+  changes the saved widths (`columns.<id>.width`); a column the user drags saves that width and keeps it until the
+  list's width changes. Tests: `columns_test` (the arithmetic) and `ui_views_test` (a narrower and a wider window, a
+  dragged column).
 - **Threading**: every file system call of navigation runs in a `Jobs::io` job: the listing, "is it a file?",
   "nearest existing folder", the watch registration (before the listing), the free space, a tree folder's subfolders,
   Quick access. Results of a stale navigation are dropped by a `Generation`; a navigation cancels a running refresh and

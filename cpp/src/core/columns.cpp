@@ -38,6 +38,53 @@ std::optional<Column> from_id(std::string_view id) {
     return std::nullopt;
 }
 
+std::vector<int> fit(const std::vector<int>& preferred, int name_at, int available) {
+    std::vector<int> out = preferred;
+    long long excess = -static_cast<long long>(available);
+    for (int w : preferred) {
+        excess += w;
+    }
+    if (excess <= 0) {
+        return out;
+    }
+    const auto n = static_cast<int>(out.size());
+    if (name_at >= 0 && name_at < n) {
+        const auto i = static_cast<std::size_t>(name_at);
+        const long long give = std::min<long long>(excess, std::max(0, out[i] - kFitMinName));
+        out[i] -= static_cast<int>(give);
+        excess -= give;
+    }
+    // The others, in proportion to their slack above the minimum; the rounding's leftover pixels one at a time.
+    long long slack = 0;
+    for (int k = 0; k < n; ++k) {
+        if (k != name_at) {
+            slack += std::max(0, out[static_cast<std::size_t>(k)] - kFitMinOther);
+        }
+    }
+    if (excess <= 0 || slack <= 0) {
+        return out;
+    }
+    const long long take = std::min(excess, slack);
+    long long taken = 0;
+    for (int k = 0; k < n; ++k) {
+        const auto i = static_cast<std::size_t>(k);
+        if (k == name_at) {
+            continue;
+        }
+        const long long cut = take * std::max(0, out[i] - kFitMinOther) / slack;
+        out[i] -= static_cast<int>(cut);
+        taken += cut;
+    }
+    for (int k = 0; k < n && taken < take; ++k) {
+        const auto i = static_cast<std::size_t>(k);
+        if (k != name_at && out[i] > kFitMinOther) {
+            --out[i];
+            ++taken;
+        }
+    }
+    return out;
+}
+
 Layout::Layout() {
     for (Column c : kAll) {
         width[static_cast<std::size_t>(index(c))] = info(c).default_width;

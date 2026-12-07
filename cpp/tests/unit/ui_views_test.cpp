@@ -6,6 +6,8 @@
 #include <QCoreApplication>
 #include <QDragMoveEvent>
 #include <QElapsedTimer>
+#include <QHeaderView>
+#include <QScrollBar>
 #include <QKeyEvent>
 #include <atomic>
 #include <optional>
@@ -25,6 +27,7 @@
 #include "ui/dnd.h"
 #include "ui/explorer_side.h"
 #include "ui/file_grid.h"
+#include "ui/file_table.h"
 #include "ui/main_window.h"
 #include "ui/thumbnails.h"
 
@@ -793,4 +796,62 @@ TEST_CASE("the macOS keys: the Ctrl key moves the focus and marks, as Ctrl does 
     f.key(Qt::Key_Down, Qt::MetaModifier);
     f.key(Qt::Key_Space, Qt::MetaModifier);
     CHECK(f.selected() == Names{"a.txt", "b.txt", "c.txt"});
+}
+
+TEST_CASE("the Details columns fit a narrower list and grow back to their saved widths (C++ only)",
+          "[ui][qt][views]") {
+    using columns::Column;
+    Fixture f;
+    write(f.dir / "a.txt");
+    f.start();
+    ui::FileTable& table = *f.tab()->table();
+    const std::vector<Column> shown{Column::Name, Column::Size, Column::Type, Column::Modified};
+    REQUIRE(table.shown_columns() == shown);
+    const auto saved = [&] {
+        std::vector<int> out;
+        for (Column c : shown) {
+            out.push_back(table.layout().width[static_cast<std::size_t>(columns::index(c))]);
+        }
+        return out;
+    };
+    const auto showing = [&] {
+        std::vector<int> out;
+        for (Column c : shown) {
+            out.push_back(table.column_width(c));
+        }
+        return out;
+    };
+    const std::vector<int> defaults{300, 95, 140, 165};
+    REQUIRE(saved() == defaults);
+
+    // Wide: the saved widths.
+    f.window->resize(1600, 700);
+    REQUIRE(wait_for([&] { return table.viewport()->width() > 700; }));
+    f.wait_idle();
+    CHECK(showing() == defaults);
+
+    // Narrower than the columns: Name gives up width first, nothing scrolls sideways, nothing is saved.
+    f.window->resize(560, 700);
+    REQUIRE(wait_for([&] { return table.viewport()->width() < 700; }));
+    f.wait_idle();
+    const int width = table.viewport()->width();
+    CHECK(showing() == columns::fit(defaults, 0, width));
+    CHECK(table.column_width(Column::Name) < 300);
+    if (width >= columns::kFitMinName + 3 * columns::kFitMinOther) {
+        CHECK(table.horizontalScrollBar()->maximum() == 0);
+    }
+    CHECK(saved() == defaults);
+
+    // A column the user drags keeps that width (saved) until the list is resized; the list may scroll sideways.
+    table.horizontalHeader()->resizeSection(columns::index(Column::Size), 400);
+    f.wait_idle();
+    CHECK(table.column_width(Column::Size) == 400);
+    CHECK(table.layout().width[static_cast<std::size_t>(columns::index(Column::Size))] == 400);
+    CHECK(table.horizontalScrollBar()->maximum() > 0);
+
+    // Wide again: back to the saved widths, the dragged one included.
+    f.window->resize(1600, 700);
+    REQUIRE(wait_for([&] { return table.viewport()->width() > 1000; }));
+    f.wait_idle();
+    CHECK(showing() == std::vector<int>{300, 400, 140, 165});
 }

@@ -55,7 +55,8 @@ build/linux-gcc-debug/src/app/fileem [FOLDER]
   own list. Picking one previews it; Enter or a double-click opens it.
 - **File list**: Name, Size, Type, Date modified by default; Date created, Date accessed, Extension and
   Attributes/permissions can be turned on from the `⋮` header menu. Click headers to sort (folders stay
-  on top, natural "file2 < file10" order). Column widths, order, visibility and sort are remembered.
+  on top, natural "file2 < file10" order). Column widths, order, visibility and sort are remembered. In a narrower
+  window the columns shrink to fit, the Name column first, and grow back to their widths when there is room again.
 - **Search** (*Search in folder…* in the right-click menu of a folder, the tree or empty space in
   the list, or Ctrl+Shift+F): finds files and folders by name in that folder and every folder below
   it. Wildcards: `*` (any text) and `?` (one character), e.g. `*.jpg`, `IMG_????.*`. Separate several

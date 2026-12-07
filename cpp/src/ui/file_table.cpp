@@ -126,6 +126,44 @@ void FileTable::apply_layout() {
         h->resizeSection(logical, layout_.width[i]);
     }
     applying_ = false;
+    fit_columns();
+}
+
+void FileTable::fit_columns() {
+    const QHeaderView* h = horizontalHeader();
+    std::vector<int> logicals;
+    std::vector<int> preferred;
+    int name_at = -1;
+    for (int visual = 0; visual < columns::kCount; ++visual) {
+        const int logical = h->logicalIndex(visual);
+        if (h->isSectionHidden(logical)) {
+            continue;
+        }
+        if (logical == columns::index(Column::Name)) {
+            name_at = static_cast<int>(logicals.size());
+        }
+        logicals.push_back(logical);
+        preferred.push_back(layout_.width[static_cast<std::size_t>(logical)]);
+    }
+    fitted_width_ = viewport()->width();
+    const std::vector<int> widths = columns::fit(preferred, name_at, fitted_width_);
+    const bool was_applying = applying_;
+    applying_ = true;  // fitted widths are never saved
+    for (std::size_t i = 0; i < logicals.size(); ++i) {
+        if (columnWidth(logicals[i]) != widths[i]) {
+            horizontalHeader()->resizeSection(logicals[i], widths[i]);
+        }
+    }
+    applying_ = was_applying;
+}
+
+bool FileTable::viewportEvent(QEvent* event) {
+    // Only a new width: the horizontal scroll bar a dragged column brings only makes the list lower, and must not
+    // fit that column back. A new width also comes when only the vertical scroll bar came or went.
+    if (event->type() == QEvent::Resize && viewport()->width() != fitted_width_) {
+        fit_columns();
+    }
+    return QTableView::viewportEvent(event);
 }
 
 void FileTable::save_layout() {
@@ -158,10 +196,17 @@ void FileTable::set_column_visible(Column column, bool visible) {
     }
     applying_ = false;
     save_layout();
+    fit_columns();
 }
 
 void FileTable::set_column_width(Column column, int width) {
-    horizontalHeader()->resizeSection(columns::index(column), width);  // sectionResized saves it
+    // Saved here: a column fitted to that width already sends no sectionResized.
+    layout_.width[static_cast<std::size_t>(columns::index(column))] = std::max(20, width);
+    save_layout();
+    applying_ = true;
+    horizontalHeader()->resizeSection(columns::index(column), std::max(20, width));
+    applying_ = false;
+    fit_columns();
 }
 
 void FileTable::move_column_before(Column column, Column before) {
