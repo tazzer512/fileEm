@@ -9,6 +9,7 @@
 #include <set>
 
 #include "ops/archive_formats.h"
+#include "ops/archive_listing.h"
 #include "ops_support.h"
 #include "zip_fixtures.h"
 
@@ -327,14 +328,17 @@ TEST_CASE("damaged and cut off 7z archives fail without leaving anything", "[ops
     const std::string good = seven_zip({file("a.txt", random_bytes(50'000, 3)), file("b.txt", "b")});
     write_file(f.dst / "cut.7z", good.substr(0, good.size() / 2));
     write_file(f.dst / "garbage.7z", "7z\xBC\xAF\x27\x1C but not really");
-    for (const char* name : {"cut.7z", "garbage.7z"}) {
+    // no format recognised at all: reading the failure must not crash (libarchive's format pointer is then invalid)
+    write_file(f.dst / "text.7z", "not an archive");
+    write_file(f.dst / "text.rar", "not an archive either");
+    for (const char* name : {"cut.7z", "garbage.7z", "text.7z", "text.rar"}) {
         INFO(name);
         const Handle h = f.run(Kind::Extract, {f.dst / name}, f.dst);
         INFO(h.failure() << " / " << joined(h.errors()));
         CHECK((h.state() == State::Failed || !h.errors().empty()));
         CHECK(!h.result().has_value());
     }
-    CHECK(tree(f.dst) == "cut.7z,garbage.7z");
+    CHECK(tree(f.dst) == "cut.7z,garbage.7z,text.7z,text.rar");
     f.check_no_temp_files();
 }
 
@@ -564,4 +568,114 @@ TEST_CASE("a program zipped by Compress is runnable again after Extract (C++ onl
     REQUIRE(back.state() == State::Succeeded);
     check_runnable(out / "app" / "start.sh");
     check_not_runnable(out / "app" / "notes.txt");
+}
+
+// ---- the preview's listing (C++ only, asked for 2026-12-08) ----
+
+namespace {
+
+namespace al = fileem::ops::archive_listing;
+
+/// The listing's tree lines only (after the summary and the empty line), names and sizes without dates.
+std::string tree_lines(const archive_tree::Listing& l) {
+    archive_tree::Listing plain = l;
+    for (auto& item : plain.items) {
+        item.modified.reset();
+    }
+    const std::string text = archive_tree::to_text(plain);
+    return text.substr(text.find("\n\n") + 2);
+}
+
+/// A tar archive compressed with gzip, written by libarchive.
+std::string tar_gz(const std::vector<std::pair<std::string, std::string>>& files) {
+    std::string buffer(1 << 16, '\0');
+    std::size_t used = 0;
+    archive* a = archive_write_new();
+    REQUIRE(archive_write_set_format_pax_restricted(a) == ARCHIVE_OK);
+    REQUIRE(archive_write_add_filter_gzip(a) == ARCHIVE_OK);
+    REQUIRE(archive_write_open_memory(a, buffer.data(), buffer.size(), &used) == ARCHIVE_OK);
+    for (const auto& [name, content] : files) {
+        archive_entry* entry = archive_entry_new();
+        archive_entry_set_pathname_utf8(entry, name.c_str());
+        archive_entry_set_filetype(entry, AE_IFREG);
+        archive_entry_set_perm(entry, 0644);
+        archive_entry_set_size(entry, static_cast<la_int64_t>(content.size()));
+        REQUIRE(archive_write_header(a, entry) == ARCHIVE_OK);
+        REQUIRE(archive_write_data(a, content.data(), content.size()) == static_cast<la_ssize_t>(content.size()));
+        archive_entry_free(entry);
+    }
+    REQUIRE(archive_write_close(a) == ARCHIVE_OK);
+    archive_write_free(a);
+    buffer.resize(used);
+    return buffer;
+}
+
+}  // namespace
+
+TEST_CASE("the preview lists a 7z, ZIP, tar.gz and RAR archive's folders and files", "[ops][archives][listing]") {
+    OpFixture f;
+    const std::stop_token none;
+    write_file(f.dst / "Pack.7z", seven_zip({folder("docs"), file("docs/readme.txt", "hello"), folder("docs/empty"),
+                                             file("top.txt", "top"), symlink_entry("to-top", "top.txt")}));
+    const auto seven = al::list(f.dst / "Pack.7z", al::MAX_ENTRIES, none);
+    CHECK(seven.format == "7z");
+    CHECK_FALSE(seven.truncated);
+    CHECK(tree_lines(seven) == "docs/\n"
+                               "  empty/\n"
+                               "  readme.txt   5 bytes\n"
+                               "to-top (link)\n"  // a link has no size of its own
+                               "top.txt        3 bytes\n");
+    const std::string text = archive_tree::to_text(seven);
+    CHECK(text.starts_with("7z archive · 3 files, 2 folders · 8 bytes\n\n"));
+    CHECK(text.find("readme.txt   5 bytes  ") != std::string::npos);  // with its date
+
+    // ZIP: folders only implied by the names show too
+    write_file(f.dst / "a.zip", build_zip({{"src/main.cpp", "int main"}, {"src/util/x.h", "x"}, {"b.txt", "bb"}}));
+    const auto zip = al::list(f.dst / "a.zip", al::MAX_ENTRIES, none);
+    CHECK(zip.format == "ZIP");
+    CHECK(tree_lines(zip) == "src/\n"
+                             "  util/\n"
+                             "    x.h      1 byte\n"  // sizes are right-aligned
+                             "  main.cpp  8 bytes\n"
+                             "b.txt       2 bytes\n");
+
+    write_file(f.dst / "c.tar.gz", tar_gz({{"one.txt", "1"}, {"d/two.txt", "22"}}));
+    const auto tar = al::list(f.dst / "c.tar.gz", al::MAX_ENTRIES, none);
+    CHECK(tar.format == "tar");
+    CHECK(tree_lines(tar) == "d/\n  two.txt  2 bytes\none.txt     1 byte\n");
+
+    copy_in("rar/rar4.rar", f.dst);
+    const auto rar = al::list(f.dst / "rar4.rar", al::MAX_ENTRIES, none);
+    CHECK(rar.format == "RAR");
+    CHECK(tree_lines(rar).find("testdir/\n  test.txt") != std::string::npos);
+    CHECK(tree_lines(rar).find("testlink (link)") != std::string::npos);
+
+    // the second volume lists the whole set, from the first
+    for (int i = 1; i <= 8; ++i) {
+        copy_in("rar/volumes.part" + std::to_string(i) + ".rar", f.dst);
+    }
+    const auto volumes = al::list(f.dst / "volumes.part2.rar", al::MAX_ENTRIES, none);
+    CHECK(tree_lines(volumes).find("bsdtar_test") != std::string::npos);
+    CHECK(tree_lines(volumes).find("bsdcat_test") != std::string::npos);
+
+    // bounded; and what isn't an archive says why
+    const auto two = al::list(f.dst / "a.zip", 2, none);
+    CHECK(two.truncated);
+    CHECK(two.items.size() == 2);
+    CHECK(archive_tree::to_text(two).find("(only the first 2 entries)") != std::string::npos);
+    write_file(f.dst / "broken.7z", "not an archive");
+    CHECK_THROWS_AS(al::list(f.dst / "broken.7z", al::MAX_ENTRIES, none), std::runtime_error);
+    f.check_no_temp_files();
+}
+
+TEST_CASE("which archives the preview lists", "[ops][archives][listing]") {
+    for (const char* name : {"a.zip", "A.ZIP", "b.7z", "c.rar", "c.r00", "d.jar", "e.tar", "f.tar.gz", "g.TGZ",
+                             "h.tar.bz2", "i.tbz2", "j.tar.xz", "k.txz"}) {
+        INFO(name);
+        CHECK(al::listable(name));
+    }
+    for (const char* name : {"a.txt", "b.gz", "c.docx", "zip", "d.xz"}) {
+        INFO(name);
+        CHECK_FALSE(al::listable(name));
+    }
 }

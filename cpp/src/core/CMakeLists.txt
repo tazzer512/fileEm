@@ -33,7 +33,10 @@ add_library(fileem_core STATIC
     preview_text.cpp
     preview_lines.cpp
     syntax.cpp
+    archive_tree.cpp
+    base64.cpp
     docx.cpp
+    office_docs.cpp
     recent_files.cpp
     preview_zoom.cpp
     progress_line.cpp
@@ -41,10 +44,12 @@ add_library(fileem_core STATIC
     search_history.cpp
     search_results.cpp
     session.cpp
+    sha.cpp
     text.cpp
     text_check.cpp
     theme.cpp
-    view_mode.cpp)
+    view_mode.cpp
+    x509.cpp)
 target_include_directories(fileem_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/.." "${CMAKE_CURRENT_BINARY_DIR}/generated")
 find_package(Threads REQUIRED)

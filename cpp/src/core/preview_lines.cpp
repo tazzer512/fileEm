@@ -336,16 +336,20 @@ std::optional<Severity> log_severity(std::string_view line) {
     return std::nullopt;
 }
 
-std::vector<std::size_t> lines_at_level(const std::vector<std::string>& lines, std::optional<Severity> at_least) {
+std::vector<std::size_t> lines_at_level(const std::vector<std::string>& lines, std::optional<Severity> level) {
     std::vector<std::size_t> out;
     const std::size_t n = line_count(lines);
     out.reserve(n);
-    std::optional<Severity> current;  // the level of the last line that named one
+    std::optional<Severity> current;  // the level of the last entry's first line
     for (std::size_t i = 0; i < n; ++i) {
-        if (const auto own = log_severity(lines[i])) {
-            current = own;
+        const std::string& line = lines[i];
+        const bool indented = !line.empty() && (line[0] == ' ' || line[0] == '\t');
+        if (!(indented && current)) {  // an indented line continues the entry above, whatever words it holds
+            if (const auto own = log_severity(line)) {
+                current = own;
+            }
         }
-        if (!at_least || (current && *current <= *at_least)) {
+        if (!level || current == level) {
             out.push_back(i);
         }
     }

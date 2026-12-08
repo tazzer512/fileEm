@@ -16,6 +16,13 @@ target_compile_options(fuzz_text_check PRIVATE -fsanitize=fuzzer-no-link)
 target_link_options(fuzz_text_check PRIVATE -fsanitize=fuzzer,address,undefined)
 fileem_warnings(fuzz_text_check)
 
+# certificates, Base64, PowerPoint / Excel and the archive tree (C++ only, 2026-12-08)
+add_executable(fuzz_documents fuzz_documents.cpp)
+target_link_libraries(fuzz_documents PRIVATE fileem_core)
+target_compile_options(fuzz_documents PRIVATE -fsanitize=fuzzer-no-link)
+target_link_options(fuzz_documents PRIVATE -fsanitize=fuzzer,address,undefined)
+fileem_warnings(fuzz_documents)
+
 add_executable(fuzz_seeds make_seeds.cpp)
 target_link_libraries(fuzz_seeds PRIVATE fileem_fixtures)
 fileem_warnings(fuzz_seeds)

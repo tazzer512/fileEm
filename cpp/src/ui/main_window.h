@@ -39,6 +39,7 @@ namespace fileem::ui {
 class PropertiesWindow;
 class PreviewWindow;
 class SearchWindow;
+class Base64Window;
 class BookmarksWindow;
 class DragGesture;
 
@@ -161,6 +162,11 @@ public:
     /// Opens a bookmark in the active tab and focuses its list.
     void open_bookmark(const std::filesystem::path& dir);
     /// The Manage bookmarks window (Ctrl+Shift+B): opened, or raised when it is open already.
+    /// The toolbar's Tools menu (C++ only, asked for 2026-12-08): Base64 encode / decode.
+    QMenu* tools_menu() const { return tools_menu_; }
+    /// Opens the Base64 tool (one window; shown again when it is open).
+    Base64Window* open_base64();
+    Base64Window* base64_window() const;
     BookmarksWindow* manage_bookmarks();
     /// The Manage bookmarks window while it is open, else null.
     BookmarksWindow* bookmarks_window() const;
@@ -378,6 +384,8 @@ private:
     std::unique_ptr<Autosave> autosave_;
     std::unique_ptr<platform::volumes::VolumeMonitor> volumes_;
     QPointer<BookmarksWindow> bookmarks_window_;
+    QPointer<Base64Window> base64_window_;
+    QMenu* tools_menu_ = nullptr;
     /// New folder / New file / Rename jobs under way (busy() while there are).
     int name_jobs_ = 0;
     std::shared_ptr<DriveEjector> ejector_;

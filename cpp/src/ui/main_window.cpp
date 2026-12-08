@@ -36,6 +36,7 @@
 #include "core/os.h"
 #include "platform/clipboard.h"
 #include "platform/shell.h"
+#include "ui/base64_window.h"
 #include "ui/bookmarks_window.h"
 #include "ui/context_menu.h"
 #include "ui/dialogs.h"
@@ -61,6 +62,20 @@ bool is_text_input(const QWidget* w) {
     }
     const auto* combo = qobject_cast<const QComboBox*>(w);
     return combo != nullptr && combo->isEditable();
+}
+
+/// A text input that takes typing now: Tab belongs to it (a read-only text, like the preview's when not editing, doesn't).
+bool editable_text(const QWidget* w) {
+    if (const auto* line = qobject_cast<const QLineEdit*>(w)) {
+        return !line->isReadOnly();
+    }
+    if (const auto* edit = qobject_cast<const QTextEdit*>(w)) {
+        return !edit->isReadOnly();
+    }
+    if (const auto* plain = qobject_cast<const QPlainTextEdit*>(w)) {
+        return !plain->isReadOnly();
+    }
+    return is_text_input(w);
 }
 
 bool inside(const QWidget* w, const QWidget* container) {
@@ -295,6 +310,7 @@ MainWindow::~MainWindow() {
         delete w.data();
     }
     delete bookmarks_window_.data();
+    delete base64_window_.data();
     for (JobHandle& job : eject_jobs_) {
         job.cancel();  // a running eject finishes on its own; its message has no window to go to
     }
@@ -421,6 +437,17 @@ void MainWindow::build_toolbar() {
     dual->setCheckable(true);
     dual->setChecked(dual_);
     connect(dual, &QAction::triggered, this, [this](bool on) { set_dual(on); });
+    // Tools (C++ only, asked for 2026-12-08): small helpers in windows of their own
+    QAction* tools_action = button(QStringLiteral("tools"), QStringLiteral("Tools"), "mdi2t-tools", QStringLiteral("Tools"));
+    tools_menu_ = new QMenu(this);
+    tools_menu_->setObjectName(QStringLiteral("tools-menu"));
+    tools_action->setMenu(tools_menu_);
+    if (auto* b = qobject_cast<QToolButton*>(toolbar_->widgetForAction(tools_action))) {
+        b->setPopupMode(QToolButton::InstantPopup);
+    }
+    QAction* base64 = tools_menu_->addAction(QStringLiteral("Base64 encode / decode\u2026"));
+    base64->setObjectName(QStringLiteral("tools-base64"));
+    connect(base64, &QAction::triggered, this, [this] { open_base64(); });
     QAction* palette_action =
         button(QStringLiteral("theme"), QStringLiteral("Theme"), "mdi2p-palette-outline", QStringLiteral("Theme"));
     theme_menu_ = new QMenu(this);
@@ -1031,6 +1058,9 @@ void MainWindow::close_satellite_windows() {
     if (bookmarks_window_) {
         bookmarks_window_->close();
     }
+    if (base64_window_) {
+        base64_window_->close();
+    }
     operations_->hide_progress();
     preview_->hide_for_exit();
 }
@@ -1508,11 +1538,13 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
         action = [this] { refresh_active(); };
     } else if (shortcut && !alt && !shift && key == Qt::Key_D) {
         action = [this] { toggle_bookmark(tab()->current_dir()); };  // from the tree or the address bar too, as in Java
+    } else if ((key == Qt::Key_Tab || key == Qt::Key_Backtab) && !shortcut && !alt && !editable_text(focus)) {
+        // C++ only: tree, files, the other side's files; from anywhere in the window (the docked preview's text, the
+        // tab bar, a tool box) but a field being typed into, which keeps Tab (asked for 2026-12-08)
+        const bool back = key == Qt::Key_Backtab || shift;
+        action = [this, back] { cycle_focus(back); };
     } else if (!typing) {
-        if ((key == Qt::Key_Tab || key == Qt::Key_Backtab) && !shortcut && !alt && (in_list || in_tree)) {
-            const bool back = key == Qt::Key_Backtab || shift;
-            action = [this, back] { cycle_focus(back); };  // C++ only: tree, files, the other side's files
-        } else if (in_list && key == Qt::Key_Space && !shortcut && !alt && !shift && !(mac && (mods & Qt::MetaModifier)) &&
+        if (in_list && key == Qt::Key_Space && !shortcut && !alt && !shift && !(mac && (mods & Qt::MetaModifier)) &&
                    !tab()->table()->typing_ahead()) {  // the Mac's Ctrl+Space is the list's own (mac_keys)
             action = [this] { tab()->toggle_focused(); };  // a space within a typed name goes to type-ahead
         } else if (shortcut && !alt && (key == Qt::Key_Equal || key == Qt::Key_Plus)) {
@@ -1658,6 +1690,20 @@ void MainWindow::open_bookmark(const fs::path& dir) {
 
 BookmarksWindow* MainWindow::bookmarks_window() const {
     return bookmarks_window_.data();
+}
+
+Base64Window* MainWindow::base64_window() const {
+    return base64_window_.data();
+}
+
+Base64Window* MainWindow::open_base64() {
+    if (!base64_window_) {
+        base64_window_ = new Base64Window(this);
+    }
+    base64_window_->show();
+    base64_window_->raise();
+    base64_window_->activateWindow();
+    return base64_window_;
 }
 
 BookmarksWindow* MainWindow::manage_bookmarks() {

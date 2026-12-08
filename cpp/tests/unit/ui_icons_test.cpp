@@ -39,6 +39,7 @@
 #include "ui/file_tab.h"
 #include "ui/file_table.h"
 #include "ui/folder_tree.h"
+#include "ui/base64_window.h"
 #include "ui/main_window.h"
 #include "ui/mdi.h"
 #include "ui/menu_model.h"
@@ -280,6 +281,7 @@ TEST_CASE("the toolbar has Java's icon buttons, in Java's order, with their text
         {"preview", "mdi2f-file-eye-outline"},
         {"hidden", "mdi2e-eye"},
         {"dual", "mdi2v-view-split-vertical"},
+        {"tools", "mdi2t-tools"},  // C++ only (2026-12-08): the Tools menu
         {"theme", "mdi2p-palette-outline"},
         {"mode", "mdi2t-theme-light-dark"},
         {"about", "mdi2i-information-variant"},
@@ -305,6 +307,59 @@ TEST_CASE("the toolbar has Java's icon buttons, in Java's order, with their text
         CHECK_FALSE(a->toolTip().isEmpty());  // what the icon does, as in Java
         CHECK(ink(a->icon(), 18).pixels > 0);
     }
+}
+
+// C++ only (asked for 2026-12-08): the toolbar's Tools menu opens the Base64 tool, a window of its own.
+TEST_CASE("the Tools menu opens the Base64 tool, which encodes and decodes", "[icons][ui][base64]") {
+    Window f;
+    QAction* tools = f.window->toolbar_action(QStringLiteral("tools"));
+    REQUIRE(tools != nullptr);
+    auto* button = qobject_cast<QToolButton*>(f.window->toolbar()->widgetForAction(tools));
+    REQUIRE(button != nullptr);
+    CHECK(button->popupMode() == QToolButton::InstantPopup);
+    QAction* item = f.window->tools_menu()->findChild<QAction*>(QStringLiteral("tools-base64"));
+    REQUIRE(item != nullptr);
+    CHECK(item->text() == QStringLiteral("Base64 encode / decode\u2026"));
+    item->trigger();
+    ui::Base64Window* tool = f.window->base64_window();
+    REQUIRE(tool != nullptr);
+    CHECK(tool->isVisible());
+    CHECK(tool->parentWidget() == nullptr);  // parentless: dialogs on the main window don't block it
+    CHECK_FALSE(tool->testAttribute(Qt::WA_QuitOnClose));
+    item->trigger();
+    CHECK(f.window->base64_window() == tool);  // one window, shown again
+
+    tool->input()->setPlainText(QStringLiteral("héllo wörld"));
+    tool->button(QStringLiteral("base64-encode"))->click();
+    CHECK(tool->output()->toPlainText() == QStringLiteral("aMOpbGxvIHfDtnJsZA=="));
+    CHECK(tool->status() == QStringLiteral("13 bytes encoded into 20 characters"));
+    tool->button(QStringLiteral("base64-use"))->click();
+    CHECK(tool->input()->toPlainText() == QStringLiteral("aMOpbGxvIHfDtnJsZA=="));
+    tool->button(QStringLiteral("base64-decode"))->click();
+    CHECK(tool->output()->toPlainText() == QStringLiteral("héllo wörld"));
+    CHECK(tool->status() == QStringLiteral("13 bytes of text"));
+    tool->button(QStringLiteral("base64-copy"))->click();
+    CHECK(QApplication::clipboard()->text() == QStringLiteral("héllo wörld"));
+
+    // URL-safe, bytes that aren't text, and what isn't Base64
+    tool->input()->setPlainText(QStringLiteral("\u00fb\u00ff"));
+    tool->url_safe()->setChecked(true);
+    tool->button(QStringLiteral("base64-encode"))->click();
+    CHECK(tool->output()->toPlainText() == QStringLiteral("w7vDvw"));
+    tool->input()->setPlainText(QStringLiteral("AAEC/w=="));
+    tool->button(QStringLiteral("base64-decode"))->click();
+    CHECK(tool->output()->toPlainText() == QStringLiteral("00 01 02 FF"));
+    CHECK(tool->status() == QStringLiteral("4 bytes, not text: shown as hex"));
+    tool->input()->setPlainText(QStringLiteral("abc€d"));
+    tool->button(QStringLiteral("base64-decode"))->click();
+    CHECK(tool->output()->toPlainText().isEmpty());
+    CHECK(tool->status() == QStringLiteral("This isn't Base64: \u201C€\u201D at character 4 can't be in it."));
+    tool->input()->setPlainText(QStringLiteral("abcde"));
+    tool->button(QStringLiteral("base64-decode"))->click();
+    CHECK(tool->status().contains(QStringLiteral("length")));
+
+    tool->button(QStringLiteral("base64-close"))->click();
+    REQUIRE(wait_for([&] { return f.window->base64_window() == nullptr; }));  // deleted on close
 }
 
 TEST_CASE("the toolbar's bookmark button follows the folder, the file commands act on the selection", "[icons][ui]") {

@@ -5,6 +5,8 @@
 // (zoom, turning, saving, the image information; dragging the picture pans it). It knows nothing about loading: PreviewWindow shows what it loaded here. The same widget lives in
 // the preview window and, docked, in the main window's splitter.
 
+#include "core/file_types.h"
+
 #include <QByteArray>
 #include <QComboBox>
 #include <QImage>
@@ -77,8 +79,12 @@ public:
     /// A Markdown file's text: rendered (the default), or as text after the button (C++ only). The choice is kept
     /// for the next Markdown file.
     void show_markdown(const QString& source);
-    /// A document shown as rich text (C++ only: a Word document's HTML), with the same button to its plain text.
-    void show_document(const QString& html, const QString& plain);
+    /// A document shown as rich text (C++ only: a Word, PowerPoint or Excel document's HTML, a certificate's details),
+    /// with the same button to its plain text. `icon`: the button's icon (a category's, or an mdi name when not
+    /// empty); `rendered_tip`: the button's tip while the text shows.
+    void show_document(const QString& html, const QString& plain,
+                       file_types::Category icon = file_types::Category::Word, const char* icon_name = nullptr,
+                       const QString& rendered_tip = QStringLiteral("Show rendered"));
     // ---- the rest of a long text (C++ only): its start shows first, the rest is added as it is read ----
     /// The next piece of the shown text, after dropping its last `drop` characters (the note that it was cut). What
     /// the reader sees stays where it is: the scroll position, the cursor, the find bar's current match.
@@ -130,9 +136,9 @@ public:
     /// The format button's menu, built for the state now (also for tests).
     QMenu* format_menu();
 
-    // ---- the log level box (C++ only): a log file shows only the lines at a level and the more severe ones ----
+    // ---- the log level box (C++ only): a log file shows only the lines at one level ----
     /// nullopt: All. Kept for the next log file; works together with the line filter.
-    void set_log_level(std::optional<preview::Severity> at_least);
+    void set_log_level(std::optional<preview::Severity> level);
     std::optional<preview::Severity> log_level() const { return log_level_; }
     /// The box (shown while a log file's text shows; also for tests).
     QComboBox* log_level_box() const { return log_level_box_; }
@@ -326,6 +332,7 @@ private:
     QTextBrowser* markdown_view_ = nullptr;
     bool markdown_ = false;           // the shown text is a Markdown file's (or a document's: document_)
     bool document_ = false;           // the rich text is a Word document's HTML
+    QString rendered_tip_ = QStringLiteral("Show rendered");  // the rendered/text button's tip while the text shows
     bool markdown_rendered_ = true;   // the choice for Markdown files, kept for the next one
     QString full_text_;               // the text file's text as on disk (the baseline of an edit)
     QString working_;                 // the whole text the view was made from (with edits made before a refilter)

@@ -10,7 +10,10 @@
 
 namespace fileem::preview {
 
-enum class Kind { Image, Psd, Raw, ImageIo, Video, Pdf, Mail, Model3d, Word, Text, Folder, Other };
+enum class Kind { Image, Psd, Raw, ImageIo, Video, Pdf, Mail, Model3d, Office, Archive, Certificate, Text, Folder, Other };
+/// Archive (C++ only): an archive whose entries the preview lists (ops::archive_listing::listable; chosen by the window,
+/// which knows the whole name: .tar.gz). Certificate (C++ only): a .pem, .crt, .cer, .der, .cert or .ca-bundle file,
+/// shown decoded when it holds a certificate (chosen by the window too).
 
 /// Text is shown up to this much; the window says when a file is longer.
 inline constexpr std::size_t MAX_TEXT_BYTES = 256 * 1024;

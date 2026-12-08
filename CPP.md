@@ -293,6 +293,10 @@ a document starts where the last one did, or events outnumber the text's size), 
 allow and yaml-cpp took for the end of the text (control characters are now refused, and every formatter reads back
 its final text); then 522,507 runs in 300 s, nothing more. The xz sandbox is off (`XZ_SANDBOX=no`: it is the xz
 tool's, none is built), because xz refuses it under `-fsanitize`, which had broken the preset's configure.
+`fuzz_documents` (C++ only, 2026-12-08; the first byte picks certificates (`core/x509`), a Base64 round trip, a
+PowerPoint or Excel package (the input split at NUL bytes into the parts the reader asks for) or the archive tree's
+text): it found one bug, fixed with a regression test in `office_docs_test` — a sheet cell closed after its row wrote
+through the row that had ended (a null map); then 1,816,815 runs in 300 s, nothing more.
 
 ## Drag & drop and the selection box (M10)
 
@@ -332,10 +336,17 @@ in view is not decoded (the running decode is stopped), a file that has no pictu
 
 `fileem` shows one side: the folder tree, and next to it the tab (address bar, filter box, the Details list, status
 line); the toolbar has Java's icon buttons (Back, Forward, Up, Refresh, New folder, Cut, Copy, Paste, Rename, Delete,
-Properties, New tab, the bookmark toggle, then View, Preview, hidden files, two sides, the palette and light/dark buttons
-and About; see "Icons" below) (M8 added tabs, the second side and the F-key bar, M12 the preview, M15 the themes).
+Properties, New tab, the bookmark toggle, then View, Preview, hidden files, two sides, Tools (C++ only), the palette and
+light/dark buttons and About; see "Icons" below) (M8 added tabs, the second side and the F-key bar, M12 the preview, M15 the themes).
 **What the C++ app still lacks**: the release checklist (M16).
 
+- **Tools (C++ only, asked for 2026-12-08)**: the toolbar's `tools` button (`mdi2t-tools`, an instant-popup menu,
+  `MainWindow::tools_menu()`) holds small helpers in windows of their own. **Base64 encode / decode…**
+  (`tools-base64`) opens `ui/base64_window` (one window, `MainWindow::open_base64`; parentless, `WA_QuitOnClose` off,
+  `KeepAbove`, deleted on close and closed with the main window): text in, Encode (UTF-8, standard or URL-safe
+  alphabet) or Decode (`core/base64`: both alphabets, padding optional, white space skipped; bytes that aren't UTF-8 text
+  show as hex; what isn't Base64 says which character at which position), Copy result, Use as input. Tests:
+  `ui_icons_test` (`[base64]`), `x509_test` (`core/base64`).
 - **Run it**: `build/linux-gcc-debug/src/app/fileem` starts the window on the session's folder (the home folder the
   first time); the session (`session.properties`, the Java app's keys) lives in the real config folder
   (`$XDG_CONFIG_HOME/fileem`, `%APPDATA%\fileEm`). `FILEEM_CONFIG_DIR=<folder>` and `HOME=<folder>` point it somewhere
@@ -433,7 +444,9 @@ closable, movable = drag to reorder, a "+" corner button, middle-click closes, a
 closed; new tabs inherit the active tab's folder and view). `MainWindow` owns two sides in a `QSplitter` (`sides_`),
 the second hidden until F9 (`set_dual`; hiding it while active hands the focus to the left), the active side
 (`active_side()`, an accent line on top of it only in dual mode) follows focus changes and any mouse press in a side,
-Tab and Shift+Tab (only from the list or tree; C++ only: `cycle_focus` goes round the left tree, the left files and the
+Tab and Shift+Tab (from anywhere in the main window but a field being typed into, `editable_text`: the address bar,
+the filter, a rename, the preview while editing keep their Tab; since 2026-12-08 also from the docked preview's text, the
+tab bar and the tool boxes; C++ only: `cycle_focus` goes round the left tree, the left files and the
 right files when the second side shows, back with Shift+Tab; a click into the right tree counts as between the left and
 the right files; Java's Tab only switched sides, `switch_side`), F5/F6 (`transfer_to_other`) ask `dialogs::ask_target`
 (prefilled with the other side's folder, all selected) and check the folder in a `Jobs` job before running the
@@ -536,7 +549,7 @@ Showing the window hands the activation back to the main window and keys pressed
   settle timer, generation counter, load job and the docking callbacks), `MainWindow` (the splitter, the actions, the
   session), `FileTab::preview_entry` and `ExplorerSide::tab_selection_changed`.
 - **Turning and image information (C++ only; the Java and Rust apps don't have it yet)**: the tools sit on the left on
-  one row: zoom, Rotate left / Rotate right, Save, then the information button and a summary
+  one row: zoom, Rotate left / Rotate right, Save (these three only for pictures, since 2026-12-08), then the information button and a summary
   ("1200 × 800 · PNG · 130 KB") that shrinks first in a narrow pane. Turning only changes the view until Save, which is enabled while the
   picture is turned and the type can be kept turned: JPEG keeps its compressed data and gets a new EXIF orientation
   (`img/rotate`: lossless; the tag is changed in place, added to IFD0 by rewriting IFD0 at the end of the Exif block so
@@ -572,9 +585,10 @@ Showing the window hands the activation back to the main window and keys pressed
   `*.log.<n>`) colour their lines by their first level word (`core/preview_lines` `log_level`: errors red, warnings
   yellow, debug green; colours `log-error`, `log-warning`, `log-debug` in `ui/mdi`'s defaults, which a theme may
   retint). A log file's level box (`preview-log-level`: All, Fatal, Error, Warning, Info, Debug, Trace; asked for
-  2026-12-07) shows only the lines at that level and the more severe ones (`core/preview_lines` `log_severity`, the first
-  level word, info and notice included, and `lines_at_level`): a line without a level (a stack trace) goes with the line
-  above it, lines before the first level show only for All. "12 of 340 lines" next to it; it works together with the
+  2026-12-07; exactly that level since 2026-12-08, as wide as its longest item) shows only the lines at that level
+  (`core/preview_lines` `log_severity`, the first level word, info and notice included, and `lines_at_level`): a line
+  without a level, or an indented one (a stack trace, whatever words it holds), goes with the line above it, lines before
+  the first level show only for All. "12 of 340 lines" next to it; it works together with the
   line filter (lines that pass both) and the quick edit (hidden lines stay as they were), and the choice is kept for the
   next log file. Programming languages and formats are coloured by syntax (`core/syntax`: the language by file name or
   extension, a line scanner with a state for what goes on to the next line: block comments, Python's and TOML's triple
@@ -642,7 +656,13 @@ Showing the window hands the activation back to the main window and keys pressed
   `fuzz_text_check` (a format that works must check clean). A survey of 3,000 JSON, XML, YAML and .properties files
   on a Linux system (2026-12-07) found only real problems (JSON Lines, empty files, a bare `&`, a missing space
   between attributes) and one bug, fixed: a quote in a comment of a DOCTYPE's internal subset.
-- **Word documents (C++ only)**: `preview::Kind::Word` (`docx docm dotx dotm`; not the old binary `.doc`).
+- **BDD for the 2026-12-08 additions (C++ only)**: `spec/features/ui/preview_documents_and_tools.feature` (7
+  scenarios, steps in `tests/bdd/steps/ui_preview_tools_steps.cpp`): the level box's exact levels, rotate buttons only
+  for pictures, a presentation and a workbook, an archive's tree, a certificate's details and its PEM, the Tools menu's
+  Base64 (picked from the real button's menu) and Tab from the docked preview but not while editing. Writing it found a
+  runner bug, fixed with a test in `gherkin_test`: a blank line inside a doc string threw (`substr` past an empty line).
+  `gherkin_test` counts 389 definitions now (376 from Java, 6 + 7 C++ only).
+- **Word documents (C++ only)**: `preview::Kind::Office` (`docx docm dotx dotm`; not the old binary `.doc`).
   `core/docx` reads `word/document.xml` through `ops::zip_entries` with a small XML pull reader: paragraphs, bold /
   italic / underline / strikethrough runs, tabs and line breaks, headings by the paragraph styles' names in
   `styles.xml` (localised ids such as "Kop1" work; "Title" and outline levels too), bullet and numbered lists from
@@ -650,6 +670,37 @@ Showing the window hands the activation back to the main window and keys pressed
   gives HTML for the rich text view (`PreviewPane::show_document`, the Markdown view and its rendered / text button,
   with a Word icon) and plain text (cells split by tabs) for the text view, find and the line filter. Read-only;
   bounded (`MAX_PART_BYTES` per part, `MAX_TEXT_BYTES` of text, then truncated).
+- **Certificates (C++ only, asked for 2026-12-08)**: `preview::Kind::Certificate` (chosen by the window:
+  `x509::is_certificate_file`, `pem crt cer der cert ca-bundle`). The load job reads the file (up to 8 MB) and
+  `core/x509::decode_file` takes its PEM blocks (`core/base64`, any number: a chain) or one DER certificate and decodes
+  them with a small bounded DER reader of its own (no OpenSSL): common name, subject, issuer (self-signed marked),
+  validity in UTC with "valid, 84 days left" / "expired 3 days ago", serial, alternative names, key algorithm and size
+  (RSA modulus bits, EC curve), signature algorithm, CA and path length, key usage, extended key usage, version and the
+  SHA-256 / SHA-1 fingerprints (`core/sha`). Other PEM blocks are only named (a private key is never shown). Shown with
+  `show_document` (a table per certificate; the button, with a certificate icon, says "Show the certificate's
+  details" and goes back to the PEM text; a DER file's text is the details); read-only. A file that holds no
+  certificate (a key in a .pem) shows as text, editable as before. Tests: `x509_test` (files in `tests/data/x509`, made
+  by OpenSSL, fingerprints checked against `openssl x509 -fingerprint`; every cut and flipped byte of a certificate is
+  survived), `preview_pane_test`.
+- **Archives (C++ only, asked for 2026-12-08)**: `preview::Kind::Archive` (chosen by the window from the whole name,
+  `ops::archive_listing::listable`: what Extract takes, `.zip .7z .rar .r00…`, plus `.jar` and tar: `.tar .tgz .tbz
+  .tbz2 .txz .tar.gz .tar.bz2 .tar.xz`). `ops::archive_listing::list` reads only the headers (minizip-ng for ZIP,
+  libarchive for 7z, RAR with its volumes, and tar with the gzip / bzip2 / xz filters, which only the listing enables),
+  up to `MAX_ENTRIES`; `core/archive_tree::to_text` makes the text: a summary ("ZIP archive · 3 files, 1 folder · 1.20
+  KB"), then the tree (folders first, natural order, folders only implied by names shown too, links and encrypted
+  entries marked) with sizes and dates in columns. Shown in the text view (find and the line filter work), read-only;
+  an unreadable archive gives the reason. Lesson: when libarchive recognises no format its format pointer is left past
+  the end of its table, so `read_failure` asks about encryption only once `archive_format()` is set (this crashed
+  Extract on a junk file named `.7z`; regression test in `archives_7z_rar_test`).
+- **PowerPoint and Excel (C++ only, asked for 2026-12-08)**: also `preview::Kind::Office` (`pptx pptm ppsx ppsm potx
+  potm`, `xlsx xlsm xltx xltm`; not the old binary formats). `core/office_docs` shares the XML pull reader with
+  `core/docx` (`core/office_xml`) and gives the same HTML + plain text: a presentation slide by slide in the order of
+  `ppt/presentation.xml` (its `sldId`s through the relationships, `resolve_target` refuses targets outside the
+  package), titles (`ph type="title"`/`ctrTitle`) as headings, other paragraphs, line breaks and tables; a workbook
+  sheet by sheet (`xl/workbook.xml`), each a table with column letters and row numbers, shared strings (without
+  phonetic hints), inline strings, booleans, and numbers as written (no number formats, so dates show as serials).
+  Bounded: `MAX_SLIDES`, `MAX_SHEETS`, `MAX_ROWS`, `MAX_COLUMNS`, then `truncated`. The rendered/text button shows the
+  type's icon; the edit button's tooltip names the type. Tests: `office_docs_test`, `preview_pane_test`.
 - **PDF (C++ only)**: `preview::Kind::Pdf`; the load job reads the whole file, whatever its size (no "Too large to
   preview."), and the pane
   hands the bytes to a `QPdfDocument` in a `QPdfView` (Qt Pdf: `aqt ... -m qtpdf`; its libraries are deployed like the

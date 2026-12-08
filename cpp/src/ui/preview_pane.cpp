@@ -399,9 +399,10 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
     // the log level box (C++ only): its items' data is the level's index in preview::Severity, -1 for All
     log_level_box_ = new QComboBox(tools);
     log_level_box_->setObjectName(QStringLiteral("preview-log-level"));
-    log_level_box_->setToolTip(QStringLiteral("Show the lines at this level and the more severe ones"));
+    log_level_box_->setToolTip(QStringLiteral("Show only the lines at this level"));
     log_level_box_->setFocusPolicy(Qt::TabFocus);
     log_level_box_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    log_level_box_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);  // as wide as its longest item, no wider
     log_level_box_->addItem(QStringLiteral("All"), -1);
     for (const auto& [name, level] : {std::pair{"Fatal", preview::Severity::Fatal}, std::pair{"Error", preview::Severity::Error},
                                       std::pair{"Warning", preview::Severity::Warning}, std::pair{"Info", preview::Severity::Info},
@@ -650,8 +651,10 @@ void PreviewPane::update_image_tools() {
     const bool picture = content_ == Content::Image;
     const bool model = content_ == Content::Model3d;
     model_tools_->setVisible(model);  // the 3D controls; turning is there, not on the picture's rotate buttons
-    button(QStringLiteral("preview-rotate-left"))->setVisible(!model);
-    button(QStringLiteral("preview-rotate-right"))->setVisible(!model);
+    // turning and saving the turned picture are for pictures only (asked for 2026-12-08: not on text and the rest)
+    button(QStringLiteral("preview-rotate-left"))->setVisible(picture);
+    button(QStringLiteral("preview-rotate-right"))->setVisible(picture);
+    save_->setVisible(picture);
     // 100% means nothing for a 3D view
     button(QStringLiteral("preview-actual"))->setEnabled(!model && content_ != Content::Message);
     wrap_->setVisible(content_ == Content::Text);  // rendered Markdown always wraps
@@ -694,7 +697,7 @@ void PreviewPane::update_image_tools() {
         const QSignalBlocker quiet(markdown_button_);
         markdown_button_->setChecked(markdown_ && content_ == Content::Markdown);
     }
-    const QString markdown_tip = content_ == Content::Markdown ? QStringLiteral("Show as text") : QStringLiteral("Show rendered");
+    const QString markdown_tip = content_ == Content::Markdown ? QStringLiteral("Show as text") : rendered_tip_;
     markdown_button_->setToolTip(markdown_tip);
     markdown_button_->setText(markdown_tip);
     markdown_button_->setAccessibleName(markdown_tip);
@@ -875,11 +878,14 @@ void PreviewPane::show_text(const QString& text) {
     text_->verticalScrollBar()->setValue(0);
 }
 
-void PreviewPane::show_document(const QString& html, const QString& plain) {
+void PreviewPane::show_document(const QString& html, const QString& plain, file_types::Category icon,
+                                const char* icon_name, const QString& rendered_tip) {
     show_text(plain);
     markdown_ = true;
     document_ = true;
-    markdown_button_->setIcon(mdi::for_category(file_types::Category::Word));
+    rendered_tip_ = rendered_tip;
+    // Word, Presentation or Spreadsheet; a certificate's own icon
+    markdown_button_->setIcon(icon_name != nullptr ? mdi::icon_named(icon_name) : mdi::for_category(icon));
     markdown_view_->document()->setHtml(html);
     set_markdown_rendered(markdown_rendered_);
 }
@@ -888,6 +894,7 @@ void PreviewPane::show_markdown(const QString& source) {
     show_text(source);
     markdown_ = true;
     document_ = false;
+    rendered_tip_ = QStringLiteral("Show rendered");
     markdown_button_->setIcon(mdi::icon_named("mdi2l-language-markdown-outline"));
     markdown_view_->document()->setMarkdown(source, QTextDocument::MarkdownDialectGitHub);
     set_markdown_rendered(markdown_rendered_);
@@ -1262,15 +1269,15 @@ void PreviewPane::set_log_file(bool log) {
     }
 }
 
-void PreviewPane::set_log_level(std::optional<preview::Severity> at_least) {
+void PreviewPane::set_log_level(std::optional<preview::Severity> level) {
     {
         const QSignalBlocker quiet(log_level_box_);
-        log_level_box_->setCurrentIndex(at_least ? static_cast<int>(*at_least) + 1 : 0);
+        log_level_box_->setCurrentIndex(level ? static_cast<int>(*level) + 1 : 0);
     }
-    if (at_least == log_level_) {
+    if (level == log_level_) {
         return;
     }
-    log_level_ = at_least;
+    log_level_ = level;
     if (content_ == Content::Text && log_file_) {
         apply_line_filter();
     }

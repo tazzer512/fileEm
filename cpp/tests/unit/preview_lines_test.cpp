@@ -123,26 +123,31 @@ TEST_CASE("a log line's severity is its first level word, info and trace include
     CHECK_FALSE(log_severity(""));
 }
 
-TEST_CASE("the level box shows a level and the more severe ones; lines without a level go with the line above",
+// asked for 2026-12-08: a level shows only its own lines, not the more severe ones too
+TEST_CASE("the level box shows exactly one level; lines without a level and indented lines go with the line above",
           "[preview][lines]") {
     using Idx = std::vector<std::size_t>;
     const auto lines = split_lines(
-        "started\n"                 // 0: no level yet
-        "INFO up\n"                 // 1
-        "DEBUG cache warm\n"        // 2
-        "ERROR boom\n"              // 3
-        "    at Main.run\n"         // 4: the error's stack trace
-        "WARN slow\n"               // 5
-        "TRACE enter\n"             // 6
-        "FATAL gone\n");            // 7 (the empty part after it is no line)
-    CHECK(lines_at_level(lines, std::nullopt) == Idx{0, 1, 2, 3, 4, 5, 6, 7});
-    CHECK(lines_at_level(lines, Severity::Trace) == Idx{1, 2, 3, 4, 5, 6, 7});  // the line before any level is out
-    CHECK(lines_at_level(lines, Severity::Debug) == Idx{1, 2, 3, 4, 5, 7});
-    CHECK(lines_at_level(lines, Severity::Info) == Idx{1, 3, 4, 5, 7});
-    CHECK(lines_at_level(lines, Severity::Warning) == Idx{3, 4, 5, 7});
-    CHECK(lines_at_level(lines, Severity::Error) == Idx{3, 4, 7});
-    CHECK(lines_at_level(lines, Severity::Fatal) == Idx{7});
+        "started\n"                     // 0: no level yet
+        "INFO up\n"                     // 1
+        "DEBUG cache warm\n"            // 2
+        "ERROR boom\n"                  // 3
+        "    at Main.run\n"             // 4: the error's stack trace
+        "\tat com.info.Debug.trace\n"   // 5: level words in an indented line don't start an entry
+        "WARN slow\n"                   // 6
+        "TRACE enter\n"                 // 7
+        "FATAL gone\n"                  // 8
+        "INFO back\n");                 // 9 (the empty part after it is no line)
+    CHECK(lines_at_level(lines, std::nullopt) == Idx{0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
+    CHECK(lines_at_level(lines, Severity::Trace) == Idx{7});  // the line before any level is out
+    CHECK(lines_at_level(lines, Severity::Debug) == Idx{2});
+    CHECK(lines_at_level(lines, Severity::Info) == Idx{1, 9});
+    CHECK(lines_at_level(lines, Severity::Warning) == Idx{6});
+    CHECK(lines_at_level(lines, Severity::Error) == Idx{3, 4, 5});
+    CHECK(lines_at_level(lines, Severity::Fatal) == Idx{8});
     CHECK(lines_at_level({}, Severity::Error).empty());
+    // an indented first line has no entry to continue: its own level counts
+    CHECK(lines_at_level(split_lines("  WARN a\nx\n"), Severity::Warning) == Idx{0, 1});
 }
 
 TEST_CASE("an unchanged edit saves the very same bytes, whatever the encoding and line ends", "[preview][lines]") {

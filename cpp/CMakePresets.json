@@ -90,7 +90,7 @@
     { "name": "linux-gcc-debug", "configurePreset": "linux-gcc-debug" },
     { "name": "linux-gcc-release", "configurePreset": "linux-gcc-release" },
     { "name": "linux-clang-debug", "configurePreset": "linux-clang-debug" },
-    { "name": "linux-fuzz", "configurePreset": "linux-fuzz", "targets": ["fuzz_psd", "fuzz_raw", "fuzz_netpbm", "fuzz_jpeg2000", "fuzz_text_check", "fuzz_seeds"] },
+    { "name": "linux-fuzz", "configurePreset": "linux-fuzz", "targets": ["fuzz_psd", "fuzz_raw", "fuzz_netpbm", "fuzz_jpeg2000", "fuzz_text_check", "fuzz_documents", "fuzz_seeds"] },
     { "name": "linux-clang-release", "configurePreset": "linux-clang-release" },
     { "name": "linux-asan", "configurePreset": "linux-asan" },
     { "name": "macos-clang-debug", "configurePreset": "macos-clang-debug" },

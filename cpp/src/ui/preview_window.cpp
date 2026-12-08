@@ -16,6 +16,7 @@
 #include <QWindow>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <fstream>
 #include <limits>
 #include <mutex>
@@ -25,8 +26,13 @@
 #include <charconv>
 #include "core/fs_util.h"
 #include "core/model3mf.h"
+#include "core/x509.h"
+#include "core/archive_tree.h"
+#include "core/file_types.h"
+#include "core/office_docs.h"
 #include "core/outlook_msg.h"
 #include "core/text.h"
+#include "ops/archive_listing.h"
 #include "ops/zip_entries.h"
 #include "core/preview_lines.h"
 #include "core/docx.h"
@@ -75,8 +81,19 @@ struct Loaded {
     QByteArray pdf;        // a PDF's bytes
     std::string why_not;   // a 3D model that can't be shown: why
     std::shared_ptr<const model3mf::Scene> scene;  // a 3D model for the graphics card's view
-    std::string html;      // a Word document's rich text (its plain text is `text`)
+    std::string html;      // a Word, PowerPoint or Excel document's rich text (its plain text is `text`)
+    bool certificate = false;  // `html` is a certificate's details (C++ only)
 };
+
+/// What an Office document is called in messages: "A Word document", "A PowerPoint presentation", "An Excel workbook".
+std::string office_name(const std::string& extension) {
+    return office_docs::is_pptx(extension)   ? "A PowerPoint presentation"
+           : office_docs::is_xlsx(extension) ? "An Excel workbook"
+                                             : "A Word document";
+}
+
+/// The most of a certificate file that is read to decode it; a bigger one shows as text.
+constexpr std::size_t kMaxCertificateBytes = 8u * 1024 * 1024;
 
 /// read_whole's limit for files read whatever their size.
 constexpr std::size_t NO_LIMIT = std::numeric_limits<std::size_t>::max();
@@ -603,7 +620,13 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
     }
     pane_->set_title(qstr(e.name()));
     setWindowTitle(qstr(e.name()) + QStringLiteral(" — Preview"));
-    const preview::Kind kind = preview::kind_of(e.extension(), e.is_directory());
+    preview::Kind kind = preview::kind_of(e.extension(), e.is_directory());
+    if (!e.is_directory() && ops::archive_listing::listable(e.name())) {
+        kind = preview::Kind::Archive;  // its folders and files (C++ only)
+    }
+    if (!e.is_directory() && x509::is_certificate_file(e.extension())) {
+        kind = preview::Kind::Certificate;  // decoded when it holds a certificate (C++ only)
+    }
     kind_ = kind;
     if (kind == preview::Kind::Folder) {
         pane_->show_message(qstr(e.name() + "\nFolder"));
@@ -628,22 +651,50 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
     const bool pdf = kind == preview::Kind::Pdf;
     const bool mail = kind == preview::Kind::Mail;
     const bool model3d = kind == preview::Kind::Model3d;
-    const bool word = kind == preview::Kind::Word;
+    const bool word = kind == preview::Kind::Office;  // Word, PowerPoint or Excel
+    const bool archive = kind == preview::Kind::Archive;
+    const bool certificate = kind == preview::Kind::Certificate;
     const bool gpu = !ModelView::gpu_failed();  // read here: the job never reads UI state
     const int side = pv::decode_side(kind);
     load_ = services_.jobs.io(
-        [path, picture, pdf, mail, model3d, word, gpu, side, e, hook = std::move(hook)](std::stop_token stop) -> Loaded {
+        [path, picture, pdf, mail, model3d, word, archive, certificate, gpu, side, e,
+         hook = std::move(hook)](std::stop_token stop) -> Loaded {
             if (hook) {
                 hook(path, stop);
             }
             Loaded out;
-            if (model3d) {
+            if (certificate) {
+                // a certificate's details, its text (PEM) a click away; what holds none shows as text
+                if (const auto file = read_whole(path, kMaxCertificateBytes, stop)) {
+                    const auto bytes = std::span(reinterpret_cast<const std::uint8_t*>(file->constData()),
+                                                 static_cast<std::size_t>(file->size()));
+                    if (const auto decoded = x509::decode_file(bytes)) {
+                        const std::int64_t now = std::chrono::duration_cast<std::chrono::seconds>(
+                                                     std::chrono::system_clock::now().time_since_epoch())
+                                                     .count();
+                        out.html = x509::to_html(*decoded, now);
+                        out.certificate = true;
+                        out.text = preview::Text{preview::looks_binary(bytes) ? x509::to_text(*decoded, now)
+                                                                              : preview::decode(bytes, false),
+                                                 false};
+                        return out;
+                    }
+                }
+                out.text = preview::read_text(path, preview::MAX_TEXT_BYTES);
+            } else if (archive) {
+                const auto listing = ops::archive_listing::list(path, ops::archive_listing::MAX_ENTRIES, stop);
+                out.text = preview::Text{archive_tree::to_text(listing), false};
+            } else if (model3d) {
                 load_model3d(path, gpu, stop, out);
             } else if (word) {
                 const docx::ReadPart read_part = [&path](const std::string& name) {
                     return ops::zip_entries::read(path, name, docx::MAX_PART_BYTES);
                 };
-                if (auto doc = docx::read(read_part)) {
+                const std::string ext = e.extension();
+                auto doc = office_docs::is_pptx(ext)   ? office_docs::read_pptx(read_part)
+                           : office_docs::is_xlsx(ext) ? office_docs::read_xlsx(read_part)
+                                                       : docx::read(read_part);
+                if (doc) {
                     out.text = preview::Text{std::move(doc->text), doc->truncated};
                     out.html = std::move(doc->html);
                 }
@@ -674,7 +725,7 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
             }
             return out;
         },
-        [this, gen, e, kind, picture, pdf, mail, model3d](Loaded loaded) {
+        [this, gen, e, kind, picture, pdf, mail, model3d, archive](Loaded loaded) {
             if (!generation_.is_current(gen)) {
                 return;
             }
@@ -710,14 +761,18 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                 loaded_text_ = loaded.text->content;
                 std::string content = loaded.text->content;
                 // a long text file: its start shows now, the rest is read after it (C++ only)
-                const bool more = loaded.text->truncated && loaded.html.empty() && !mail;
+                const bool more = loaded.text->truncated && loaded.html.empty() && !mail && !archive;
                 if (more) {
                     content += pv::reading_note();
                 } else if (loaded.text->truncated) {
                     content += pv::truncated_note();
                 }
-                if (!loaded.html.empty()) {
-                    pane_->show_document(qstr(loaded.html), qstr(content));  // a Word document (C++ only)
+                if (loaded.certificate) {
+                    pane_->show_document(qstr(loaded.html), qstr(content), file_types::Category::File,
+                                         "mdi2c-certificate-outline", QStringLiteral("Show the certificate's details"));
+                } else if (!loaded.html.empty()) {
+                    pane_->show_document(qstr(loaded.html), qstr(content),
+                                         file_types::category(e.extension(), false));  // Word, PowerPoint, Excel (C++ only)
                 } else if (preview::is_markdown(e.extension())) {
                     pane_->show_markdown(qstr(content));  // rendered, with a button back to the text (C++ only)
                 } else {
@@ -725,12 +780,16 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                 }
                 pane_->set_log_file(preview::is_log(e.name()));
                 pane_->set_language(syntax::language_for(e.name()));  // C++ only: syntax colours
-                // C++ only: JSON, XML, YAML and .properties are checked (a Word document or a message isn't)
-                pane_->set_check_kind(loaded.html.empty() && !mail ? text_check::kind_for(e.name()) : std::nullopt);
+                // C++ only: JSON, XML, YAML and .properties are checked (an Office document or a message isn't)
+                pane_->set_check_kind(loaded.html.empty() && !mail && !archive ? text_check::kind_for(e.name())
+                                                                                  : std::nullopt);
                 // the quick edit: only a whole text file whose lines all end the same way; never an Outlook message
-                const auto refusal = mail ? std::optional<std::string>("An Outlook message can't be edited here.")
+                const auto refusal = mail      ? std::optional<std::string>("An Outlook message can't be edited here.")
+                                     : archive ? std::optional<std::string>("An archive's list of files can't be edited.")
+                                     : loaded.certificate
+                                         ? std::optional<std::string>("A certificate is shown decoded; it can't be edited here.")
                                      : !loaded.html.empty()
-                                         ? std::optional<std::string>("A Word document can't be edited here.")
+                                         ? std::optional<std::string>(office_name(e.extension()) + " can't be edited here.")
                                          : preview::edit_refusal(loaded.text->content, loaded.text->truncated);
                 if (more) {
                     pane_->set_editable(false, QStringLiteral("The file is still being read"));

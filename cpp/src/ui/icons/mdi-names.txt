@@ -17,6 +17,7 @@ mdi2b-bookmark-outline
 mdi2b-bookmark-plus
 mdi2b-bookmark-remove
 mdi2c-camera
+mdi2c-certificate-outline
 mdi2c-clipboard-text-outline
 mdi2c-close
 mdi2c-code-braces
@@ -99,6 +100,7 @@ mdi2s-stop
 mdi2t-tab-plus
 mdi2t-table
 mdi2t-theme-light-dark
+mdi2t-tools
 mdi2u-usb-flash-drive
 mdi2v-view-agenda-outline
 mdi2v-view-comfy-outline

@@ -80,10 +80,10 @@ build/linux-gcc-debug/src/app/fileem [FOLDER]
   whole file up to 64 MB, its start first and the rest read after it; zoom changes the font), and details for folders and other files. It loads in the
   background, so browsing stays instant; quick selection changes only load the last one. Closing it
   (or F3 / Escape) switches it off; whether it's on, docked, its size and position are remembered.
-  It also plays videos (a paused frame saves as a picture), shows PDFs, Outlook messages and 3MF models (a 3D view
+  It also plays videos (a paused frame saves as a picture), shows PDFs, Word, PowerPoint and Excel files, the folders and files in archives (ZIP, 7z, RAR, tar), certificates decoded (common name, expiry, serial, fingerprints), Outlook messages and 3MF models (a 3D view
   you can turn), turns pictures and saves them turned (JPEGs without re-encoding), and has word wrap and a find bar
   for text and an information popup with a picture's or video's details. Log files are coloured by level, and a
-  level box (All, Fatal, Error, Warning, Info, Debug, Trace) shows only the lines at that level and above.
+  level box (All, Fatal, Error, Warning, Info, Debug, Trace) shows only the lines at that level.
   JSON, XML, YAML and .properties files are checked as you look and while you edit (the first problem, with its line
   and column), and the format button shows them formatted, formats and saves them, or formats the text being edited,
   in the file's own indentation and without changing what the file means. While a file is edited, its text has a red
@@ -149,6 +149,8 @@ build/linux-gcc-debug/src/app/fileem [FOLDER]
   tabs), **Adwaita** (GNOME Files) and **Aurora**, fileEm's own northern-lights theme with gradient
   edge lights, pill controls and keycap F-keys. Fonts fall back to the system font when the
   theme's font (Segoe UI Variable, SF Pro, Cantarell, Inter) isn't installed.
+- **Tools** (the wrench-and-screwdriver button in the toolbar): **Base64 encode / decode** opens a small window to
+  encode text to Base64 (standard or URL-safe) or decode Base64 back to text (or hex for binary data), with Copy.
 - **About** (the *i* button at the right end of the toolbar): the version, build date, and the Qt and OS it runs on.
   The version is `cpp/VERSION` (also the packages').
 - Session restore (window, tabs and their folders, dual mode, hidden files, columns, theme and
@@ -161,7 +163,7 @@ build/linux-gcc-debug/src/app/fileem [FOLDER]
 | Enter / double-click | Open folder or file (default app) |
 | Backspace, Alt+Up | Up one folder |
 | Alt+Left / Alt+Right | Back / Forward |
-| Tab | Switch side (dual pane) |
+| Tab / Shift+Tab | Move the focus round the folder tree, the files and the second side's files (not while typing in a field or editing in the preview) |
 | F2 | Rename |
 | F3 | Preview on / off (window or docked) |
 | F5 / F6 | Copy / Move selection to the other side (target is editable; only with the dual pane on) |

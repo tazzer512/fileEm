@@ -37,6 +37,8 @@ add_executable(fileem_unit_tests
     preview_lines_test.cpp
     syntax_test.cpp
     docx_test.cpp
+    office_docs_test.cpp
+    x509_test.cpp
     properties_test.cpp
     psd_reader_test.cpp
     raw_reader_test.cpp

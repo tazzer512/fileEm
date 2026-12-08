@@ -66,6 +66,11 @@ TEST_CASE("doc strings and bad files", "[gherkin]") {
                                                   "   line 1\n        line 2\n      \"\"\"\n"));
     REQUIRE(f.scenarios.size() == 1);
     CHECK(f.scenarios[0].steps[0].doc_string == "line 1\n  line 2");
+    // blank lines inside are empty lines of the text, also first and last (they crashed the parser, 2026-12-08)
+    const Feature blank = parse_feature(write_feature("blank.feature",
+                                                      "@M0\nFeature: Doc\n  Scenario: S\n    Given text:\n      \"\"\"\n\n"
+                                                      "      a\tb\n\n      c\n\n      \"\"\"\n"));
+    CHECK(blank.scenarios[0].steps[0].doc_string == "\na\tb\n\nc\n");
 
     CHECK_THROWS(parse_feature(write_feature("bad.feature", "Feature: Bad\n  Scenario: Empty\n")));
     CHECK_THROWS(parse_feature(write_feature("bad2.feature", "Feature: Bad\n  Scenario Outline: O\n    Given x\n")));
@@ -84,7 +89,8 @@ TEST_CASE("every feature file in spec/features parses", "[gherkin]") {
             CHECK(s.milestone() >= 0);
         }
     }
-    // what spec/check_coverage.py counts (376 from the Java app), plus the C++-only preview_text_check.feature (6)
-    CHECK(definitions.size() == 382);
+    // what spec/check_coverage.py counts (376 from the Java app), plus the C++-only preview_text_check.feature (6) and
+    // preview_documents_and_tools.feature (7)
+    CHECK(definitions.size() == 389);
     CHECK(runnable >= definitions.size());
 }

@@ -42,6 +42,8 @@ agent's context (fewer tokens, same information). **Use it for every command it 
   committing, a failing test's full log), read it with `rtk recall <id>` (the id is in the
   output's footer) or rerun it unfiltered with `rtk bypass <cmd>`.
 - Test results are still reported faithfully: the rules under "Tests are mandatory" apply unchanged.
+- `rtk ctest` can misread a test whose name holds "..." or parentheses as failed: when its summary and ctest's own
+  disagree, ctest's line ("100% tests passed, 0 tests failed out of N", `rtk bypass ctest ...`) is the result.
 
 ## Building without freezing the machine
 
@@ -158,10 +160,25 @@ Details in `CPP_MIGRATION.md` → lessons and in `CPP.md`.
   package). Both readers go through `Impl::prepare_entry` / `write_entry` (name checks, duplicates, the declared
   size); a new format does too. RAR can't be written by any open tool: RAR tests use libarchive's test files in
   `tests/data/rar`, 7z tests write their archives with libarchive's 7z writer.
+  The preview lists archives without unpacking (`ops::archive_listing`, headers only; tar with gzip / bzip2 / xz is
+  enabled for the listing alone, Extract doesn't take tar). When libarchive recognises no format its format pointer
+  is left past the end of its table: ask `archive_read_has_encrypted_entries` only once `archive_format()` is set.
 - C++ text checks (C++ only): `core/text_check` checks and formats JSON, XML, YAML (yaml-cpp, fetched and static) and
   .properties. Every formatter reads its result back and refuses when the meaning changed; nothing recurses per
   nesting level (macOS job threads have 512 KB stacks), YAML deeper than `kMaxYamlDepth` never reaches yaml-cpp. The
   pane runs checks and formats in jobs on copies of the text; formatting saves only through the quick edit's save.
+- C++ documents and certificates in the preview (C++ only): Word, PowerPoint and Excel (`core/docx`,
+  `core/office_docs`) share one small XML pull reader (`core/office_xml`) and give HTML + plain text for
+  `PreviewPane::show_document`; certificates (`core/x509`, with `core/base64` and `core/sha`) are decoded by a bounded
+  DER reader of our own, never OpenSSL (it would become a runtime dependency). Readers of hostile files stay bounded,
+  never recurse per input level and get a fuzz target (`tests/fuzz/fuzz_documents`); test certificates are made by
+  OpenSSL into `tests/data/x509` (keys thrown away, never committed).
+- C++ Tools menu (C++ only): the toolbar's `tools` button holds helpers in windows of their own (`ui/base64_window`),
+  made like the other secondary windows (parentless, `WA_QuitOnClose` off, `KeepAbove`, closed with the main window).
+- Tab (C++ only): `MainWindow::handle_key` sends Tab / Shift+Tab to `cycle_focus` from anywhere in the main window
+  except a widget being typed into (`editable_text`: an editable line or text edit, so the preview's edit keeps Tab for
+  indenting and a rename or the address bar keep theirs).
+- BDD doc strings may hold blank lines and tabs (the runner keeps them); a `{string}` can't hold quotes, use a doc string.
 - C++ paths: names go through `fs_util::from_utf8` / `to_utf8` (kept from the Windows build, which is gone: they keep
   Linux's raw-byte names exact and are the one place to change if another system comes back).
 - C++ on macOS (Apple Silicon, after M16): `#ifndef __APPLE__` is "Linux"; Linux-only calls (statx, renameat2,

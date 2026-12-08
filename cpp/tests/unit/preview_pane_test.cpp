@@ -714,6 +714,108 @@ TEST_CASE("a Word document shows as rich text, with its plain text a click away"
     REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Message; }));
 }
 
+// C++ only (asked for 2026-12-08): a certificate file shows its details decoded, its PEM text a click away.
+TEST_CASE("a certificate shows its details, with its text a click away", "[ui][qt][preview][x509]") {
+    Fixture f;
+    const fs::path data = fs::path(FILEEM_TEST_DATA) / "x509";
+    std::filesystem::copy_file(data / "server.pem", f.dir / "server.crt");
+    std::filesystem::copy_file(data / "ca-ec.der", f.dir / "ca.der");
+    write(f.dir / "key.pem", "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n");
+    f.start();
+    f.on();
+    f.select("server.crt");
+    REQUIRE(wait_for([&] { return f.pane().shows_document(); }));
+    CHECK(f.pane().content() == PreviewPane::Content::Markdown);
+    const QString details = f.pane().markdown_text();
+    CHECK(details.contains(QStringLiteral("test.example")));
+    CHECK(details.contains(QStringLiteral("1A:2B:3C")));
+    CHECK(details.contains(QStringLiteral("2036-12-05 09:58:28 UTC")));
+    QToolButton* toggle = f.pane().button(QStringLiteral("preview-markdown"));
+    REQUIRE(toggle->isVisibleTo(&f.pane()));
+    toggle->click();
+    CHECK(f.pane().content() == PreviewPane::Content::Text);
+    CHECK(f.pane().text().startsWith(QStringLiteral("-----BEGIN CERTIFICATE-----")));  // the file itself
+    CHECK(toggle->toolTip() == QStringLiteral("Show the certificate's details"));
+    CHECK(f.pane().button(QStringLiteral("preview-edit"))->toolTip() ==
+          QStringLiteral("A certificate is shown decoded; it can't be edited here."));
+    toggle->click();
+
+    // DER: binary, so its text is the details too
+    f.select("ca.der");
+    REQUIRE(wait_for([&] { return f.pane().shows_document() && f.pane().markdown_text().contains(QStringLiteral("Test CA")); }));
+    toggle->click();
+    CHECK(f.pane().text().startsWith(QStringLiteral("Certificate\n  Common name            Test CA\n")));
+    toggle->click();
+
+    // a .pem without a certificate is just text, editable as before
+    f.select("key.pem");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text && f.pane().text().contains(QStringLiteral("PRIVATE KEY")); }));
+    CHECK_FALSE(f.pane().shows_document());
+    CHECK(f.pane().button(QStringLiteral("preview-edit"))->isEnabled());
+}
+
+// C++ only (asked for 2026-12-08): an archive shows its folders and files, read-only; one that can't be read says why.
+TEST_CASE("an archive shows the folders and files in it", "[ui][qt][preview][listing]") {
+    Fixture f;
+    write_bytes(f.dir / "pack.zip", fixtures::zip_store({{"docs/readme.txt", fixtures::text("hello")},
+                                                        {"top.txt", fixtures::text("top")}}));
+    write_bytes(f.dir / "junk.7z", fixtures::text("not an archive"));
+    f.start();
+    f.on();
+    f.select("pack.zip");
+    REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("ZIP archive")); }));
+    CHECK(f.pane().content() == PreviewPane::Content::Text);
+    const QString text = f.pane().text();
+    CHECK(text.startsWith(QStringLiteral("ZIP archive · 2 files, 1 folder · 8 bytes\n\ndocs/\n  readme.txt  5 bytes")));
+    CHECK(text.contains(QStringLiteral("\ntop.txt       3 bytes")));
+    QToolButton* edit = f.pane().button(QStringLiteral("preview-edit"));
+    CHECK_FALSE(edit->isEnabled());
+    CHECK(edit->toolTip() == QStringLiteral("An archive's list of files can't be edited."));
+    CHECK_FALSE(f.pane().button(QStringLiteral("preview-format"))->isVisibleTo(&f.pane()));
+
+    f.select("junk.7z");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Message; }));
+}
+
+// C++ only (asked for 2026-12-08): PowerPoint and Excel files show as rich text too, read-only.
+TEST_CASE("a presentation and a workbook show as rich text", "[ui][qt][preview][docx]") {
+    Fixture f;
+    const std::string p = R"(xmlns:p="p" xmlns:a="a" xmlns:r="r")";
+    write_bytes(f.dir / "talk.pptx",
+                fixtures::zip_store({{"ppt/presentation.xml",
+                                      fixtures::text("<p:presentation " + p +
+                                                     R"(><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>)")},
+                                     {"ppt/_rels/presentation.xml.rels",
+                                      fixtures::text(R"(<Relationships><Relationship Id="rId1" Target="slides/slide1.xml"/></Relationships>)")},
+                                     {"ppt/slides/slide1.xml",
+                                      fixtures::text("<p:sld " + p + "><p:sp><p:txBody><a:p><a:r><a:t>Hello slides</a:t>"
+                                                                     "</a:r></a:p></p:txBody></p:sp></p:sld>")}}));
+    write_bytes(f.dir / "costs.xlsx",
+                fixtures::zip_store({{"xl/workbook.xml",
+                                      fixtures::text(R"(<workbook><sheets><sheet name="Costs" r:id="a"/></sheets></workbook>)")},
+                                     {"xl/_rels/workbook.xml.rels",
+                                      fixtures::text(R"(<Relationships><Relationship Id="a" Target="worksheets/sheet1.xml"/></Relationships>)")},
+                                     {"xl/worksheets/sheet1.xml",
+                                      fixtures::text(R"(<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Tea</t></is></c>)"
+                                                     R"(<c r="B1"><v>3</v></c></row></sheetData></worksheet>)")}}));
+    f.start();
+    f.on();
+    f.select("talk.pptx");
+    REQUIRE(wait_for([&] { return f.pane().shows_document(); }));
+    CHECK(f.pane().markdown_text().contains(QStringLiteral("Hello slides")));
+    QToolButton* edit = f.pane().button(QStringLiteral("preview-edit"));
+    f.pane().button(QStringLiteral("preview-markdown"))->click();
+    CHECK(f.pane().text() == QStringLiteral("Slide 1\nHello slides\n"));  // the plain text
+    CHECK(edit->toolTip() == QStringLiteral("A PowerPoint presentation can't be edited here."));
+    f.pane().button(QStringLiteral("preview-markdown"))->click();
+    f.select("costs.xlsx");
+    REQUIRE(wait_for([&] { return f.pane().shows_document() && f.pane().markdown_text().startsWith(QStringLiteral("Costs")); }));
+    CHECK(f.pane().markdown_text().contains(QStringLiteral("Tea")));
+    f.pane().button(QStringLiteral("preview-markdown"))->click();
+    CHECK(f.pane().text() == QStringLiteral("Costs\nTea\t3\n"));
+    f.pane().button(QStringLiteral("preview-markdown"))->click();
+}
+
 TEST_CASE("a Markdown file shows rendered, with a button to its text that is kept for the next one",
           "[ui][qt][preview]") {
     Fixture f;
@@ -1083,8 +1185,8 @@ TEST_CASE("the text being edited has a red border", "[ui][qt][preview][edit]") {
     ui::themes::apply(theme::Family::Classic, false);  // the next tests start from the default
 }
 
-// C++ only (asked for 2026-12-07): a log file's level box shows the lines at a level and the more severe ones.
-TEST_CASE("a log file's level box shows a level and the more severe ones, with the line filter too",
+// C++ only (asked for 2026-12-07; exactly one level and a box as wide as its text since 2026-12-08)
+TEST_CASE("a log file's level box shows the lines at one level, with the line filter too",
           "[ui][qt][preview][lines]") {
     Fixture f;
     write(f.dir / "a.log", "INFO start\nDEBUG cache\nERROR boom\n    at Main.run\nWARN slow\nINFO end\n");
@@ -1104,23 +1206,32 @@ TEST_CASE("a log file's level box shows a level and the more severe ones, with t
     CHECK(box->currentText() == QStringLiteral("All"));
     CHECK(f.pane().log_level_count().isEmpty());
 
-    box->setCurrentIndex(box->findText(QStringLiteral("Warning")));  // as picking it does
-    CHECK(f.pane().text() == QStringLiteral("ERROR boom\n    at Main.run\nWARN slow"));  // the stack trace goes along
-    CHECK(f.pane().log_level_count() == QStringLiteral("3 of 6 lines"));
+    // as wide as its text and the arrow, not stretched by the tool row
+    QApplication::processEvents();
+    CHECK(box->width() == box->sizeHint().width());
+    CHECK(box->width() < box->fontMetrics().horizontalAdvance(QStringLiteral("Warning")) + 60);
+    box->setCurrentIndex(box->findText(QStringLiteral("Error")));  // as picking it does
+    CHECK(f.pane().text() == QStringLiteral("ERROR boom\n    at Main.run"));  // the stack trace goes along
+    CHECK(f.pane().log_level_count() == QStringLiteral("2 of 6 lines"));
+    box->setCurrentIndex(box->findText(QStringLiteral("Warning")));
+    CHECK(f.pane().text() == QStringLiteral("WARN slow"));  // not the error above it
     box->setCurrentIndex(box->findText(QStringLiteral("Info")));
-    CHECK(f.pane().text() == QStringLiteral("INFO start\nERROR boom\n    at Main.run\nWARN slow\nINFO end"));
+    CHECK(f.pane().text() == QStringLiteral("INFO start\nINFO end"));
 
     // with the line filter: lines that pass both
     f.pane().set_line_filter_open(true);
     f.pane().set_line_filter(QStringLiteral("s"));
-    CHECK(f.pane().text() == QStringLiteral("INFO start\nWARN slow"));
-    CHECK(f.pane().line_filter_count() == QStringLiteral("2 of 6 lines"));
+    CHECK(f.pane().text() == QStringLiteral("INFO start"));
+    CHECK(f.pane().line_filter_count() == QStringLiteral("1 of 6 lines"));
     f.pane().set_line_filter_open(false);
 
     // kept for the next log file; a file that isn't a log has no box and shows every line
+    box->setCurrentIndex(box->findText(QStringLiteral("Fatal")));
+    CHECK(f.pane().text().isEmpty());
+    CHECK(f.pane().log_level_count() == QStringLiteral("0 of 6 lines"));
     f.select("b.log");
     REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("FATAL y"); }));
-    CHECK(box->currentText() == QStringLiteral("Info"));
+    CHECK(box->currentText() == QStringLiteral("Fatal"));
     f.select("notes.txt");
     REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("ERROR not a log\nINFO\n"); }));
     CHECK_FALSE(box->isVisibleTo(&f.pane()));
@@ -1128,7 +1239,7 @@ TEST_CASE("a log file's level box shows a level and the more severe ones, with t
 
     // All shows every line again
     f.select("a.log");
-    REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("INFO start\nERROR")); }));
+    REQUIRE(wait_for([&] { return f.pane().log_level_count() == QStringLiteral("0 of 6 lines"); }));
     box->setCurrentIndex(0);
     CHECK(f.pane().text() == QStringLiteral("INFO start\nDEBUG cache\nERROR boom\n    at Main.run\nWARN slow\nINFO end\n"));
     CHECK(f.pane().log_level_count().isEmpty());
@@ -1330,6 +1441,8 @@ TEST_CASE("the picture turns left and right in the preview; Save is offered only
     REQUIRE(left != nullptr);
     REQUIRE(right != nullptr);
     REQUIRE(save != nullptr);
+    CHECK(left->isVisibleTo(&f.pane()));  // shown for pictures only
+    CHECK(save->isVisibleTo(&f.pane()));
     CHECK(left->isEnabled());
     CHECK(right->isEnabled());
     CHECK_FALSE(save->isEnabled());
@@ -1464,6 +1577,10 @@ TEST_CASE("the image information: a summary next to its button, the details in a
     CHECK_FALSE(info->isVisible());
     CHECK(f.pane().info_summary().isEmpty());
     CHECK_FALSE(f.pane().button(QStringLiteral("preview-rotate-right"))->isEnabled());
+    // asked for 2026-12-08: no rotate or save-turned buttons at all for text, only for pictures
+    CHECK_FALSE(f.pane().button(QStringLiteral("preview-rotate-left"))->isVisibleTo(&f.pane()));
+    CHECK_FALSE(f.pane().button(QStringLiteral("preview-rotate-right"))->isVisibleTo(&f.pane()));
+    CHECK_FALSE(f.pane().button(QStringLiteral("preview-save"))->isVisibleTo(&f.pane()));
 }
 
 namespace {
@@ -1506,7 +1623,7 @@ TEST_CASE("a video plays in the preview: first frame, play, pause, seek and its 
     CHECK_FALSE(video->playing());
     CHECK(f.pane().image().size() == QSize(64, 48));
     CHECK(f.pane().button(QStringLiteral("preview-zoom-in"))->isEnabled());
-    CHECK_FALSE(f.pane().button(QStringLiteral("preview-rotate-left"))->isEnabled());  // turning is for pictures
+    CHECK_FALSE(f.pane().button(QStringLiteral("preview-rotate-left"))->isVisibleTo(&f.pane()));  // turning is for pictures
     REQUIRE(wait_for([&] { return f.pane().info_summary().startsWith(QStringLiteral("64 × 48 · AVI · 0:03 · ")); }));
     bool has_duration = false;
     for (const auto& [label, value] : f.pane().info_rows()) {
@@ -2379,6 +2496,54 @@ TEST_CASE("formatting shows a formatted view, saves the formatted file, or forma
     f.pane().set_line_filter_open(true);
     f.pane().set_line_filter(QStringLiteral("1"));
     CHECK_FALSE(f.pane().button(QStringLiteral("preview-format"))->isEnabled());
+}
+
+// C++ only (asked for 2026-12-08): Tab goes round the tree and the files from the docked preview too; an edit keeps
+// Tab for indenting, and a field being typed into keeps it.
+TEST_CASE("Tab moves between the tree and the files from the docked preview, not while editing",
+          "[ui][qt][preview][edit][dual]") {
+    Fixture f;
+    write(f.dir / "a.txt", "one\n");
+    f.start();
+    f.on();
+    f.preview().set_docked(true);
+    f.select("a.txt");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("one\n"); }));
+    auto* text = f.pane().findChild<QPlainTextEdit*>(QStringLiteral("preview-text"));
+    REQUIRE(text->window() == f.window.get());  // docked: in the main window
+    f.window->activateWindow();
+    REQUIRE(wait_for([&] { return QApplication::activeWindow() == f.window.get(); }));
+    text->setFocus(Qt::OtherFocusReason);
+    REQUIRE(wait_for([&] { return text->hasFocus(); }));
+    f.key(Qt::Key_Tab, f.window.get());
+    CHECK(QApplication::focusWidget() == &f.window->left().tree());  // round the stops: the tree comes next
+    f.key(Qt::Key_Tab, f.window.get());
+    CHECK(f.tab()->is_list_widget(QApplication::focusWidget()));
+    text->setFocus(Qt::OtherFocusReason);
+    REQUIRE(wait_for([&] { return text->hasFocus(); }));
+    f.key(Qt::Key_Backtab, f.window.get(), Qt::ShiftModifier);
+    CHECK(QApplication::focusWidget() == &f.window->left().tree());  // back from the files: the tree
+    CHECK_FALSE(text->hasFocus());
+
+    // editing: Tab indents and the focus stays
+    f.pane().button(QStringLiteral("preview-edit"))->click();
+    REQUIRE(f.pane().editing());
+    text->setFocus(Qt::OtherFocusReason);
+    REQUIRE(wait_for([&] { return text->hasFocus(); }));
+    text->moveCursor(QTextCursor::Start);
+    f.key(Qt::Key_Tab, f.window.get());
+    CHECK(text->hasFocus());
+    CHECK(text->toPlainText() == QStringLiteral("\tone\n"));
+    f.pane().button(QStringLiteral("preview-edit-cancel"))->click();
+
+    // the filter box is typed into: Tab is its own
+    QLineEdit* filter = f.tab()->filter();
+    REQUIRE(filter->isVisible());
+    filter->setFocus(Qt::OtherFocusReason);
+    REQUIRE(wait_for([&] { return filter->hasFocus(); }));
+    f.key(Qt::Key_Tab, f.window.get());
+    CHECK(QApplication::focusWidget() != &f.window->left().tree());
+    f.preview().set_docked(false);
 }
 
 // C++ only (asked for 2026-12-07): while editing, Tab and Shift+Tab indent in the file's own way instead of moving

@@ -29,6 +29,7 @@ extern "C" {
 #include "core/os.h"
 #include "core/text.h"
 #include "ops/archive_formats.h"
+#include "ops/archive_listing.h"
 #include "ops/operation_impl.h"
 
 namespace fileem::ops {
@@ -343,7 +344,15 @@ private:
 /// libarchive's reader for 7z and RAR (4 and 5): only those formats, no filters (a smaller attack surface).
 class LaReader {
 public:
-    LaReader() : handle_(archive_read_new()) {
+    /// `tar`: tar instead (the preview's listing only; Extract doesn't take tar), compressed by gzip, bzip2 or xz.
+    explicit LaReader(bool tar = false) : handle_(archive_read_new()) {
+        if (tar) {
+            archive_read_support_format_tar(handle_);
+            archive_read_support_filter_gzip(handle_);
+            archive_read_support_filter_bzip2(handle_);
+            archive_read_support_filter_xz(handle_);
+            return;
+        }
         archive_read_support_format_7zip(handle_);
         archive_read_support_format_rar(handle_);
         archive_read_support_format_rar5(handle_);
@@ -375,7 +384,9 @@ const char* const kEncrypted = "This archive is encrypted: fileEm can't extract 
 
 /// Why reading `r` failed, for people: an encrypted archive says so.
 std::string read_failure(const LaReader& r) {
-    if (archive_read_has_encrypted_entries(r.get()) > 0) {
+    // only once a format was recognised: when none was, libarchive leaves its format pointer past the end of its
+    // table, and asking about encryption would read through it (a crash on a file that only looks like an archive)
+    if (archive_format(r.get()) != 0 && archive_read_has_encrypted_entries(r.get()) > 0) {
         return kEncrypted;
     }
     return "Cannot read this archive: " + r.error();
@@ -769,5 +780,141 @@ void Impl::extract(const fs::path& archive) {
         throw;
     }
 }
+
+// ---- the preview's listing (C++ only) ----
+
+namespace archive_listing {
+
+namespace {
+
+bool is_tar(std::string_view lower_name) {
+    for (const std::string_view ext : {".tar", ".tgz", ".tbz", ".tbz2", ".txz", ".tar.gz", ".tar.bz2", ".tar.xz"}) {
+        if (lower_name.ends_with(ext)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::optional<FileTime> from_seconds(std::int64_t seconds) {
+    if (seconds <= 0) {
+        return std::nullopt;
+    }
+    return FileTime(std::chrono::seconds(seconds));
+}
+
+archive_tree::Listing list_zip(const fs::path& zip, std::size_t max_entries, const std::stop_token& stop) {
+    ZipReader reader;
+    const int32_t opened = reader.open(zip);
+    if (opened != MZ_OK) {
+        throw std::runtime_error("Cannot read this archive" + code_text(opened));
+    }
+    archive_tree::Listing out;
+    out.format = "ZIP";
+    for (int32_t rc = mz_zip_reader_goto_first_entry(reader.get()); rc == MZ_OK;
+         rc = mz_zip_reader_goto_next_entry(reader.get())) {
+        if (stop.stop_requested()) {
+            out.truncated = true;
+            break;
+        }
+        if (out.items.size() >= max_entries) {
+            out.truncated = true;
+            break;
+        }
+        mz_zip_file* info = nullptr;
+        if (mz_zip_reader_entry_get_info(reader.get(), &info) != MZ_OK || info == nullptr) {
+            throw std::runtime_error("Cannot read this archive");
+        }
+        archive_tree::Item item;
+        item.path = entry_name(*info);
+        item.directory = mz_zip_reader_entry_is_dir(reader.get()) == MZ_OK ||
+                         (!item.path.empty() && (item.path.back() == '/' || item.path.back() == '\\'));
+        if (!item.directory && info->uncompressed_size >= 0) {
+            item.size = info->uncompressed_size;
+        }
+        item.modified = from_seconds(static_cast<std::int64_t>(info->modified_date));
+        item.link = mz_zip_attrib_is_symlink(info->external_fa, info->version_madeby) == MZ_OK;
+        item.encrypted = (info->flag & MZ_ZIP_FLAG_ENCRYPTED) != 0;
+        out.items.push_back(std::move(item));
+    }
+    return out;
+}
+
+archive_tree::Listing list_libarchive(const std::vector<fs::path>& volumes, bool tar, std::size_t max_entries,
+                                      const std::stop_token& stop) {
+    [[maybe_unused]] const Utf8Names names;
+    LaReader reader(tar);
+    if (reader.open(volumes) != ARCHIVE_OK) {
+        throw std::runtime_error(read_failure(reader));
+    }
+    archive_tree::Listing out;
+    for (;;) {
+        if (stop.stop_requested() || out.items.size() >= max_entries) {
+            out.truncated = true;
+            break;
+        }
+        archive_entry* e = nullptr;
+        const int header = archive_read_next_header(reader.get(), &e);
+        if (header == ARCHIVE_EOF) {
+            break;
+        }
+        if (header < ARCHIVE_WARN) {
+            if (out.items.empty()) {
+                throw std::runtime_error(read_failure(reader));
+            }
+            out.truncated = true;  // damaged further on: what was read is still shown
+            break;
+        }
+        if (out.format.empty()) {
+            const int code = archive_format(reader.get());
+            out.format = (code & ARCHIVE_FORMAT_BASE_MASK) == ARCHIVE_FORMAT_7ZIP ? "7z"
+                         : (code & ARCHIVE_FORMAT_BASE_MASK) == ARCHIVE_FORMAT_RAR   ? "RAR"
+                         : (code & ARCHIVE_FORMAT_BASE_MASK) == ARCHIVE_FORMAT_RAR_V5 ? "RAR"
+                                                                                       : "tar";
+        }
+        archive_tree::Item item;
+        item.path = la_name(e, false);
+        const auto type = archive_entry_filetype(e);
+        item.directory = type == AE_IFDIR;
+        item.link = type == AE_IFLNK || archive_entry_symlink(e) != nullptr;
+        if (!item.directory && archive_entry_size_is_set(e) != 0) {
+            item.size = archive_entry_size(e);
+        }
+        if (archive_entry_mtime_is_set(e) != 0) {
+            item.modified = from_seconds(archive_entry_mtime(e));
+        }
+        item.encrypted = archive_entry_is_encrypted(e) != 0;
+        if (!item.path.empty()) {
+            out.items.push_back(std::move(item));
+        }
+        // headers only: the data is skipped (cheap, except in a solid 7z block)
+    }
+    if (out.format.empty()) {
+        out.format = tar ? "tar" : archive_formats::of(volumes.front()) == archive_formats::Format::SevenZip ? "7z" : "RAR";
+    }
+    return out;
+}
+
+}  // namespace
+
+bool listable(std::string_view file_name) {
+    const std::string lower = text::to_lower(file_name);
+    return lower.ends_with(".jar") || is_tar(lower) || archive_formats::extractable(fs::path(lower));
+}
+
+archive_tree::Listing list(const fs::path& archive, std::size_t max_entries, const std::stop_token& stop) {
+    const std::string lower = text::to_lower(fs_util::to_utf8(archive.filename()));
+    if (lower.ends_with(".jar") || archive_formats::of(archive) == archive_formats::Format::Zip) {
+        return list_zip(archive, max_entries, stop);
+    }
+    if (is_tar(lower)) {
+        return list_libarchive({archive}, true, max_entries, stop);
+    }
+    return list_libarchive(
+        archive_formats::volumes(archive, [](const fs::path& p) { return sys::exists_nofollow(p); }), false,
+        max_entries, stop);
+}
+
+}  // namespace archive_listing
 
 }  // namespace fileem::ops

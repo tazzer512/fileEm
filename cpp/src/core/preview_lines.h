@@ -59,10 +59,11 @@ enum class Severity { Fatal, Error, Warning, Info, Debug, Trace };
 /// panic, alert, emerg, emergency; error, err, severe, exception; warning, warn; info, notice; debug, dbg, verbose;
 /// trace). nullopt: the line names no level (a stack trace's lines, a message's next lines).
 std::optional<Severity> log_severity(std::string_view line);
-/// The indexes of the lines a level box set to `at_least` shows: lines at that level or a more severe one. A line
-/// without a level of its own goes with the line above it; lines before the first line with a level show only for
-/// nullopt (All), which shows every line. The empty part after a final line end is never a line.
-std::vector<std::size_t> lines_at_level(const std::vector<std::string>& lines, std::optional<Severity> at_least);
+/// The indexes of the lines a level box set to `level` shows: the lines at exactly that level. A line without a level
+/// of its own, and an indented line (a stack trace's "\tat com.info.Main"), goes with the line above it; lines before
+/// the first line with a level show only for nullopt (All), which shows every line. The empty part after a final line
+/// end is never a line.
+std::vector<std::size_t> lines_at_level(const std::vector<std::string>& lines, std::optional<Severity> level);
 
 /// Log files by name: "*.log" and rotated ones ("*.log.1"), case ignored.
 bool is_log(std::string_view file_name);

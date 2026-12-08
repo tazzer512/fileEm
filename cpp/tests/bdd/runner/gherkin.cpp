@@ -115,6 +115,7 @@ Feature parse_feature(const std::filesystem::path& file) {
     bool in_doc = false;
     std::string doc;
     std::size_t doc_indent = 0;
+    std::size_t doc_lines = 0;
 
     const auto current_steps = [&]() -> std::vector<Step>& {
         return where == In::Background ? background : templates.back().steps;
@@ -131,8 +132,11 @@ Feature parse_feature(const std::filesystem::path& file) {
                 last_step->doc_string = doc;
                 last_step->has_doc_string = true;
             } else {
-                const std::size_t indent = std::min(raw.find_first_not_of(" \t"), doc_indent);
-                doc += (doc.empty() ? "" : "\n") + (indent == std::string::npos ? std::string() : raw.substr(indent));
+                // a blank line is an empty line of the text (it has no indent to take off); lines are counted, so an
+                // empty first line isn't lost either
+                const std::size_t first = raw.find_first_not_of(" \t");
+                const std::string text = first == std::string::npos ? std::string() : raw.substr(std::min(first, doc_indent));
+                doc += (doc_lines++ > 0 ? "\n" : "") + text;
             }
             continue;
         }
@@ -193,6 +197,7 @@ Feature parse_feature(const std::filesystem::path& file) {
             }
             in_doc = true;
             doc.clear();
+            doc_lines = 0;
             doc_indent = raw.find_first_not_of(" \t");
             continue;
         }
