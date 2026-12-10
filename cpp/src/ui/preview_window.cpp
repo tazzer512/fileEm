@@ -41,6 +41,7 @@
 #include "img/decode.h"
 #include "img/info.h"
 #include "img/qt_rotate.h"
+#include "img/sid.h"
 #include "img/tracker.h"
 #include "ops/io_error.h"
 #include "ops/rewrite.h"
@@ -86,6 +87,7 @@ struct Loaded {
     std::string html;      // a Word, PowerPoint or Excel document's rich text (its plain text is `text`)
     bool certificate = false;  // `html` is a certificate's details (C++ only)
     std::unique_ptr<tracker::Module> module;  // a tracker module, parsed (C++ only); why_not says why not
+    std::unique_ptr<sid::Tune> tune;          // a C64 SID tune, parsed (C++ only); why_not says why not
 };
 
 /// What an Office document is called in messages: "A Word document", "A PowerPoint presentation", "An Excel workbook".
@@ -678,10 +680,11 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
     const bool archive = kind == preview::Kind::Archive;
     const bool certificate = kind == preview::Kind::Certificate;
     const bool module = kind == preview::Kind::Module;
+    const bool c64_tune = kind == preview::Kind::Sid;
     const bool gpu = !ModelView::gpu_failed();  // read here: the job never reads UI state
     const int side = pv::decode_side(kind);
     load_ = services_.jobs.io(
-        [path, picture, pdf, mail, model3d, word, archive, certificate, module, gpu, side, e,
+        [path, picture, pdf, mail, model3d, word, archive, certificate, module, c64_tune, gpu, side, e,
          hook = std::move(hook)](std::stop_token stop) -> Loaded {
             if (hook) {
                 hook(path, stop);
@@ -696,6 +699,18 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                     const auto bytes = std::span(reinterpret_cast<const std::uint8_t*>(file->constData()),
                                                  static_cast<std::size_t>(file->size()));
                     out.module = tracker::Module::load(bytes, out.why_not);
+                }
+                return out;
+            }
+            if (c64_tune) {
+                // like a module: read and parsed here (C++ only); the C64 is emulated on the player's own thread
+                const auto file = read_whole(path, sid::MAX_SID_BYTES, stop);
+                if (!file) {
+                    out.why_not = "the file is too big for a SID tune";
+                } else {
+                    const auto bytes = std::span(reinterpret_cast<const std::uint8_t*>(file->constData()),
+                                                 static_cast<std::size_t>(file->size()));
+                    out.tune = sid::Tune::load(bytes, out.why_not);
                 }
                 return out;
             }
@@ -761,7 +776,7 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
             }
             return out;
         },
-        [this, gen, e, kind, picture, pdf, mail, model3d, archive, module](Loaded loaded) {
+        [this, gen, e, kind, picture, pdf, mail, model3d, archive, module, c64_tune](Loaded loaded) {
             if (!generation_.is_current(gen)) {
                 return;
             }
@@ -772,6 +787,13 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                     show_audio_info();
                 } else {
                     show_info(e, "Cannot play this module: " + loaded.why_not + ".");
+                }
+            } else if (c64_tune) {
+                if (loaded.tune) {
+                    pane_->show_sid(std::move(loaded.tune), qstr(e.name()));
+                    show_audio_info();
+                } else {
+                    show_info(e, "Cannot play this SID tune: " + loaded.why_not + ".");
                 }
             } else if (model3d) {
                 if (loaded.scene) {
@@ -864,7 +886,7 @@ void PreviewWindow::show_video_info() {
 }
 
 void PreviewWindow::show_audio_info() {
-    if (!shown_ || (kind_ != preview::Kind::Audio && kind_ != preview::Kind::Module) ||
+    if (!shown_ || (kind_ != preview::Kind::Audio && kind_ != preview::Kind::Module && kind_ != preview::Kind::Sid) ||
         pane_->content() != PreviewPane::Content::Audio) {
         return;
     }

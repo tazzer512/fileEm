@@ -3,8 +3,10 @@
 // it; the samples it plays also come here (QAudioBufferOutput) for the visualiser. The view shows what the file says it
 // is (cover, title, artist, album), the visualiser's bars (spectrum_view; the equaliser button turns them off, kept for
 // the next file) and the player's bar: play / pause, the position slider, the time and mute. A file opens paused.
-// A tracker module (C++ only) plays through ui/module_player (libopenmpt) instead, in the same view: its samples come to
-// the visualiser when they are heard, and its facts are the module's (format, tracker, channels, patterns).
+// A tracker module or a C64 SID tune (C++ only) plays through ui/module_player (libopenmpt, libsidplayfp) instead, in
+// the same view: its samples come to the visualiser when they are heard, and its facts are its own (format, tracker,
+// channels, patterns; a SID tune's release, chip and clock). A file with more than one song (a SID tune's subtunes) gets
+// buttons for the previous and next song; a SID tune has no length, so it shows the time played only.
 
 #include <QImage>
 #include <QLabel>
@@ -16,6 +18,7 @@
 #include <vector>
 
 #include "img/info.h"
+#include "img/sid.h"
 #include "img/tracker.h"
 
 class QAudioBuffer;
@@ -40,11 +43,22 @@ public:
     /// Opens a tracker module (read and parsed by the preview's load job), paused at its start; `name` is the heading
     /// when the module has no title.
     void open_module(std::unique_ptr<tracker::Module> module, const QString& name);
+    /// Opens a C64 SID tune the same way, paused at its start song.
+    void open_sid(std::unique_ptr<sid::Tune> tune, const QString& name);
     /// Stops and forgets the file.
     void close();
-    bool is_open() const { return !source_.isEmpty() || module_open_; }
+    bool is_open() const { return !source_.isEmpty() || rendered_ != Rendered::None; }
     /// A tracker module is open (not a file Qt's player plays).
-    bool is_module() const { return module_open_; }
+    bool is_module() const { return rendered_ == Rendered::Module; }
+    /// A C64 SID tune is open.
+    bool is_sid() const { return rendered_ == Rendered::Sid; }
+
+    /// The songs in the open file (1 for most), which one plays (0-based), and the previous / next one (they wrap
+    /// round; the song starts from its start, playing on when it was playing).
+    int songs() const;
+    int song() const;
+    void previous_song();
+    void next_song();
 
     void play();
     void pause();
@@ -84,14 +98,19 @@ signals:
     void visualiser_changed(bool on);
 
 private:
+    enum class Rendered { None, Module, Sid };
     void update_controls();
+    void open_rendered(std::unique_ptr<music::Source> source, Rendered kind, qint64 duration_ms, const QString& name);
     void update_heading();
     void take_buffer(const QAudioBuffer& buffer);
 
     QMediaPlayer* player_ = nullptr;
     ModulePlayer* module_ = nullptr;
-    bool module_open_ = false;
-    tracker::Facts module_facts_;
+    Rendered rendered_ = Rendered::None;  // what module_ plays
+    img::info::AudioFacts rendered_facts_;  // its facts (the song playing is filled in by facts())
+    QToolButton* previous_song_ = nullptr;
+    QLabel* song_label_ = nullptr;
+    QToolButton* next_song_ = nullptr;
     QAudioOutput* audio_ = nullptr;  // null when silent (tests)
     QAudioBufferOutput* samples_ = nullptr;
     QLabel* cover_label_ = nullptr;

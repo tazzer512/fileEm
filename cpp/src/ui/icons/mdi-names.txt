@@ -93,6 +93,8 @@ mdi2r-rename-box
 mdi2r-rotate-left
 mdi2r-rotate-right
 mdi2s-server-network
+mdi2s-skip-next
+mdi2s-skip-previous
 mdi2s-sort
 mdi2s-sort-ascending
 mdi2s-sort-descending

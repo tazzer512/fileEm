@@ -25,6 +25,10 @@ Bytes protracker_mod(const std::string& title, int rows);
 /// An OctaMED module (MMD0) of the same kind: 4 tracks, one block of `lines` lines (1..256) playing one looping square
 /// wave sample on the first track.
 Bytes octamed_mmd0(int lines);
+/// A Commodore 64 SID tune (PSID v2, PAL, MOS 6581) with `songs` songs (1..256): a 6502 init routine at $1000 sets
+/// the SID's first voice to a held pulse wave, 255 Hz in song 1 and 511 Hz in the others; the play routine does
+/// nothing. Its title, author and release line as given (at most 31 characters, Latin-1).
+Bytes psid(const std::string& title, const std::string& author, const std::string& released, int songs);
 Bytes concat(const Bytes& a, const Bytes& b);
 
 /// A valid PNG whose header promises w x h pixels but holds only a few bytes of image data: a

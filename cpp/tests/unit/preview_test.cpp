@@ -33,6 +33,8 @@ TEST_CASE("PreviewTest.kindsByName", "[preview]") {
         INFO(module);
         CHECK(preview::kind_of(module, false) == Kind::Module);  // C++ only: played through libopenmpt
     }
+    CHECK(preview::kind_of("sid", false) == Kind::Sid);  // C++ only: played through libsidplayfp
+    CHECK(preview::kind_of("psid", false) == Kind::Sid);
     CHECK(preview::kind_of("mid", false) == Kind::Other);  // the player can't play MIDI
     CHECK(preview::kind_of("midi", false) == Kind::Other);
     CHECK(preview::kind_of("", false) == Kind::Other);

@@ -23,7 +23,8 @@ endif()
 # COMPONENT per kind: it applies only to the kind it follows
 install(TARGETS fileem RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT fileem BUNDLE DESTINATION . COMPONENT fileem)
 # third-party notices: the icon font (Material Design Icons, Apache 2.0) is embedded in the executable, and so is
-# libopenmpt (BSD, tracker modules: cmake/Libopenmpt.cmake)
+# libopenmpt (BSD, tracker modules: cmake/Libopenmpt.cmake) and libsidplayfp (GPL 2 or later, C64 SID tunes:
+# cmake/Libsidplayfp.cmake)
 if(APPLE)
     set(FILEEM_NOTICE_DIR fileEm.app/Contents/Resources)
 else()
@@ -32,6 +33,8 @@ endif()
 install(FILES "${CMAKE_SOURCE_DIR}/src/ui/icons/LICENSE-materialdesignicons.txt"
     DESTINATION ${FILEEM_NOTICE_DIR} COMPONENT fileem)
 install(FILES "${FILEEM_LIBOPENMPT_LICENSE}" RENAME LICENSE-libopenmpt.txt
+    DESTINATION ${FILEEM_NOTICE_DIR} COMPONENT fileem)
+install(FILES "${FILEEM_LIBSIDPLAYFP_LICENSE}" RENAME LICENSE-libsidplayfp.txt
     DESTINATION ${FILEEM_NOTICE_DIR} COMPONENT fileem)
 if(APPLE)
     # macdeployqt: the Qt frameworks and the plugins of the modules we link (cocoa, image formats, FFmpeg for video)

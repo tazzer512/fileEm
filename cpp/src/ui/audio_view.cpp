@@ -143,7 +143,17 @@ AudioView::AudioView(QWidget* parent) : QWidget(parent) {
                               QStringLiteral("preview-audio-visualiser"));
     visualiser_button_->setCheckable(true);
     visualiser_button_->setChecked(true);
+    // a file with more songs (a SID tune's subtunes): the previous and next one, and which plays
+    previous_song_ = tool(bar, "mdi2s-skip-previous", QStringLiteral("Previous song"),
+                          QStringLiteral("preview-audio-previous-song"));
+    song_label_ = new QLabel(bar);
+    song_label_->setObjectName(QStringLiteral("preview-audio-song"));
+    song_label_->setForegroundRole(QPalette::PlaceholderText);
+    next_song_ = tool(bar, "mdi2s-skip-next", QStringLiteral("Next song"), QStringLiteral("preview-audio-next-song"));
     row->addWidget(play_);
+    row->addWidget(previous_song_);
+    row->addWidget(song_label_);
+    row->addWidget(next_song_);
     row->addWidget(position_, 1);
     row->addWidget(time_);
     row->addWidget(mute_);
@@ -151,6 +161,8 @@ AudioView::AudioView(QWidget* parent) : QWidget(parent) {
     column->addWidget(bar);
 
     connect(play_, &QToolButton::clicked, this, &AudioView::toggle_play);
+    connect(previous_song_, &QToolButton::clicked, this, &AudioView::previous_song);
+    connect(next_song_, &QToolButton::clicked, this, &AudioView::next_song);
     connect(mute_, &QToolButton::clicked, this, [this] { set_muted(!muted()); });
     connect(visualiser_button_, &QToolButton::toggled, this, [this](bool on) {
         set_visualiser(on);
@@ -216,7 +228,7 @@ AudioView::AudioView(QWidget* parent) : QWidget(parent) {
         update_controls();
     });
     connect(module_, &ModulePlayer::ticked, this, [this] {
-        if (visualiser_ && module_open_) {
+        if (visualiser_ && rendered_ != Rendered::None) {
             const std::span<const float> heard = module_->take_heard();
             if (!heard.empty()) {
                 spectrum_->push(heard, 2, ModulePlayer::RATE);
@@ -228,7 +240,7 @@ AudioView::AudioView(QWidget* parent) : QWidget(parent) {
 
 AudioView::~AudioView() {
     source_.clear();
-    module_open_ = false;
+    rendered_ = Rendered::None;
     player_->stop();
     module_->close();
 }
@@ -243,22 +255,93 @@ void AudioView::open(const QUrl& file, const QString& name) {
 }
 
 void AudioView::open_module(std::unique_ptr<tracker::Module> module, const QString& name) {
-    close();
     if (!module) {
+        close();
         return;
     }
-    module_facts_ = module->facts();
-    module_open_ = true;
-    name_ = name;
-    module_->open(std::move(module));
+    const tracker::Facts& m = module->facts();
+    img::info::AudioFacts f;
+    f.title = m.title;
+    f.artist = m.artist;
+    bool ok = false;
+    const int year = QString::fromStdString(m.date).left(4).toInt(&ok);
+    f.year = ok && year > 0 ? year : 0;
+    f.duration_ms = m.duration_ms;
+    f.format = m.format;
+    f.tracker = m.tracker;
+    f.tracks = m.channels;
+    f.patterns = m.patterns;
+    f.instruments = m.instruments;
+    f.samples = m.samples;
+    f.subsongs = m.subsongs;
+    const qint64 duration = m.duration_ms;
+    open_rendered(std::move(module), Rendered::Module, duration, name);
+    rendered_facts_ = f;
+    update_heading();
+    emit facts_changed();
+}
+
+void AudioView::open_sid(std::unique_ptr<sid::Tune> tune, const QString& name) {
+    if (!tune) {
+        close();
+        return;
+    }
+    const sid::Facts& t = tune->facts();
+    img::info::AudioFacts f;
+    f.title = t.title;
+    f.artist = t.author;
+    f.released = t.released;
+    bool ok = false;
+    const int year = QString::fromStdString(t.released).left(4).toInt(&ok);  // "1986 Thalamus"
+    f.year = ok && year > 1900 ? year : 0;
+    f.format = t.format;
+    f.chip = t.chip;
+    f.clock = t.clock;
+    f.subsongs = t.songs;
+    open_rendered(std::move(tune), Rendered::Sid, 0, name);  // no length: it plays until stopped
+    rendered_facts_ = f;
     update_heading();
     update_controls();
     emit facts_changed();
 }
 
+void AudioView::open_rendered(std::unique_ptr<music::Source> source, Rendered kind, qint64 duration_ms,
+                              const QString& name) {
+    close();
+    rendered_ = kind;
+    name_ = name;
+    module_->open(std::move(source), duration_ms);
+    update_heading();
+    update_controls();
+}
+
+int AudioView::songs() const {
+    return rendered_ != Rendered::None ? module_->songs() : 1;
+}
+
+int AudioView::song() const {
+    return rendered_ != Rendered::None ? module_->song() : 0;
+}
+
+void AudioView::previous_song() {
+    if (songs() > 1) {
+        module_->select_song((song() + songs() - 1) % songs());
+        update_controls();
+        emit facts_changed();
+    }
+}
+
+void AudioView::next_song() {
+    if (songs() > 1) {
+        module_->select_song((song() + 1) % songs());
+        update_controls();
+        emit facts_changed();
+    }
+}
+
 void AudioView::close() {
-    module_open_ = false;
-    module_facts_ = {};
+    rendered_ = Rendered::None;
+    rendered_facts_ = {};
     module_->close();
     source_.clear();
     name_.clear();
@@ -278,7 +361,7 @@ void AudioView::play() {
     if (!is_open()) {
         return;
     }
-    if (module_open_) {
+    if (rendered_ != Rendered::None) {
         module_->play();
         return;
     }
@@ -289,7 +372,7 @@ void AudioView::play() {
 }
 
 void AudioView::pause() {
-    if (module_open_) {
+    if (rendered_ != Rendered::None) {
         module_->pause();
     } else if (playing()) {
         player_->pause();
@@ -305,11 +388,11 @@ void AudioView::toggle_play() {
 }
 
 bool AudioView::playing() const {
-    return module_open_ ? module_->playing() : player_->playbackState() == QMediaPlayer::PlayingState;
+    return rendered_ != Rendered::None ? module_->playing() : player_->playbackState() == QMediaPlayer::PlayingState;
 }
 
 void AudioView::seek(qint64 ms) {
-    if (module_open_) {
+    if (rendered_ != Rendered::None) {
         module_->seek(ms);
     } else if (is_open()) {
         player_->setPosition(std::max<qint64>(0, ms));
@@ -317,11 +400,11 @@ void AudioView::seek(qint64 ms) {
 }
 
 qint64 AudioView::position() const {
-    return module_open_ ? module_->position() : player_->position();
+    return rendered_ != Rendered::None ? module_->position() : player_->position();
 }
 
 qint64 AudioView::duration() const {
-    return module_open_ ? module_->duration() : player_->duration();
+    return rendered_ != Rendered::None ? module_->duration() : player_->duration();
 }
 
 void AudioView::set_muted(bool muted) {
@@ -347,21 +430,11 @@ void AudioView::set_visualiser(bool on) {
 
 img::info::AudioFacts AudioView::facts() const {
     img::info::AudioFacts f;
-    if (module_open_) {
-        const tracker::Facts& m = module_facts_;
-        f.title = m.title;
-        f.artist = m.artist;
-        bool ok = false;
-        const int year = QString::fromStdString(m.date).left(4).toInt(&ok);
-        f.year = ok && year > 0 ? year : 0;
-        f.duration_ms = m.duration_ms;
-        f.format = m.format;
-        f.tracker = m.tracker;
-        f.tracks = m.channels;
-        f.patterns = m.patterns;
-        f.instruments = m.instruments;
-        f.samples = m.samples;
-        f.subsongs = m.subsongs;
+    if (rendered_ != Rendered::None) {
+        f = rendered_facts_;
+        if (rendered_ == Rendered::Sid) {
+            f.song = module_->song() + 1;
+        }
         return f;
     }
     const QMediaMetaData meta = player_->metaData();
@@ -454,7 +527,18 @@ void AudioView::update_controls() {
         position_->setValue(static_cast<int>(std::min<qint64>(position(), INT_MAX)));
     }
     position_->setPageStep(static_cast<int>(std::max<qint64>(1000, length / 10)));
-    time_->setText(open ? qstr(img::info::clock(position()) + " / " + img::info::clock(length)) : QString());
+    if (!open) {
+        time_->setText(QString());
+    } else if (length == 0 && rendered_ != Rendered::None) {
+        time_->setText(qstr(img::info::clock(position())));  // no length (a SID tune): the time played
+    } else {
+        time_->setText(qstr(img::info::clock(position()) + " / " + img::info::clock(length)));
+    }
+    const bool many = open && songs() > 1;
+    previous_song_->setVisible(many);
+    song_label_->setVisible(many);
+    next_song_->setVisible(many);
+    song_label_->setText(many ? QStringLiteral("%1 / %2").arg(song() + 1).arg(songs()) : QString());
     mute_->setEnabled(open);
     mute_->setIcon(muted() ? mdi::icon("mdi2v-volume-off") : mdi::icon("mdi2v-volume-high"));
     mute_->setToolTip(muted() ? QStringLiteral("Unmute") : QStringLiteral("Mute"));

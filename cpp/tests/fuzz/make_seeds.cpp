@@ -1,5 +1,5 @@
 // Writes the seed corpus of the fuzz targets from the test fixtures: fuzz_seeds <dir> makes
-// <dir>/psd, raw, netpbm, jpeg2000 and tracker (the OpenJPEG test files are copied from <testdata>).
+// <dir>/psd, raw, netpbm, jpeg2000, tracker and sid (the OpenJPEG test files are copied from <testdata>).
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -88,6 +88,7 @@ int main(int argc, char** argv) {
     // Netpbm
     put(out / "tracker", "a.mod", protracker_mod("seed", 8));
     put(out / "tracker", "a.med", octamed_mmd0(8));
+    put(out / "sid", "a.sid", psid("seed", "fuzz", "2026", 2));
     put(out / "netpbm", "a.ppm", netpbm("P6\n2 1\n255\n", {255, 0, 0, 0, 0, 255}));
     put(out / "netpbm", "t.ppm", text("P3\n# made by hand\n2 1\n255\n255 0 0  0 0 255\n"));
     put(out / "netpbm", "g16.pgm", netpbm("P5\n2 1\n65535\n", {0xc8, 0xc8, 0, 0}));

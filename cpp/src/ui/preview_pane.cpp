@@ -958,6 +958,11 @@ void PreviewPane::show_module(std::unique_ptr<tracker::Module> module, const QSt
     audio_->open_module(std::move(module), name);
 }
 
+void PreviewPane::show_sid(std::unique_ptr<sid::Tune> tune, const QString& name) {
+    show_audio_page();
+    audio_->open_sid(std::move(tune), name);
+}
+
 void PreviewPane::show_audio_page() {
     markdown_ = false;
     reset_text_file();

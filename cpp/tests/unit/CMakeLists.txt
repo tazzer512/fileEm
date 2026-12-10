@@ -45,6 +45,7 @@ add_executable(fileem_unit_tests
     rotate_test.cpp
     spectrum_test.cpp
     tracker_test.cpp
+    sid_test.cpp
     search_history_test.cpp
     recent_files_test.cpp
     search_results_test.cpp

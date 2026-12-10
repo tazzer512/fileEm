@@ -52,6 +52,7 @@ const std::unordered_map<std::string, Category>& by_extension() {
             "rw2 raf srw erf kdc dcr 3fr mef mos iiq rwl psd xcf avif jp2 j2k j2c jpc jpf jpx ppm pgm pbm pnm");
         reg(Category::Audio, "mp3 wav flac ogg oga m4a aac wma opus mid midi aiff");
         reg(Category::Audio, kModules);  // C++ only: played as modules
+        reg(Category::Audio, "sid psid rsid");  // C++ only: C64 tunes
         reg(Category::Video, "mp4 mkv avi mov wmv webm m4v mpg mpeg flv 3gp ts");
         reg(Category::Archive, "zip rar 7z tar gz tgz bz2 xz zst lz lzma cab iso jar war");
         reg(Category::Pdf, "pdf");
@@ -124,6 +125,10 @@ std::vector<std::string> module_extensions() {
         out.push_back(e);
     }
     return out;
+}
+
+bool is_sid(std::string_view ext) {
+    return ext == "sid" || ext == "psid" || ext == "rsid";
 }
 
 std::string module_prefix(std::string_view name) {

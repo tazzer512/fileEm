@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+#include "img/music_source.h"
+
 namespace fileem::tracker {
 
 /// The most of a module file that is read to play it; a bigger one is refused (the biggest real ones are a few MB).
@@ -35,11 +37,11 @@ struct Facts {
     int subsongs = 0;
 };
 
-class Module {
+class Module : public music::Source {
 public:
     /// Reads a module from its bytes; null with `error` set when it isn't one libopenmpt can play.
     static std::unique_ptr<Module> load(std::span<const std::uint8_t> data, std::string& error);
-    ~Module();
+    ~Module() override;
     Module(const Module&) = delete;
     Module& operator=(const Module&) = delete;
 
@@ -47,11 +49,12 @@ public:
 
     /// Renders up to `frames` stereo frames (left, right, left, ...: `out` holds 2 × frames floats) at `rate` Hz;
     /// returns how many it rendered, fewer at the end (it plays once, without repeating) and 0 past it.
-    std::size_t render(int rate, float* out, std::size_t frames);
+    std::size_t render(int rate, float* out, std::size_t frames) override;
     /// Moves to `seconds` from the start (clamped to the module); returns where it went.
-    double seek(double seconds);
+    double seek(double seconds) override;
+    bool can_seek() const override { return true; }
     /// Where the next rendered frame is, in seconds.
-    double position() const;
+    double position() const override;
 
 private:
     struct Impl;

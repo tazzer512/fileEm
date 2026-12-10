@@ -10,9 +10,10 @@
 
 namespace fileem::preview {
 
-enum class Kind { Image, Psd, Raw, ImageIo, Video, Audio, Module, Pdf, Mail, Model3d, Office, Archive, Certificate, Text, Folder, Other };
+enum class Kind { Image, Psd, Raw, ImageIo, Video, Audio, Module, Sid, Pdf, Mail, Model3d, Office, Archive, Certificate, Text, Folder, Other };
 /// Audio (C++ only): a music file the pane plays (the Audio category but MIDI, which the player can't play).
 /// Module (C++ only): a tracker module (file_types::is_module), played through libopenmpt.
+/// Sid (C++ only): a Commodore 64 SID tune (file_types::is_sid), played through libsidplayfp.
 /// Archive (C++ only): an archive whose entries the preview lists (ops::archive_listing::listable; chosen by the window,
 /// which knows the whole name: .tar.gz). Certificate (C++ only): a .pem, .crt, .cer, .der, .cert or .ca-bundle file,
 /// shown decoded when it holds a certificate (chosen by the window too).

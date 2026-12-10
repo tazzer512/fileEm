@@ -534,6 +534,57 @@ Bytes octamed_mmd0(int lines) {
     return out;
 }
 
+Bytes psid(const std::string& title, const std::string& author, const std::string& released, int songs) {
+    songs = std::clamp(songs, 1, 256);
+    Bytes out(0x7C, 0);
+    out[0] = 'P';
+    out[1] = 'S';
+    out[2] = 'I';
+    out[3] = 'D';
+    put_be16(out, 4, 2);       // version 2
+    put_be16(out, 6, 0x7C);    // data offset
+    put_be16(out, 8, 0);       // load address: the data's first two bytes
+    put_be16(out, 0x0A, 0x1000);  // init
+    put_be16(out, 0x0C, 0x102D);  // play
+    put_be16(out, 0x0E, static_cast<unsigned>(songs));
+    put_be16(out, 0x10, 1);    // start song
+    put_be32(out, 0x12, 0);    // every song at the vertical blank
+    const auto text = [&out](std::size_t at, const std::string& s) {
+        std::copy_n(s.begin(), std::min<std::size_t>(s.size(), 31), out.begin() + static_cast<std::ptrdiff_t>(at));
+    };
+    text(0x16, title);
+    text(0x36, author);
+    text(0x56, released);
+    put_be16(out, 0x76, 0x04 | 0x10);  // flags: PAL, MOS 6581
+    // the load address ($1000, little-endian), then the code
+    const Bytes code = {
+        0xC9, 0x00,        // 1000 CMP #$00       song 1 (A = 0)?
+        0xF0, 0x04,        // 1002 BEQ $1008
+        0xA9, 0x22,        // 1004 LDA #$22       the others: 511 Hz
+        0xD0, 0x02,        // 1006 BNE $100A
+        0xA9, 0x11,        // 1008 LDA #$11       song 1: 255 Hz
+        0x8D, 0x01, 0xD4,  // 100A STA $D401      frequency, high
+        0xA9, 0x00,        // 100D LDA #$00
+        0x8D, 0x00, 0xD4,  // 100F STA $D400      frequency, low
+        0x8D, 0x02, 0xD4,  // 1012 STA $D402      pulse width, low
+        0x8D, 0x05, 0xD4,  // 1015 STA $D405      attack / decay: at once
+        0xA9, 0x08,        // 1018 LDA #$08
+        0x8D, 0x03, 0xD4,  // 101A STA $D403      pulse width, high: 50 %
+        0xA9, 0xF0,        // 101D LDA #$F0
+        0x8D, 0x06, 0xD4,  // 101F STA $D406      sustain: full
+        0xA9, 0x0F,        // 1022 LDA #$0F
+        0x8D, 0x18, 0xD4,  // 1024 STA $D418      volume: full
+        0xA9, 0x41,        // 1027 LDA #$41
+        0x8D, 0x04, 0xD4,  // 1029 STA $D404      pulse wave, gate on
+        0x60,              // 102C RTS
+        0x60,              // 102D RTS            play: nothing to do
+    };
+    out.push_back(0x00);
+    out.push_back(0x10);
+    out.insert(out.end(), code.begin(), code.end());
+    return out;
+}
+
 Bytes wav(int rate, int channels, double seconds, double hz,
           const std::vector<std::pair<std::string, std::string>>& tags) {
     Bytes out;

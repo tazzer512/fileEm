@@ -1,5 +1,6 @@
 #pragma once
-// Plays a tracker module (img/tracker, libopenmpt) for the preview's music view (C++ only). A thread of its own renders
+// Plays music that is rendered here (img/music_source: tracker modules through libopenmpt, C64 SID tunes through
+// libsidplayfp) for the preview's music view (C++ only). A thread of its own renders
 // the module a little ahead (never on the UI thread: a module with many channels can take a while), and a timer on the
 // UI thread hands what is rendered to a QAudioSink (push mode). What the sink has played is the position, and the
 // samples heard are handed to the visualiser (take_heard) when they are heard, not when they are rendered.
@@ -17,8 +18,8 @@
 class QAudioSink;
 class QIODevice;
 
-namespace fileem::tracker {
-class Module;
+namespace fileem::music {
+class Source;
 }
 
 namespace fileem::ui {
@@ -34,8 +35,9 @@ public:
     explicit ModulePlayer(bool silent, QObject* parent = nullptr);
     ~ModulePlayer() override;
 
-    /// Plays `module` from its start, paused; the player owns it now (its render thread uses it).
-    void open(std::unique_ptr<tracker::Module> module);
+    /// Plays `source` from its start, paused; the player owns it now (its render thread uses it). `duration_ms`: its
+    /// length (0: it plays until stopped, like a SID tune).
+    void open(std::unique_ptr<music::Source> source, qint64 duration_ms);
     /// Stops and forgets the module.
     void close();
     bool is_open() const { return state_ != nullptr; }
@@ -45,7 +47,14 @@ public:
     bool playing() const { return playing_; }
     /// The module played to its end (play() starts it again).
     bool at_end() const { return at_end_; }
+    /// Moves to `ms` from the start; only a source that can seek moves.
     void seek(qint64 ms);
+    bool can_seek() const { return can_seek_; }
+    /// The songs (subtunes) in it, and which one plays (0-based); select_song starts another from its start, playing
+    /// on when it was playing.
+    int songs() const { return songs_; }
+    int song() const { return song_; }
+    bool select_song(int index);
     qint64 position() const;
     qint64 duration() const { return duration_ms_; }
     void set_muted(bool muted);
@@ -67,6 +76,8 @@ private:
     struct State;
     void tick();
     void stop_sink();
+    /// What was rendered ahead and written is dropped: the source now starts at `seconds`.
+    void restart_from(double seconds);
     void finish();
     qint64 heard_frames() const;
 
@@ -81,6 +92,9 @@ private:
     bool at_end_ = false;
     bool muted_ = false;
     qint64 duration_ms_ = 0;
+    bool can_seek_ = false;
+    int songs_ = 1;
+    int song_ = 0;
     qint64 origin_ms_ = 0;     // where the last open or seek put the module
     qint64 written_ = 0;       // frames handed to the sink (or the clock) since then
     qint64 sink_base_ = 0;     // written_ when the sink was last started

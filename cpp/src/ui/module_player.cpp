@@ -11,7 +11,7 @@
 #include <mutex>
 #include <thread>
 
-#include "img/tracker.h"
+#include "img/music_source.h"
 
 namespace fileem::ui {
 
@@ -28,8 +28,8 @@ constexpr qint64 kEmitEveryMs = 100;  // position_changed while playing
 /// What the player shares with its render thread. Never destroyed while the thread may still wake: the thread holds a
 /// reference too.
 struct ModulePlayer::State {
-    std::unique_ptr<tracker::Module> module;
-    std::mutex module_mutex;  // the module: rendering and seeking
+    std::unique_ptr<music::Source> module;
+    std::mutex module_mutex;  // the source: rendering, seeking and changing songs
     std::atomic<unsigned> generation{0};  // a seek makes what was rendered before it worthless
 
     std::mutex mutex;  // the rest
@@ -77,12 +77,15 @@ ModulePlayer::~ModulePlayer() {
     close();
 }
 
-void ModulePlayer::open(std::unique_ptr<tracker::Module> module) {
+void ModulePlayer::open(std::unique_ptr<music::Source> module, qint64 duration_ms) {
     close();
     if (!module) {
         return;
     }
-    duration_ms_ = module->facts().duration_ms;
+    duration_ms_ = std::max<qint64>(0, duration_ms);
+    can_seek_ = module->can_seek();
+    songs_ = std::max(1, module->songs());
+    song_ = module->song();
     state_ = std::make_shared<State>();
     state_->module = std::move(module);
     // the thread keeps the state alive; closing tells it to quit and never waits for it (a slow render must not hold
@@ -120,6 +123,9 @@ void ModulePlayer::close() {
     playing_ = false;
     at_end_ = false;
     duration_ms_ = 0;
+    can_seek_ = false;
+    songs_ = 1;
+    song_ = 0;
     origin_ms_ = 0;
     written_ = 0;
     sink_base_ = 0;
@@ -144,7 +150,12 @@ void ModulePlayer::play() {
         return;
     }
     if (at_end_) {
-        seek(0);  // again from the start
+        // again from the start
+        if (can_seek_) {
+            seek(0);
+        } else {
+            select_song(song_);
+        }
     }
     playing_ = true;
     if (sink_ != nullptr) {
@@ -181,7 +192,7 @@ void ModulePlayer::pause() {
 }
 
 void ModulePlayer::seek(qint64 ms) {
-    if (!state_) {
+    if (!state_ || !can_seek_) {
         return;
     }
     double went = 0;
@@ -190,6 +201,29 @@ void ModulePlayer::seek(qint64 ms) {
         went = state_->module->seek(static_cast<double>(std::max<qint64>(0, ms)) / 1000.0);
         state_->generation.fetch_add(1);
     }
+    restart_from(went);
+}
+
+bool ModulePlayer::select_song(int index) {
+    if (!state_ || index < 0 || index >= songs_) {
+        return false;
+    }
+    bool started = false;
+    {
+        const std::lock_guard lock(state_->module_mutex);
+        started = state_->module->select_song(index);
+        state_->generation.fetch_add(1);
+    }
+    if (started) {
+        song_ = index;
+    }
+    restart_from(0);  // even when it didn't start: what was rendered ahead is gone
+    emit state_changed();
+    return started;
+}
+
+void ModulePlayer::restart_from(double seconds) {
+    const double went = seconds;
     {
         const std::lock_guard lock(state_->mutex);
         state_->ahead.clear();

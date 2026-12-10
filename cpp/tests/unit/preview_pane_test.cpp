@@ -1987,6 +1987,98 @@ TEST_CASE("switching the preview off pauses its module", "[ui][qt][preview][audi
     CHECK(f.pane().audio()->module_player()->is_open());  // paused, not closed
 }
 
+TEST_CASE("a C64 SID tune plays in the preview: its facts, its songs, no length", "[ui][qt][preview][audio][sid]") {
+    Fixture f;
+    write_bytes(f.dir / "tone.sid", fixtures::psid("Test Tone", "Fixture Composer", "1986 Fixture Soft", 3));
+    write(f.dir / "notes.txt", "text");
+    f.start();
+    f.on();
+    f.select("tone.sid");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Audio && f.pane().audio()->is_sid(); }));
+    ui::AudioView* audio = f.pane().audio();
+    CHECK_FALSE(audio->is_module());
+    CHECK(audio->heading() == QStringLiteral("Test Tone"));
+    CHECK(audio->subheading() == QStringLiteral("Fixture Composer · PSID · 1986"));
+    CHECK_FALSE(audio->playing());
+    CHECK(audio->duration() == 0);  // a SID tune plays until it is stopped
+    CHECK(f.pane().info_summary().startsWith(QStringLiteral("SID · 3 songs · ")));
+    CHECK(info_value(f.pane(), QStringLiteral("Artist")) == QStringLiteral("Fixture Composer"));
+    CHECK(info_value(f.pane(), QStringLiteral("Released")) == QStringLiteral("1986 Fixture Soft"));
+    CHECK(info_value(f.pane(), QStringLiteral("Format")) == QStringLiteral("PSID"));
+    CHECK(info_value(f.pane(), QStringLiteral("SID chip")) == QStringLiteral("MOS 6581"));
+    CHECK(info_value(f.pane(), QStringLiteral("Clock")) == QStringLiteral("PAL"));
+    CHECK(info_value(f.pane(), QStringLiteral("Song")) == QStringLiteral("1 of 3"));
+    CHECK(info_value(f.pane(), QStringLiteral("Duration")).isEmpty());
+
+    // no length: the slider rests and the time is the time played
+    auto* slider = audio->findChild<QSlider*>(QStringLiteral("preview-audio-position"));
+    auto* time = audio->findChild<QLabel*>(QStringLiteral("preview-audio-time"));
+    auto* previous = audio->findChild<QToolButton*>(QStringLiteral("preview-audio-previous-song"));
+    auto* next = audio->findChild<QToolButton*>(QStringLiteral("preview-audio-next-song"));
+    auto* song = audio->findChild<QLabel*>(QStringLiteral("preview-audio-song"));
+    REQUIRE((slider && time && previous && next && song));
+    CHECK_FALSE(slider->isEnabled());
+    CHECK(time->text() == QStringLiteral("0:00"));
+    CHECK(previous->isVisible());
+    CHECK(next->isVisible());
+    CHECK(song->text() == QStringLiteral("1 / 3"));
+    CHECK(next->toolTip() == QStringLiteral("Next song"));
+
+    // play: the emulated SID's 255 Hz pulse reaches the visualiser
+    audio->play();
+    REQUIRE(wait_for([&] { return audio->playing(); }));
+    ui::SpectrumView* bars = audio->spectrum();
+    const auto& analyzer = bars->analyzer();
+    const auto loudest = [&] {
+        const auto& l = analyzer.levels();
+        return static_cast<int>(std::max_element(l.begin(), l.end()) - l.begin());
+    };
+    REQUIRE(wait_for([&] { return analyzer.rate() == ui::ModulePlayer::RATE &&
+                                  analyzer.levels()[static_cast<std::size_t>(loudest())] > 0.5f; }, 8000));
+    const auto [low, high] = analyzer.band_range(loudest());
+    CHECK(low <= 340);
+    CHECK(high >= 200);
+    REQUIRE(wait_for([&] { return time->text() == QStringLiteral("0:01"); }, 8000));  // shown a few times a second
+    CHECK(audio->position() >= 1000);
+
+    // the next song: from its start, playing on; the information follows
+    QTest::mouseClick(next, Qt::LeftButton);
+    CHECK(audio->song() == 1);
+    CHECK(song->text() == QStringLiteral("2 / 3"));
+    CHECK(audio->position() < 500);
+    CHECK(audio->playing());
+    REQUIRE(wait_for([&] { return info_value(f.pane(), QStringLiteral("Song")) == QStringLiteral("2 of 3"); }));
+    // the previous one twice: round to the last
+    QTest::mouseClick(previous, Qt::LeftButton);
+    QTest::mouseClick(previous, Qt::LeftButton);
+    CHECK(song->text() == QStringLiteral("3 / 3"));
+    CHECK(audio->playing());
+
+    // another file stops it
+    f.select("notes.txt");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text; }));
+    CHECK_FALSE(audio->is_open());
+    CHECK_FALSE(audio->is_sid());
+    CHECK_FALSE(audio->module_player()->is_open());
+}
+
+TEST_CASE("a SID tune with one song has no song buttons; one that isn't says so", "[ui][qt][preview][audio][sid]") {
+    Fixture f;
+    write_bytes(f.dir / "one.sid", fixtures::psid("", "", "", 1));
+    write(f.dir / "broken.sid", std::string(300, 'x'));
+    f.start();
+    f.on();
+    f.select("one.sid");
+    REQUIRE(wait_for([&] { return f.pane().audio()->is_sid(); }));
+    CHECK(f.pane().audio()->heading() == QStringLiteral("one.sid"));  // no title: its name
+    CHECK_FALSE(f.pane().audio()->findChild<QToolButton*>(QStringLiteral("preview-audio-next-song"))->isVisible());
+    CHECK(info_value(f.pane(), QStringLiteral("Song")).isEmpty());
+    f.select("broken.sid");
+    REQUIRE(wait_for([&] { return f.pane().message().contains(QStringLiteral("Cannot play this SID tune")); }));
+    CHECK(f.pane().message().startsWith(QStringLiteral("broken.sid\n")));
+    CHECK_FALSE(f.pane().audio()->is_open());
+}
+
 // Needs a sound device, so it is hidden and run by hand (it plays muted: nothing is heard):
 //   build/<preset>/tests/unit/fileem_unit_tests "[.sound]"
 // The other tests play modules by the player's clock; only this one goes through a QAudioSink.

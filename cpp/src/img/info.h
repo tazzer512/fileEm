@@ -60,14 +60,20 @@ struct AudioFacts {
     int patterns = 0;
     int instruments = 0;
     int samples = 0;
-    int subsongs = 0;
+    int subsongs = 0;     ///< songs in the file (a module's subsongs, a SID tune's songs)
+    // a C64 SID tune's (C++ only)
+    std::string released;  ///< "1986 Thalamus"
+    std::string chip;      ///< "MOS 6581"
+    std::string clock;     ///< "PAL"
+    int song = 0;          ///< the song playing, 1-based (0: not said)
     bool operator==(const AudioFacts&) const = default;
 };
 
 /// The information about the music file `entry`: a summary ("MP3 · 3:40 · 320 kbit/s · 8.4 MB") and rows (title,
 /// artist, album, year, genre, track, duration, codec, bit rate, sample rate, channels, type, size, modified, folder).
 /// A tracker module's rows say its format, tracker, channels, patterns, instruments, samples and subsongs instead of
-/// the codec's ("MOD · 2:31 · 4 channels · 120 KB").
+/// the codec's ("MOD · 2:31 · 4 channels · 120 KB"); a SID tune's its format, release, chip, clock and which of its
+/// songs plays ("SID · 14 songs · 4.2 KB").
 Info describe_audio(const FileEntry& entry, const AudioFacts& facts);
 
 /// A duration as a player shows it: "0:05", "12:34", "1:02:03" (negative counts as 0).

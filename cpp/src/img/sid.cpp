@@ -1,0 +1,217 @@
+#include "img/sid.h"
+
+#include <algorithm>
+#include <builders/residfp-builder/residfp.h>
+#include <exception>
+#include <sidplayfp/SidConfig.h>
+#include <sidplayfp/SidInfo.h>
+#include <sidplayfp/SidTune.h>
+#include <sidplayfp/SidTuneInfo.h>
+#include <sidplayfp/sidplayfp.h>
+#include <vector>
+
+namespace fileem::sid {
+
+struct Tune::Impl {
+    sidplayfp engine;
+    ReSIDfpBuilder builder{"fileEm"};
+    std::unique_ptr<SidTune> tune;
+    std::vector<short> mono;  // what the engine renders, before it becomes float stereo
+};
+
+namespace {
+
+/// A header's text: Latin-1 as the files have it (HVSC's convention), as UTF-8, trimmed.
+std::string latin1_text(const char* s) {
+    std::string out;
+    if (s == nullptr) {
+        return out;
+    }
+    for (const char* p = s; *p != 0; ++p) {
+        const auto c = static_cast<unsigned char>(*p);
+        if (c < 0x80) {
+            out += static_cast<char>(c);
+        } else {
+            out += static_cast<char>(0xC0 | (c >> 6));
+            out += static_cast<char>(0x80 | (c & 0x3F));
+        }
+    }
+    while (!out.empty() && (out.back() == ' ' || out.back() == '\t')) {
+        out.pop_back();
+    }
+    std::size_t start = 0;
+    while (start < out.size() && (out[start] == ' ' || out[start] == '\t')) {
+        ++start;
+    }
+    return out.substr(start);
+}
+
+/// "PlaySID one-file format (PSID)" → "PSID".
+std::string short_format(const char* s) {
+    const std::string text = latin1_text(s);
+    const auto open = text.rfind('(');
+    const auto close = text.rfind(')');
+    if (open != std::string::npos && close != std::string::npos && close > open + 1) {
+        return text.substr(open + 1, close - open - 1);
+    }
+    return text;
+}
+
+std::string chip_name(SidTuneInfo::model_t model) {
+    switch (model) {
+        case SidTuneInfo::SIDMODEL_6581:
+            return "MOS 6581";
+        case SidTuneInfo::SIDMODEL_8580:
+            return "MOS 8580";
+        case SidTuneInfo::SIDMODEL_ANY:
+            return "MOS 6581 / 8580";
+        default:
+            return "";
+    }
+}
+
+std::string clock_name(SidTuneInfo::clock_t clock) {
+    switch (clock) {
+        case SidTuneInfo::CLOCK_PAL:
+            return "PAL";
+        case SidTuneInfo::CLOCK_NTSC:
+            return "NTSC";
+        case SidTuneInfo::CLOCK_ANY:
+            return "PAL / NTSC";
+        default:
+            return "";
+    }
+}
+
+constexpr int kDefaultRate = 48000;
+
+}  // namespace
+
+Tune::Tune(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+
+Tune::~Tune() = default;
+
+std::unique_ptr<Tune> Tune::load(std::span<const std::uint8_t> data, std::string& error) {
+    if (data.empty()) {
+        error = "the file is empty";
+        return nullptr;
+    }
+    if (data.size() > MAX_SID_BYTES) {
+        error = "the file is too big for a SID tune";
+        return nullptr;
+    }
+    auto impl = std::make_unique<Impl>();
+    try {
+        impl->tune = std::make_unique<SidTune>(data.data(), static_cast<uint_least32_t>(data.size()));
+        if (!impl->tune->getStatus()) {
+            error = "not a SID tune this player knows";
+            return nullptr;
+        }
+        impl->builder.create(impl->engine.info().maxsids());
+        if (!impl->builder.getStatus()) {
+            error = "the SID emulation can't start";
+            return nullptr;
+        }
+        impl->builder.filter(true);
+    } catch (const std::exception&) {
+        error = "not a SID tune this player knows";
+        return nullptr;
+    }
+    std::unique_ptr<Tune> out(new Tune(std::move(impl)));
+    const SidTuneInfo* info = out->impl_->tune->getInfo();
+    if (info == nullptr) {
+        error = "not a SID tune this player knows";
+        return nullptr;
+    }
+    if (info->compatibility() == SidTuneInfo::COMPATIBILITY_BASIC) {
+        error = "it needs the C64's BASIC, which isn't included";
+        return nullptr;
+    }
+    Facts& f = out->facts_;
+    const unsigned strings = info->numberOfInfoStrings();
+    f.title = strings > 0 ? latin1_text(info->infoString(0)) : std::string();
+    f.author = strings > 1 ? latin1_text(info->infoString(1)) : std::string();
+    f.released = strings > 2 ? latin1_text(info->infoString(2)) : std::string();
+    f.format = short_format(info->formatString());
+    f.chip = chip_name(info->sidModel(0));
+    f.clock = clock_name(info->clockSpeed());
+    f.songs = std::max(1, static_cast<int>(info->songs()));
+    f.start_song = std::clamp(static_cast<int>(info->startSong()) - 1, 0, f.songs - 1);
+    f.chips = std::max(1, info->sidChips());
+    if (!out->start(f.start_song, kDefaultRate)) {
+        error = latin1_text(out->impl_->engine.error());
+        if (error.empty()) {
+            error = "the tune doesn't start";
+        }
+        return nullptr;
+    }
+    return out;
+}
+
+bool Tune::start(int index, int rate) {
+    if (index < 0 || index >= facts_.songs) {
+        return false;
+    }
+    try {
+        Impl& i = *impl_;
+        i.tune->selectSong(static_cast<unsigned>(index + 1));
+        if (rate != rate_) {
+            SidConfig cfg;
+            cfg.frequency = static_cast<uint_least32_t>(rate);
+            cfg.samplingMethod = SidConfig::RESAMPLE_INTERPOLATE;
+            cfg.fastSampling = false;
+            cfg.playback = SidConfig::MONO;
+            cfg.sidEmulation = &i.builder;
+            // what the tune doesn't say: a PAL C64 with the first chip
+            cfg.defaultC64Model = SidConfig::PAL;
+            cfg.defaultSidModel = facts_.chip == "MOS 8580" ? SidConfig::MOS8580 : SidConfig::MOS6581;
+            if (!i.engine.config(cfg)) {
+                return false;
+            }
+            rate_ = rate;
+        }
+        if (!i.engine.load(i.tune.get())) {
+            return false;
+        }
+    } catch (const std::exception&) {
+        return false;
+    }
+    song_ = index;
+    rendered_ = 0;
+    return true;
+}
+
+bool Tune::select_song(int index) {
+    return start(index, rate_ != 0 ? rate_ : kDefaultRate);
+}
+
+std::size_t Tune::render(int rate, float* out, std::size_t frames) {
+    if (rate < 8000 || rate > 192000 || out == nullptr || frames == 0) {
+        return 0;
+    }
+    if (rate != rate_ && !start(song_, rate)) {
+        return 0;  // the song starts again at the new rate
+    }
+    Impl& i = *impl_;
+    i.mono.resize(frames);
+    std::size_t n = 0;
+    try {
+        n = i.engine.play(i.mono.data(), static_cast<uint_least32_t>(frames));
+    } catch (const std::exception&) {
+        return 0;
+    }
+    n = std::min(n, frames);
+    for (std::size_t k = 0; k < n; ++k) {
+        const float v = static_cast<float>(i.mono[k]) / 32768.0f;
+        out[2 * k] = v;
+        out[2 * k + 1] = v;
+    }
+    rendered_ += n;
+    return n;
+}
+
+double Tune::position() const {
+    return rate_ > 0 ? static_cast<double>(rendered_) / rate_ : 0.0;
+}
+
+}  // namespace fileem::sid

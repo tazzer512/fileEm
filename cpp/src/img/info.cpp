@@ -184,11 +184,21 @@ Info describe_audio(const FileEntry& entry, const AudioFacts& facts) {
     add("Patterns", count(facts.patterns));
     add("Instruments", count(facts.instruments));
     add("Samples", count(facts.samples));
-    add("Subsongs", facts.subsongs > 1 ? std::to_string(facts.subsongs) : std::string());
+    // a SID tune (C++ only)
+    add("Released", facts.released);
+    add("SID chip", facts.chip);
+    add("Clock", facts.clock);
+    if (facts.song > 0 && facts.subsongs > 1) {
+        add("Song", std::to_string(facts.song) + " of " + std::to_string(facts.subsongs));
+    } else {
+        add("Subsongs", facts.subsongs > 1 ? std::to_string(facts.subsongs) : std::string());
+    }
+    const std::string songs = facts.song > 0 && facts.subsongs > 1 ? std::to_string(facts.subsongs) + " songs"
+                                                                     : std::string();
     const std::string tracks = facts.tracks == 1  ? std::string("1 channel")
                                : facts.tracks > 1 ? std::to_string(facts.tracks) + " channels"
                                                   : std::string();
-    for (const std::string& part : {format_name(ext), duration, bit_rate, tracks, formats::size(entry.size())}) {
+    for (const std::string& part : {format_name(ext), duration, bit_rate, tracks, songs, formats::size(entry.size())}) {
         if (!part.empty()) {
             out.summary += (out.summary.empty() ? "" : " · ") + part;
         }

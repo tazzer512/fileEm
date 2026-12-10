@@ -17,8 +17,9 @@ macOS build (after M16, see "macOS" below) is only built and tested in CI, and n
 - CMake 3.28+, Ninja, a C++20 compiler: GCC 13+ or Clang 17+ (Linux), Apple Clang (macOS).
 - Qt 6.8 or newer (Core, Widgets, Multimedia with its FFmpeg plugin, for video in the preview; Shader Tools at build
   time only, for the 3D view's shaders). Catch2 v3, minizip-ng, zlib-ng, OpenJPEG, libarchive, xz (liblzma), zlib,
-  bzip2, yaml-cpp (0.8.0, `cmake/YamlCpp.cmake`, for the preview's YAML check) and libopenmpt (0.8.9,
-  `cmake/Libopenmpt.cmake`, a release tarball pinned by its hash, for tracker modules) are fetched by CMake at pinned tags (needs network and git on the first configure; no system zlib, bzip2,
+  bzip2, yaml-cpp (0.8.0, `cmake/YamlCpp.cmake`, for the preview's YAML check), libopenmpt (0.8.9,
+  `cmake/Libopenmpt.cmake`, a release tarball pinned by its hash, for tracker modules) and libsidplayfp (2.9.0,
+  `cmake/Libsidplayfp.cmake`, the same way, for C64 SID tunes) are fetched by CMake at pinned tags (needs network and git on the first configure; no system zlib, bzip2,
   minizip, libarchive or liblzma headers are used). libarchive's configure checks add about 3 minutes to a first configure.
 - **Qt without sudo** (Linux): `pip install aqtinstall`, then
   `aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtmultimedia qtpdf qtshadertools -O ~/Qt` (to add the modules to
@@ -285,7 +286,7 @@ mkdir -p build/fuzz-work/psd && build/linux-fuzz/tests/fuzz/fuzz_psd build/fuzz-
     -max_total_time=300 -rss_limit_mb=4096 -timeout=20
 ```
 
-(`fuzz_raw`, `fuzz_netpbm`, `fuzz_jpeg2000`, `fuzz_tracker` the same; the first folder is the working corpus libFuzzer grows.)
+(`fuzz_raw`, `fuzz_netpbm`, `fuzz_jpeg2000`, `fuzz_tracker`, `fuzz_sid` the same; the first folder is the working corpus libFuzzer grows.)
 M5 run (2026-11-16, clang 18, 300 s per target, libFuzzer, ASan + UBSan, seed corpus from `fuzz_seeds`): psd 702,721 runs, raw 3,158,599, netpbm 1,579,227, jpeg2000 5,253 (OpenJPEG decodes at ~17 runs/s); no crash, leak, timeout or out-of-memory. `-fsanitize=function` is off in the preset: it flags OpenJPEG's own function-pointer casts, which are benign. Crash inputs land in the current folder as `crash-*`; replay one with `fuzz_psd <file>`.
 `fuzz_text_check` (the preview's checks and formatters; the first byte picks JSON, XML, YAML or properties; a format
 that works must check clean), 2026-12-07: it found two bugs, both fixed with regression tests in `text_check_test` —
@@ -592,7 +593,7 @@ Showing the window hands the activation back to the main window and keys pressed
   from the samples, so after playing starts). Known gap: Qt's player drops a date tag that is a bare year ("1987").
   Tests: `spectrum_test`, `preview_pane_test` (`[audio]`), `rotate_test` (`describe_audio`); they play WAVs that
   `fixtures::wav` writes, silently: `AudioView::set_silent_for_tests` (in `qt_app()` and the BDD runner) gives the
-  player no audio output, so nothing is heard and no sound device is needed. Coming: C64 SID tunes (libsidplayfp).
+  player no audio output, so nothing is heard and no sound device is needed.
 - **Tracker modules (C++ only, asked for 2026-12-10)**: ProTracker MOD, OctaMED (`med`, `mmd0`..`mmd3`), Scream
   Tracker, Fasttracker, Impulse Tracker, Oktalyzer and the other formats in `file_types::is_module` (all in libopenmpt's
   list, tested; left out where the extension usually means something else, like `stp`) are Audio files and
@@ -611,6 +612,24 @@ Showing the window hands the activation back to the main window and keys pressed
   `tracker_test` (`fixtures::protracker_mod` and `fixtures::octamed_mmd0` write tiny modules: a looping square wave;
   facts, length, seek, refusals, cut-short files) and `preview_pane_test` (`[module]`); the sink itself is only
   exercised by the hidden `[.sound]` test, run by hand on a machine with a sound device (it plays muted).
+- **C64 SID tunes (C++ only, asked for 2026-12-10)**: `sid`, `psid` and `rsid` files are Audio and
+  `preview::Kind::Sid`, played in the same music view by the same `ui/module_player` (which renders any
+  `img/music_source`). libsidplayfp 2.9.0 with reSIDfp (GPL 2 or later; fileEm is GPL 3) is fetched as its release
+  source and built as our static `fileem_libsidplayfp` (`cmake/Libsidplayfp.cmake`: its configure isn't run; config.h,
+  siddefs-fp.h and sidversion.h are written there; only the reSIDfp builder, the internal MD5; the C64 driver binaries
+  come prebuilt in the release). `img/sid` wraps it: the load job reads (at most 128 KB) and parses the tune; reSIDfp
+  resamples (`RESAMPLE_INTERPOLATE`) to 48 kHz mono, played on both sides. **No C64 ROMs** are used or shipped: PSID
+  tunes run on libsidplayfp's own driver; a tune that needs BASIC says so ("Cannot play this SID tune: it needs the
+  C64's BASIC, which isn't included"). A SID tune has no end and the file says nothing of its length (no HVSC
+  Songlengths database), so it plays until stopped: no slider, the time is the time played. A file with more songs
+  (subtunes) shows previous / next song buttons (`preview-audio-previous-song`, `-next-song`, round) and "2 / 14"; a
+  song starts from its start and plays on when the last was playing. The heading is "author · PSID · year" (the year
+  from the release line); the information adds Released, SID chip (MOS 6581 / 8580), Clock (PAL / NTSC) and "Song 2 of
+  14" ("SID · 14 songs · 4.2 KB"). Header texts are Latin-1, shown as UTF-8. Tests: `sid_test` (`fixtures::psid` writes
+  a PSID whose 6502 init sets the SID's first voice to a held pulse at 255 Hz, 511 Hz in its other songs: the pitch is
+  measured from the rendered samples; refusals at every cut length) and `preview_pane_test` (`[sid]`). Debug builds
+  emulate at about real time, release builds far faster. MrSID pictures share the `.sid` extension: they say "Cannot
+  play this SID tune".
 - **Text tools (C++ only)**: a word wrap button (`preview-wrap`, off by default, kept for the next file) and a find
   bar (`preview-find`: every match marked, Enter / Shift+Enter step round, Escape closes; it stays on for the next text
   file without taking the focus from the list).

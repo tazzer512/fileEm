@@ -54,6 +54,10 @@ namespace fileem::tracker {
 class Module;
 }
 
+namespace fileem::sid {
+class Tune;
+}
+
 class QBuffer;
 class QPdfDocument;
 class QPdfView;
@@ -193,6 +197,8 @@ public:
     /// Plays a tracker module (C++ only; read and parsed by the load job) the same way: `name` heads it when the
     /// module has no title.
     void show_module(std::unique_ptr<tracker::Module> module, const QString& name);
+    /// A C64 SID tune (C++ only; read and parsed by the load job), played the same way.
+    void show_sid(std::unique_ptr<sid::Tune> tune, const QString& name);
     /// The music player (also for tests).
     AudioView* audio() const { return audio_; }
     /// A PDF's bytes (read off the UI thread): its pages one below the other, fitted to the width.

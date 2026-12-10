@@ -56,7 +56,9 @@ Kind kind_of(std::string_view e, bool directory) {
     if (file_types::category(e, false) == file_types::Category::Video)
         return Kind::Video;  // played by the pane (C++ only)
     if (file_types::is_module(e))
-        return Kind::Module;  // a tracker module, played through libopenmpt with a visualiser (C++ only)
+        return Kind::Module;
+    if (file_types::is_sid(e))
+        return Kind::Sid;  // a C64 tune, played through libsidplayfp (C++ only)  // a tracker module, played through libopenmpt with a visualiser (C++ only)
     if (file_types::category(e, false) == file_types::Category::Audio && e != "mid" && e != "midi")
         return Kind::Audio;  // played by the pane, with a visualiser (C++ only)
     if (e == "pdf")

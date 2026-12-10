@@ -94,6 +94,8 @@
 {"mdi2r-rotate-left", 0xF0465},
 {"mdi2r-rotate-right", 0xF0467},
 {"mdi2s-server-network", 0xF048D},
+{"mdi2s-skip-next", 0xF04AD},
+{"mdi2s-skip-previous", 0xF04AE},
 {"mdi2s-sort", 0xF04BA},
 {"mdi2s-sort-ascending", 0xF04BC},
 {"mdi2s-sort-descending", 0xF04BD},
