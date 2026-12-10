@@ -25,6 +25,16 @@ TEST_CASE("PreviewTest.kindsByName", "[preview]") {
         INFO(video);
         CHECK(preview::kind_of(video, false) == Kind::Video);  // C++ only: the pane plays them
     }
+    for (const char* audio : {"mp3", "flac", "ogg", "oga", "opus", "wav", "m4a", "aac", "aiff", "wma"}) {
+        INFO(audio);
+        CHECK(preview::kind_of(audio, false) == Kind::Audio);  // C++ only: the pane plays them, with a visualiser
+    }
+    for (const char* module : {"mod", "med", "mmd0", "xm", "s3m", "it", "okt", "669", "mptm"}) {
+        INFO(module);
+        CHECK(preview::kind_of(module, false) == Kind::Module);  // C++ only: played through libopenmpt
+    }
+    CHECK(preview::kind_of("mid", false) == Kind::Other);  // the player can't play MIDI
+    CHECK(preview::kind_of("midi", false) == Kind::Other);
     CHECK(preview::kind_of("", false) == Kind::Other);
     CHECK(preview::kind_of("cr2", false) == Kind::Raw);
     CHECK(preview::kind_of("jp2", false) == Kind::ImageIo);

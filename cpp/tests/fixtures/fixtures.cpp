@@ -1,6 +1,7 @@
 #include "fixtures.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -422,6 +423,178 @@ std::string pdf_body(int pages, const std::string& title, std::uint64_t base) {
 constexpr char kPdfHeader[] = "%PDF-1.4\n";
 
 }  // namespace
+
+namespace {
+
+void put_be16(Bytes& out, std::size_t at, unsigned v) {
+    out[at] = static_cast<std::uint8_t>(v >> 8);
+    out[at + 1] = static_cast<std::uint8_t>(v);
+}
+
+void put_be32(Bytes& out, std::size_t at, std::uint32_t v) {
+    for (int i = 0; i < 4; ++i) {
+        out[at + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(v >> (24 - 8 * i));
+    }
+}
+
+/// One cycle of a square wave, 8-bit signed: the modules' sample.
+Bytes square_cycle() {
+    Bytes cycle(32);
+    for (std::size_t i = 0; i < cycle.size(); ++i) {
+        cycle[i] = static_cast<std::uint8_t>(i < 16 ? 100 : -100);
+    }
+    return cycle;
+}
+
+}  // namespace
+
+Bytes protracker_mod(const std::string& title, int rows) {
+    rows = std::clamp(rows, 1, 64);
+    const Bytes cycle = square_cycle();
+    Bytes out(1084 + 1024, 0);
+    std::copy_n(title.begin(), std::min<std::size_t>(title.size(), 20), out.begin());
+    // sample 1: its name, length and loop in words, no finetune, full volume
+    const std::string sample = "square";
+    std::copy(sample.begin(), sample.end(), out.begin() + 20);
+    put_be16(out, 20 + 22, static_cast<unsigned>(cycle.size() / 2));
+    out[20 + 25] = 64;
+    put_be16(out, 20 + 26, 0);
+    put_be16(out, 20 + 28, static_cast<unsigned>(cycle.size() / 2));
+    for (int i = 1; i < 31; ++i) {
+        put_be16(out, 20 + 30 * static_cast<std::size_t>(i) + 28, 1);  // unused samples: the usual loop length 1
+    }
+    out[950] = 1;    // song length: one position
+    out[951] = 127;  // restart (unused)
+    out[952] = 0;    // pattern 0
+    out[1080] = 'M';
+    out[1081] = '.';
+    out[1082] = 'K';
+    out[1083] = '.';
+    // row 0, channel 1: sample 1 at C-2 (period 428)
+    const std::size_t note = 1084;
+    out[note] = static_cast<std::uint8_t>((1 & 0xF0) | (428 >> 8));
+    out[note + 1] = static_cast<std::uint8_t>(428 & 0xFF);
+    out[note + 2] = static_cast<std::uint8_t>((1 & 0x0F) << 4);
+    if (rows < 64) {
+        const std::size_t brk = 1084 + static_cast<std::size_t>(rows - 1) * 16 + 4;  // channel 2: D00, the end
+        out[brk + 2] = 0x0D;
+    }
+    out.insert(out.end(), cycle.begin(), cycle.end());
+    return out;
+}
+
+Bytes octamed_mmd0(int lines) {
+    lines = std::clamp(lines, 1, 256);
+    const Bytes cycle = square_cycle();
+    constexpr std::size_t kHeader = 52;
+    constexpr std::size_t kSong = 788;
+    const std::size_t song = kHeader;
+    const std::size_t blocks = song + kSong;
+    const std::size_t block = blocks + 4;
+    const std::size_t block_size = 2 + static_cast<std::size_t>(lines) * 4 * 3;
+    const std::size_t samples = block + block_size + (block_size % 2);
+    const std::size_t sample = samples + 4;
+    Bytes out(sample + 6 + cycle.size(), 0);
+    out[0] = 'M';
+    out[1] = 'M';
+    out[2] = 'D';
+    out[3] = '0';
+    put_be32(out, 4, static_cast<std::uint32_t>(out.size()));
+    put_be32(out, 8, static_cast<std::uint32_t>(song));
+    put_be32(out, 16, static_cast<std::uint32_t>(blocks));
+    put_be32(out, 24, static_cast<std::uint32_t>(samples));
+    // the song: sample 1 loops over its whole length at full volume
+    put_be16(out, song + 0, 0);
+    put_be16(out, song + 2, static_cast<unsigned>(cycle.size() / 2));
+    out[song + 6] = 64;
+    for (std::size_t i = 1; i < 63; ++i) {
+        out[song + 8 * i + 6] = 64;
+    }
+    put_be16(out, song + 504, 1);  // blocks
+    put_be16(out, song + 506, 1);  // song length
+    out[song + 508] = 0;           // block 0
+    put_be16(out, song + 764, 125);  // tempo: 125 BPM
+    out[song + 768] = 0x20 | 3;      // flags2: BPM mode, 4 lines a beat
+    out[song + 769] = 6;             // ticks a line
+    for (std::size_t i = 0; i < 16; ++i) {
+        out[song + 770 + i] = 64;  // track volumes
+    }
+    out[song + 786] = 64;  // master volume
+    out[song + 787] = 1;   // samples
+    put_be32(out, blocks, static_cast<std::uint32_t>(block));
+    // the block: 4 tracks; line 0, track 1: note C-2 (13) with sample 1
+    out[block] = 4;
+    out[block + 1] = static_cast<std::uint8_t>(lines - 1);
+    out[block + 2] = 13;
+    out[block + 3] = 1 << 4;
+    put_be32(out, samples, static_cast<std::uint32_t>(sample));
+    put_be32(out, sample, static_cast<std::uint32_t>(cycle.size()));
+    put_be16(out, sample + 4, 0);  // a plain sample
+    std::copy(cycle.begin(), cycle.end(), out.begin() + static_cast<std::ptrdiff_t>(sample + 6));
+    return out;
+}
+
+Bytes wav(int rate, int channels, double seconds, double hz,
+          const std::vector<std::pair<std::string, std::string>>& tags) {
+    Bytes out;
+    const auto u32 = [&out](std::uint32_t v) {
+        for (int i = 0; i < 4; ++i) {
+            out.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
+        }
+    };
+    const auto u16 = [&out](std::uint16_t v) {
+        out.push_back(static_cast<std::uint8_t>(v));
+        out.push_back(static_cast<std::uint8_t>(v >> 8));
+    };
+    const auto tag = [&out](const std::string& id) { out.insert(out.end(), id.begin(), id.end()); };
+    const auto frames = static_cast<std::uint32_t>(rate * seconds);
+    const auto ch = static_cast<std::uint16_t>(channels);
+    tag("RIFF");
+    u32(0);  // filled in at the end
+    tag("WAVE");
+    tag("fmt ");
+    u32(16);
+    u16(1);  // PCM
+    u16(ch);
+    u32(static_cast<std::uint32_t>(rate));
+    u32(static_cast<std::uint32_t>(rate) * ch * 2);
+    u16(static_cast<std::uint16_t>(ch * 2));
+    u16(16);
+    if (!tags.empty()) {
+        Bytes list;
+        for (const auto& [id, value] : tags) {
+            const std::string v = value + '\0';
+            const auto size = static_cast<std::uint32_t>(v.size());
+            list.insert(list.end(), id.begin(), id.end());
+            for (int i = 0; i < 4; ++i) {
+                list.push_back(static_cast<std::uint8_t>(size >> (8 * i)));
+            }
+            list.insert(list.end(), v.begin(), v.end());
+            if (size % 2 != 0) {
+                list.push_back(0);  // chunks are word-aligned
+            }
+        }
+        tag("LIST");
+        u32(static_cast<std::uint32_t>(list.size() + 4));
+        tag("INFO");
+        out.insert(out.end(), list.begin(), list.end());
+    }
+    tag("data");
+    u32(frames * ch * 2);
+    const double two_pi = 6.283185307179586;
+    for (std::uint32_t f = 0; f < frames; ++f) {
+        const double x = hz > 0 ? 0.5 * std::sin(two_pi * hz * f / rate) : 0.0;
+        const auto sample = static_cast<std::int16_t>(x * 32767);
+        for (std::uint16_t c = 0; c < ch; ++c) {
+            u16(static_cast<std::uint16_t>(sample));
+        }
+    }
+    const auto riff = static_cast<std::uint32_t>(out.size() - 8);
+    for (int i = 0; i < 4; ++i) {
+        out[4 + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(riff >> (8 * i));
+    }
+    return out;
+}
 
 Bytes pdf(int pages, const std::string& title) {
     const std::string out = kPdfHeader + pdf_body(pages, title, sizeof kPdfHeader - 1);

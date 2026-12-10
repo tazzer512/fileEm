@@ -34,6 +34,7 @@ mdi2d-dock-right
 mdi2d-dock-window
 mdi2d-download
 mdi2e-eject
+mdi2e-equalizer
 mdi2e-eye
 mdi2f-file-code
 mdi2f-file-document

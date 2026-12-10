@@ -43,6 +43,8 @@ add_executable(fileem_unit_tests
     psd_reader_test.cpp
     raw_reader_test.cpp
     rotate_test.cpp
+    spectrum_test.cpp
+    tracker_test.cpp
     search_history_test.cpp
     recent_files_test.cpp
     search_results_test.cpp

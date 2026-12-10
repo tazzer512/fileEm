@@ -22,14 +22,17 @@ endif()
 # third-party projects (OpenJPEG) would install.
 # COMPONENT per kind: it applies only to the kind it follows
 install(TARGETS fileem RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT fileem BUNDLE DESTINATION . COMPONENT fileem)
-# third-party notices: the icon font (Material Design Icons, Apache 2.0) is embedded in the executable
+# third-party notices: the icon font (Material Design Icons, Apache 2.0) is embedded in the executable, and so is
+# libopenmpt (BSD, tracker modules: cmake/Libopenmpt.cmake)
 if(APPLE)
-    install(FILES "${CMAKE_SOURCE_DIR}/src/ui/icons/LICENSE-materialdesignicons.txt"
-        DESTINATION fileEm.app/Contents/Resources COMPONENT fileem)
+    set(FILEEM_NOTICE_DIR fileEm.app/Contents/Resources)
 else()
-    install(FILES "${CMAKE_SOURCE_DIR}/src/ui/icons/LICENSE-materialdesignicons.txt"
-        DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/fileem COMPONENT fileem)
+    set(FILEEM_NOTICE_DIR ${CMAKE_INSTALL_DATADIR}/doc/fileem)
 endif()
+install(FILES "${CMAKE_SOURCE_DIR}/src/ui/icons/LICENSE-materialdesignicons.txt"
+    DESTINATION ${FILEEM_NOTICE_DIR} COMPONENT fileem)
+install(FILES "${FILEEM_LIBOPENMPT_LICENSE}" RENAME LICENSE-libopenmpt.txt
+    DESTINATION ${FILEEM_NOTICE_DIR} COMPONENT fileem)
 if(APPLE)
     # macdeployqt: the Qt frameworks and the plugins of the modules we link (cocoa, image formats, FFmpeg for video)
     # into fileEm.app/Contents

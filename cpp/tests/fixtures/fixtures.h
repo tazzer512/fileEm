@@ -14,6 +14,17 @@ namespace fileem::fixtures {
 using Bytes = std::vector<std::uint8_t>;
 
 Bytes text(const std::string& s);
+
+/// A WAV file (16-bit PCM): `seconds` of a sine at `hz` (0: silence) at half of full scale, the same in every channel,
+/// with RIFF INFO tags (id, value: "INAM" title, "IART" artist, "IPRD" album, "ICRD" date, "IGNR" genre).
+Bytes wav(int rate, int channels, double seconds, double hz,
+          const std::vector<std::pair<std::string, std::string>>& tags = {});
+/// A 4-channel ProTracker module ("M.K.") named `title`: one looping sample (a square wave, 259 Hz at C-2) and one
+/// pattern that plays it on the first channel from the first row, ended after `rows` rows (1..64) by a pattern break.
+Bytes protracker_mod(const std::string& title, int rows);
+/// An OctaMED module (MMD0) of the same kind: 4 tracks, one block of `lines` lines (1..256) playing one looping square
+/// wave sample on the first track.
+Bytes octamed_mmd0(int lines);
 Bytes concat(const Bytes& a, const Bytes& b);
 
 /// A valid PNG whose header promises w x h pixels but holds only a few bytes of image data: a

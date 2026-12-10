@@ -5,6 +5,7 @@
 #include <QTextDocument>
 
 #include "platform/recent_system.h"
+#include "ui/audio_view.h"
 
 namespace fileem::testing {
 
@@ -23,6 +24,8 @@ inline QGuiApplication& qt_app() {
         return true;
     }();
     (void)no_desktop_recent;
+    // the preview's music player makes no sound and needs no sound device (C++ only)
+    ui::AudioView::set_silent_for_tests(true);
     return *app;
 }
 

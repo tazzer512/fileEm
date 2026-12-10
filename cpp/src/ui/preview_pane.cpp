@@ -39,6 +39,7 @@
 #include "ui/qt_text.h"
 #include "ui/mdi.h"
 #include "ui/model_view.h"
+#include "ui/audio_view.h"
 #include "ui/video_view.h"
 
 namespace fileem::ui {
@@ -279,6 +280,19 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
     pdf_view_->setZoomMode(QPdfView::ZoomMode::Custom);
     pdf_view_->setDocument(pdf_);
     stack_->addWidget(pdf_view_);
+    audio_ = new AudioView(stack_);
+    stack_->addWidget(audio_);
+    connect(audio_, &AudioView::facts_changed, this, [this] {
+        if (content_ == Content::Audio) {
+            emit audio_facts_changed();
+        }
+    });
+    connect(audio_, &AudioView::failed, this, [this](const QString& error) {
+        if (content_ == Content::Audio) {
+            emit audio_failed(error);
+        }
+    });
+    connect(audio_, &AudioView::visualiser_changed, this, &PreviewPane::visualiser_changed);
     connect(pdf_, &QPdfDocument::statusChanged, this, [this](QPdfDocument::Status status) {
         if (content_ != Content::Pdf) {
             return;
@@ -656,7 +670,7 @@ void PreviewPane::update_image_tools() {
     button(QStringLiteral("preview-rotate-right"))->setVisible(picture);
     save_->setVisible(picture);
     // 100% means nothing for a 3D view
-    button(QStringLiteral("preview-actual"))->setEnabled(!model && content_ != Content::Message);
+    button(QStringLiteral("preview-actual"))->setEnabled(!model && content_ != Content::Message && content_ != Content::Audio);
     wrap_->setVisible(content_ == Content::Text);  // rendered Markdown always wraps
     const bool text = content_ == Content::Text;
     show_line_filter_bar(line_filter_wanted_ && text);
@@ -811,7 +825,7 @@ void PreviewPane::show_info_popup() {
 void PreviewPane::show_message(const QString& message) {
     markdown_ = false;
     reset_text_file();
-    stop_video();
+    stop_media();
     release_pdf();
     release_model();
     content_ = Content::Message;
@@ -829,7 +843,7 @@ void PreviewPane::show_message(const QString& message) {
 void PreviewPane::show_image(const QImage& image) {
     markdown_ = false;
     reset_text_file();
-    stop_video();
+    stop_media();
     release_pdf();
     release_model();
     content_ = Content::Image;
@@ -846,7 +860,7 @@ void PreviewPane::show_image(const QImage& image) {
 void PreviewPane::show_text(const QString& text) {
     markdown_ = false;
     reset_text_file();
-    stop_video();
+    stop_media();
     release_pdf();
     release_model();
     content_ = Content::Text;
@@ -917,7 +931,7 @@ void PreviewPane::set_markdown_rendered(bool rendered) {
 void PreviewPane::show_video(const QUrl& file) {
     markdown_ = false;
     reset_text_file();
-    stop_video();
+    stop_media();
     release_pdf();
     release_model();
     content_ = Content::Video;
@@ -932,6 +946,33 @@ void PreviewPane::show_video(const QUrl& file) {
     fitting_ = true;
     video_->show();
     video_->open(file);
+}
+
+void PreviewPane::show_audio(const QUrl& file, const QString& name) {
+    show_audio_page();
+    audio_->open(file, name);
+}
+
+void PreviewPane::show_module(std::unique_ptr<tracker::Module> module, const QString& name) {
+    show_audio_page();
+    audio_->open_module(std::move(module), name);
+}
+
+void PreviewPane::show_audio_page() {
+    markdown_ = false;
+    reset_text_file();
+    stop_media();
+    release_pdf();
+    release_model();
+    content_ = Content::Audio;
+    image_ = QImage();
+    original_ = QImage();
+    rotation_ = 0;
+    text_->clear();
+    canvas_->set_image(QImage());
+    stack_->setCurrentWidget(audio_);
+    set_info({}, {});
+    set_tools_enabled(false);  // nothing to zoom; the information button stays
 }
 
 bool PreviewPane::find_open() const {
@@ -1087,7 +1128,7 @@ double PreviewPane::pdf_fit_zoom() const {
 void PreviewPane::show_pdf(const QByteArray& bytes) {
     markdown_ = false;
     reset_text_file();
-    stop_video();
+    stop_media();
     release_pdf();
     release_model();
     content_ = Content::Pdf;
@@ -1109,7 +1150,7 @@ void PreviewPane::show_pdf(const QByteArray& bytes) {
 void PreviewPane::show_model(std::shared_ptr<const model3mf::Scene> scene) {
     markdown_ = false;
     reset_text_file();
-    stop_video();
+    stop_media();
     release_pdf();
     if (model_view_ == nullptr) {
         // made on first use (it draws through the graphics card in a native child window of its own)
@@ -1764,15 +1805,19 @@ void PreviewPane::reset_text_file() {
     }
 }
 
-void PreviewPane::stop_video() {
+void PreviewPane::stop_media() {
     if (video_->is_open()) {
         video_->close();
     }
     video_->hide();
+    if (audio_->is_open()) {
+        audio_->close();
+    }
 }
 
 void PreviewPane::hideEvent(QHideEvent* event) {
     video_->pause();  // a hidden preview (switched off, the window closed) plays nothing
+    audio_->pause();
     QWidget::hideEvent(event);
 }
 

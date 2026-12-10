@@ -43,10 +43,15 @@ class ImageCanvas;
 class TextHighlighter;
 class ModelView;
 class VideoView;
+class AudioView;
 }  // namespace fileem::ui
 
 namespace fileem::model3mf {
 struct Scene;
+}
+
+namespace fileem::tracker {
+class Module;
 }
 
 class QBuffer;
@@ -60,7 +65,8 @@ class PreviewPane : public QWidget {
 
 public:
     /// Markdown: a Markdown file shown rendered (its text is still text(); the button switches to Text).
-    enum class Content { Message, Image, Video, Pdf, Text, Model3d, Markdown };
+    /// Audio (C++ only): a music file playing, with its tags and the visualiser.
+    enum class Content { Message, Image, Video, Audio, Pdf, Text, Model3d, Markdown };
 
     explicit PreviewPane(QWidget* parent = nullptr);
     /// Cancels the check and format jobs (their results would come to a pane that is gone).
@@ -181,6 +187,14 @@ public:
     void finish_edit(const QString& saved);
     /// Plays a video file on the picture canvas (its first frame shows, paused), with the player's bar under it.
     void show_video(const QUrl& file);
+    /// Plays a music file (C++ only): its tags, the visualiser and the player's bar; it opens paused. `name` heads it
+    /// until the file's title is known.
+    void show_audio(const QUrl& file, const QString& name);
+    /// Plays a tracker module (C++ only; read and parsed by the load job) the same way: `name` heads it when the
+    /// module has no title.
+    void show_module(std::unique_ptr<tracker::Module> module, const QString& name);
+    /// The music player (also for tests).
+    AudioView* audio() const { return audio_; }
     /// A PDF's bytes (read off the UI thread): its pages one below the other, fitted to the width.
     void show_pdf(const QByteArray& bytes);
     /// The player (also for tests).
@@ -268,6 +282,12 @@ signals:
     void video_facts_changed();
     /// The shown video can't be played.
     void video_failed(const QString& error);
+    /// The shown music file's facts changed (audio()->facts()).
+    void audio_facts_changed();
+    /// The shown music file can't be played.
+    void audio_failed(const QString& error);
+    /// The music visualiser was turned on or off (its button).
+    void visualiser_changed(bool on);
     /// Save the paused video's frame as a picture.
     void save_frame_clicked();
     /// The 3D view can't draw on the graphics card: the model has to be shown as a picture.
@@ -287,7 +307,10 @@ protected:
 private:
     /// A picture or a video's frame shows on the canvas.
     bool shows_picture() const { return content_ == Content::Image || content_ == Content::Video; }
-    void stop_video();
+    /// Stops and hides the video and the music player.
+    void stop_media();
+    /// The music player's page shows, empty, the other content gone.
+    void show_audio_page();
     void release_pdf();
     void release_model();
     /// Leaves the text tools' per-file state (edit, log, filter's text) when something else shows.
@@ -319,6 +342,7 @@ private:
     ImageCanvas* canvas_ = nullptr;
     QPlainTextEdit* text_ = nullptr;
     VideoView* video_ = nullptr;
+    AudioView* audio_ = nullptr;
     ModelView* model_view_ = nullptr;
     QPdfDocument* pdf_ = nullptr;
     QPdfView* pdf_view_ = nullptr;

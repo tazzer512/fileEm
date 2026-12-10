@@ -111,6 +111,7 @@ private:
     QPointer<QDialog> selection_question_;
     /// The shown video's information, from what its player knows so far.
     void show_video_info();
+    void show_audio_info();
     void save_frame();
     static bool same(const std::optional<FileEntry>& a, const std::optional<FileEntry>& b);
 

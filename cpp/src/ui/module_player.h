@@ -1,0 +1,93 @@
+#pragma once
+// Plays a tracker module (img/tracker, libopenmpt) for the preview's music view (C++ only). A thread of its own renders
+// the module a little ahead (never on the UI thread: a module with many channels can take a while), and a timer on the
+// UI thread hands what is rendered to a QAudioSink (push mode). What the sink has played is the position, and the
+// samples heard are handed to the visualiser (take_heard) when they are heard, not when they are rendered.
+//
+// Silent (tests, or no sound device): no sink; a clock consumes the samples in real time instead, so the player still
+// plays in time and the visualiser still gets them.
+
+#include <QElapsedTimer>
+#include <QObject>
+#include <QTimer>
+#include <memory>
+#include <span>
+#include <vector>
+
+class QAudioSink;
+class QIODevice;
+
+namespace fileem::tracker {
+class Module;
+}
+
+namespace fileem::ui {
+
+class ModulePlayer : public QObject {
+    Q_OBJECT
+
+public:
+    /// The rate modules are rendered at, stereo.
+    static constexpr int RATE = 48000;
+
+    /// `silent`: no sound device is used (see above).
+    explicit ModulePlayer(bool silent, QObject* parent = nullptr);
+    ~ModulePlayer() override;
+
+    /// Plays `module` from its start, paused; the player owns it now (its render thread uses it).
+    void open(std::unique_ptr<tracker::Module> module);
+    /// Stops and forgets the module.
+    void close();
+    bool is_open() const { return state_ != nullptr; }
+
+    void play();
+    void pause();
+    bool playing() const { return playing_; }
+    /// The module played to its end (play() starts it again).
+    bool at_end() const { return at_end_; }
+    void seek(qint64 ms);
+    qint64 position() const;
+    qint64 duration() const { return duration_ms_; }
+    void set_muted(bool muted);
+    /// True when a sound device plays the module (false: silent).
+    bool audible() const { return sink_ != nullptr; }
+
+    /// The samples heard since the last call (stereo frames, interleaved, at RATE), for the visualiser.
+    std::span<const float> take_heard();
+
+signals:
+    /// position() moved (while playing, a few times a second).
+    void position_changed();
+    /// Playing, paused or at the end.
+    void state_changed();
+    /// Samples went out (while playing, every few milliseconds): take_heard() may have some.
+    void ticked();
+
+private:
+    struct State;
+    void tick();
+    void stop_sink();
+    void finish();
+    qint64 heard_frames() const;
+
+    bool silent_;
+    std::shared_ptr<State> state_;  // shared with the render thread, which may outlive this player for a moment
+    QAudioSink* sink_ = nullptr;
+    QIODevice* io_ = nullptr;  // the sink's, while it is started
+    QTimer timer_;
+    QElapsedTimer clock_;  // silent: how long it has played since `clock_base_`
+    qint64 clock_base_ = 0;
+    bool playing_ = false;
+    bool at_end_ = false;
+    bool muted_ = false;
+    qint64 duration_ms_ = 0;
+    qint64 origin_ms_ = 0;     // where the last open or seek put the module
+    qint64 written_ = 0;       // frames handed to the sink (or the clock) since then
+    qint64 sink_base_ = 0;     // written_ when the sink was last started
+    qint64 last_emitted_ = -1;
+    std::vector<float> unheard_;  // written but not yet taken by take_heard
+    std::vector<float> heard_;    // what take_heard returned last
+    qint64 taken_ = 0;            // frames taken by take_heard since the origin
+};
+
+}  // namespace fileem::ui

@@ -6,10 +6,13 @@ add_library(fileem_ui STATIC
     mac_keys.cpp
     operation_ui.cpp
     progress_window.cpp
+    audio_view.cpp
+    module_player.cpp
     preview_pane.cpp
     video_view.cpp
     model_view.cpp
     preview_window.cpp
+    spectrum_view.cpp
     properties_window.cpp
     search_window.cpp
     base64_window.cpp

@@ -9,6 +9,7 @@
 #include <QApplication>
 
 #include "platform/recent_system.h"
+#include "ui/audio_view.h"
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -66,5 +67,7 @@ int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
     // the tree's Recent files (C++ only) never read the user's real desktop list
     fileem::platform::recent_system::set_reader_for_tests([] { return std::vector<fileem::RecentEntry>{}; });
+    // the preview's music player makes no sound and needs no sound device (C++ only)
+    fileem::ui::AudioView::set_silent_for_tests(true);
     return fileem::bdd::run(options);
 }

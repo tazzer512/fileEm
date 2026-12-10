@@ -40,6 +40,36 @@ struct VideoFacts {
 /// duration, frame rate, codecs, type, size, modified, folder).
 Info describe_video(const FileEntry& entry, const VideoFacts& facts);
 
+/// What the player found out about a music file (zero / empty when unknown; C++ only).
+struct AudioFacts {
+    std::string title;
+    std::string artist;
+    std::string album;
+    std::string genre;
+    int year = 0;
+    int track = 0;
+    long long duration_ms = 0;
+    std::string codec;
+    int bit_rate = 0;  ///< bits a second
+    int sample_rate = 0;
+    int channels = 0;
+    // a tracker module's (C++ only; 0 or empty for other music)
+    std::string format;   ///< "ProTracker MOD", "OctaMED" ...
+    std::string tracker;  ///< the program that saved it
+    int tracks = 0;       ///< the module's channels
+    int patterns = 0;
+    int instruments = 0;
+    int samples = 0;
+    int subsongs = 0;
+    bool operator==(const AudioFacts&) const = default;
+};
+
+/// The information about the music file `entry`: a summary ("MP3 · 3:40 · 320 kbit/s · 8.4 MB") and rows (title,
+/// artist, album, year, genre, track, duration, codec, bit rate, sample rate, channels, type, size, modified, folder).
+/// A tracker module's rows say its format, tracker, channels, patterns, instruments, samples and subsongs instead of
+/// the codec's ("MOD · 2:31 · 4 channels · 120 KB").
+Info describe_audio(const FileEntry& entry, const AudioFacts& facts);
+
 /// A duration as a player shows it: "0:05", "12:34", "1:02:03" (negative counts as 0).
 std::string clock(long long ms);
 

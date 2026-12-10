@@ -80,7 +80,7 @@ build/linux-gcc-debug/src/app/fileem [FOLDER]
   whole file up to 64 MB, its start first and the rest read after it; zoom changes the font), and details for folders and other files. It loads in the
   background, so browsing stays instant; quick selection changes only load the last one. Closing it
   (or F3 / Escape) switches it off; whether it's on, docked, its size and position are remembered.
-  It also plays videos (a paused frame saves as a picture), shows PDFs, Word, PowerPoint and Excel files, the folders and files in archives (ZIP, 7z, RAR, tar), certificates decoded (common name, expiry, serial, fingerprints), Outlook messages and 3MF models (a 3D view
+  It also plays videos (a paused frame saves as a picture) and music (MP3, FLAC, Ogg, WAV and more, and Amiga and PC tracker modules: ProTracker MOD, OctaMED, XM, S3M, IT and more; with its tags and an equaliser-style visualiser you can turn off), shows PDFs, Word, PowerPoint and Excel files, the folders and files in archives (ZIP, 7z, RAR, tar), certificates decoded (common name, expiry, serial, fingerprints), Outlook messages and 3MF models (a 3D view
   you can turn), turns pictures and saves them turned (JPEGs without re-encoding), and has word wrap and a find bar
   for text and an information popup with a picture's or video's details. Log files are coloured by level, and a
   level box (All, Fatal, Error, Warning, Info, Debug, Trace) shows only the lines at that level.

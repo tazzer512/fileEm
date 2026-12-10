@@ -3,6 +3,7 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "core/text.h"
 
@@ -29,6 +30,13 @@ const char* id(Category c) {
 
 namespace {
 
+/// The tracker formats libopenmpt plays (each one is in its list of extensions, tracker_test checks, but OctaMED's
+/// mmd0..mmd3, which it knows by their content), less those whose extension means something else more often (stp:
+/// STEP drawings, mus, fmt, ...).
+constexpr const char* kModules =
+    "mod m15 stk nst wow s3m xm it mptm mo3 med mmd0 mmd1 mmd2 mmd3 okt 669 amf ams dbm digi dmf dsm dsym far gdm "
+    "imf mdl mt2 mtm psm ptm stm stx ult umx symmod";
+
 const std::unordered_map<std::string, Category>& by_extension() {
     static const std::unordered_map<std::string, Category> map = [] {
         std::unordered_map<std::string, Category> m;
@@ -43,6 +51,7 @@ const std::unordered_map<std::string, Category>& by_extension() {
             "jpg jpeg png gif bmp webp svg tif tiff ico heic heif raw cr2 cr3 nef nrw arw srf sr2 dng pef orf "
             "rw2 raf srw erf kdc dcr 3fr mef mos iiq rwl psd xcf avif jp2 j2k j2c jpc jpf jpx ppm pgm pbm pnm");
         reg(Category::Audio, "mp3 wav flac ogg oga m4a aac wma opus mid midi aiff");
+        reg(Category::Audio, kModules);  // C++ only: played as modules
         reg(Category::Video, "mp4 mkv avi mov wmv webm m4v mpg mpeg flv 3gp ts");
         reg(Category::Archive, "zip rar 7z tar gz tgz bz2 xz zst lz lzma cab iso jar war");
         reg(Category::Pdf, "pdf");
@@ -92,6 +101,38 @@ std::string description(std::string_view ext, Category cat) {
     }
     const std::string upper = text::to_upper(ext);
     return cat == Category::File ? upper + " File" : upper + " " + info(cat).label;
+}
+
+bool is_module(std::string_view ext) {
+    static const std::unordered_set<std::string> set = [] {
+        std::unordered_set<std::string> m;
+        std::istringstream in(kModules);
+        std::string e;
+        while (in >> e) {
+            m.insert(e);
+        }
+        return m;
+    }();
+    return set.count(std::string(ext)) != 0;
+}
+
+std::vector<std::string> module_extensions() {
+    std::vector<std::string> out;
+    std::istringstream in(kModules);
+    std::string e;
+    while (in >> e) {
+        out.push_back(e);
+    }
+    return out;
+}
+
+std::string module_prefix(std::string_view name) {
+    const auto dot = name.find('.');
+    if (dot == std::string_view::npos || dot + 1 >= name.size()) {
+        return "";
+    }
+    const std::string prefix = text::to_lower(name.substr(0, dot));
+    return prefix == "mod" || prefix == "med" || prefix == "okt" ? prefix : "";
 }
 
 }  // namespace fileem::file_types

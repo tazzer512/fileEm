@@ -32,6 +32,7 @@ add_library(fileem_core STATIC
     places.cpp
     preview_text.cpp
     preview_lines.cpp
+    spectrum.cpp
     syntax.cpp
     archive_tree.cpp
     base64.cpp

@@ -17,7 +17,8 @@ macOS build (after M16, see "macOS" below) is only built and tested in CI, and n
 - CMake 3.28+, Ninja, a C++20 compiler: GCC 13+ or Clang 17+ (Linux), Apple Clang (macOS).
 - Qt 6.8 or newer (Core, Widgets, Multimedia with its FFmpeg plugin, for video in the preview; Shader Tools at build
   time only, for the 3D view's shaders). Catch2 v3, minizip-ng, zlib-ng, OpenJPEG, libarchive, xz (liblzma), zlib,
-  bzip2 and yaml-cpp (0.8.0, `cmake/YamlCpp.cmake`, for the preview's YAML check) are fetched by CMake at pinned tags (needs network and git on the first configure; no system zlib, bzip2,
+  bzip2, yaml-cpp (0.8.0, `cmake/YamlCpp.cmake`, for the preview's YAML check) and libopenmpt (0.8.9,
+  `cmake/Libopenmpt.cmake`, a release tarball pinned by its hash, for tracker modules) are fetched by CMake at pinned tags (needs network and git on the first configure; no system zlib, bzip2,
   minizip, libarchive or liblzma headers are used). libarchive's configure checks add about 3 minutes to a first configure.
 - **Qt without sudo** (Linux): `pip install aqtinstall`, then
   `aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtmultimedia qtpdf qtshadertools -O ~/Qt` (to add the modules to
@@ -284,7 +285,7 @@ mkdir -p build/fuzz-work/psd && build/linux-fuzz/tests/fuzz/fuzz_psd build/fuzz-
     -max_total_time=300 -rss_limit_mb=4096 -timeout=20
 ```
 
-(`fuzz_raw`, `fuzz_netpbm`, `fuzz_jpeg2000` the same; the first folder is the working corpus libFuzzer grows.)
+(`fuzz_raw`, `fuzz_netpbm`, `fuzz_jpeg2000`, `fuzz_tracker` the same; the first folder is the working corpus libFuzzer grows.)
 M5 run (2026-11-16, clang 18, 300 s per target, libFuzzer, ASan + UBSan, seed corpus from `fuzz_seeds`): psd 702,721 runs, raw 3,158,599, netpbm 1,579,227, jpeg2000 5,253 (OpenJPEG decodes at ~17 runs/s); no crash, leak, timeout or out-of-memory. `-fsanitize=function` is off in the preset: it flags OpenJPEG's own function-pointer casts, which are benign. Crash inputs land in the current folder as `crash-*`; replay one with `fuzz_psd <file>`.
 `fuzz_text_check` (the preview's checks and formatters; the first byte picks JSON, XML, YAML or properties; a format
 that works must check clean), 2026-12-07: it found two bugs, both fixed with regression tests in `text_check_test` —
@@ -577,6 +578,39 @@ Showing the window hands the activation back to the main window and keys pressed
   needs (it also pulls in Qt Quick and QML: the Linux dist folder grows to about 112 MB); macdeployqt adds them on
   macOS. Tests play a Motion-JPEG AVI that `fixtures::mjpeg_avi` writes (one colour per frame), so no video files and
   no encoder are needed.
+- **Music (C++ only, asked for 2026-12-10)**: the Audio category but MIDI (`mp3 flac ogg oga opus wav m4a aac wma
+  aiff`) is `preview::Kind::Audio`, played by `ui/audio_view` (a page of the pane's stack, `PreviewPane::Content::Audio`):
+  `QMediaPlayer` as for videos, no load job, opened paused. It shows the cover picture (if the file has one), the title
+  (else the file's name) and "artist · album · year", the visualiser, and a bar with Play / Pause, the position slider,
+  the time, Mute and the visualiser button (`preview-audio-visualiser`). The **visualiser** is an equaliser-style
+  spectrum (`ui/spectrum_view` over the toolkit-free `core/spectrum`): the samples the player plays come through a
+  `QAudioBufferOutput` (Qt 6.8), are mixed to mono into a 2048-frame window, Hann-windowed and FFT'd into 32 bands spaced
+  on a log scale from 40 Hz to 16 kHz on a 60 dB scale; bars jump up and fall back, peak caps hold 0.6 s. Its timer
+  runs only while it is shown and something moves; turned off (session `preview.visualiser`, on by default, kept for
+  the next file and start) it is hidden and analyses nothing. The information button shows title, artist, album, year,
+  genre, track, duration, codec, bit rate, sample rate and channels (`img::info::describe_audio`; rate and channels come
+  from the samples, so after playing starts). Known gap: Qt's player drops a date tag that is a bare year ("1987").
+  Tests: `spectrum_test`, `preview_pane_test` (`[audio]`), `rotate_test` (`describe_audio`); they play WAVs that
+  `fixtures::wav` writes, silently: `AudioView::set_silent_for_tests` (in `qt_app()` and the BDD runner) gives the
+  player no audio output, so nothing is heard and no sound device is needed. Coming: C64 SID tunes (libsidplayfp).
+- **Tracker modules (C++ only, asked for 2026-12-10)**: ProTracker MOD, OctaMED (`med`, `mmd0`..`mmd3`), Scream
+  Tracker, Fasttracker, Impulse Tracker, Oktalyzer and the other formats in `file_types::is_module` (all in libopenmpt's
+  list, tested; left out where the extension usually means something else, like `stp`) are Audio files and
+  `preview::Kind::Module`; so is an Amiga-style name, `MOD.name`, `MED.name` or `OKT.name` (`file_types::module_prefix`,
+  only when the extension says nothing else). They play in the same music view. libopenmpt 0.8.9 (BSD) is fetched as
+  its release source and built as our static `fileem_libopenmpt` (`cmake/Libopenmpt.cmake`, URL + SHA-256; none of its
+  optional libraries, so MO3's MP3/Vorbis samples play silent and J2B isn't read). `img/tracker` wraps it toolkit-free:
+  the load job reads the file (at most 64 MB) and parses it there, never on the UI thread; a module that isn't one says
+  "Cannot play this module: …". `ui/module_player` plays it: a thread of its own renders 32-bit float stereo at 48 kHz
+  up to half a second ahead (a module with many channels never stalls the UI), and a 15 ms timer on the UI thread
+  pushes it to a `QAudioSink` (250 ms buffer). The position is what the sink has played (`processedUSecs`), and the
+  samples go to the visualiser when they are heard, not when rendered. It plays once to its end (Play starts it again).
+  The heading is the module's title (else the name) with "artist · format · year"; the information adds Format, Tracker,
+  Channels (the module's), Patterns, Instruments, Samples and Subsongs ("MOD · 0:03 · 4 channels · 2.1 KB"). Silent
+  (tests, or no sound device that takes float samples): a clock consumes the samples in real time instead. Tests:
+  `tracker_test` (`fixtures::protracker_mod` and `fixtures::octamed_mmd0` write tiny modules: a looping square wave;
+  facts, length, seek, refusals, cut-short files) and `preview_pane_test` (`[module]`); the sink itself is only
+  exercised by the hidden `[.sound]` test, run by hand on a machine with a sound device (it plays muted).
 - **Text tools (C++ only)**: a word wrap button (`preview-wrap`, off by default, kept for the next file) and a find
   bar (`preview-find`: every match marked, Enter / Shift+Enter step round, Escape closes; it stays on for the next text
   file without taking the focus from the list).

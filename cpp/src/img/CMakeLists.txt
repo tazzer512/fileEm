@@ -1,4 +1,6 @@
 include("${CMAKE_SOURCE_DIR}/cmake/OpenJPEG.cmake")
+# tracker modules (img/tracker, C++ only)
+include("${CMAKE_SOURCE_DIR}/cmake/Libopenmpt.cmake")
 
 add_library(fileem_img STATIC
     decode.cpp
@@ -11,9 +13,10 @@ add_library(fileem_img STATIC
     info.cpp
     rotate.cpp
     source.cpp
-    thumbs.cpp)
+    thumbs.cpp
+    tracker.cpp)
 target_include_directories(fileem_img PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
-target_link_libraries(fileem_img PUBLIC fileem_core PRIVATE fileem_openjpeg)
+target_link_libraries(fileem_img PUBLIC fileem_core PRIVATE fileem_openjpeg fileem_libopenmpt)
 fileem_warnings(fileem_img)
 
 # The adapter for PNG/JPEG/GIF/BMP and friends: QImageReader behind img::CommonDecoder.

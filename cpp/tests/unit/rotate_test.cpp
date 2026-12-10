@@ -505,3 +505,56 @@ TEST_CASE("a video's information: a summary with its length, and its facts", "[i
     facts.frame_rate = 25;
     CHECK(img::info::describe_video(e, facts).rows[2].value == "25 frames per second");
 }
+
+TEST_CASE("a music file's information: a summary with its length and bit rate, and its tags", "[img][info]") {
+    testing::qt_app();
+    TempDir tmp;
+    const fs::path p = tmp.path() / "Song.MP3";
+    write_file(p, Bytes(2048, 0));
+    const FileEntry e = FileEntry::read(p);
+    img::info::AudioFacts facts;
+    facts.title = "Lux Aeterna";
+    facts.artist = "Clint Mansell";
+    facts.album = "Requiem";
+    facts.genre = "Soundtrack";
+    facts.year = 2000;
+    facts.track = 7;
+    facts.duration_ms = 220000;
+    facts.codec = "MP3";
+    facts.bit_rate = 320000;
+    facts.sample_rate = 44100;
+    facts.channels = 2;
+    const img::info::Info info = img::info::describe_audio(e, facts);
+    CHECK(info.summary == "MP3 · 3:40 · 320 kbit/s · 2.00 KB");
+    std::map<std::string, std::string> rows;
+    for (const auto& r : info.rows) {
+        rows[r.label] = r.value;
+    }
+    CHECK(info.rows.front().label == "Title");
+    CHECK(rows["Title"] == "Lux Aeterna");
+    CHECK(rows["Artist"] == "Clint Mansell");
+    CHECK(rows["Album"] == "Requiem");
+    CHECK(rows["Year"] == "2000");
+    CHECK(rows["Genre"] == "Soundtrack");
+    CHECK(rows["Track"] == "7");
+    CHECK(rows["Duration"] == "3:40");
+    CHECK(rows["Audio codec"] == "MP3");
+    CHECK(rows["Bit rate"] == "320 kbit/s");
+    CHECK(rows["Sample rate"] == "44.1 kHz");
+    CHECK(rows["Channels"] == "Stereo");
+    CHECK(rows.count("Folder") == 1);
+    facts.sample_rate = 48000;
+    facts.channels = 1;
+    rows.clear();
+    for (const auto& r : img::info::describe_audio(e, facts).rows) {
+        rows[r.label] = r.value;
+    }
+    CHECK(rows["Sample rate"] == "48 kHz");
+    CHECK(rows["Channels"] == "Mono");
+    facts.channels = 6;
+    CHECK(img::info::describe_audio(e, facts).rows[10].value == "6 channels");
+    // nothing known yet: the file's own facts only
+    const img::info::Info bare = img::info::describe_audio(e, {});
+    CHECK(bare.summary == "MP3 · 2.00 KB");
+    CHECK(bare.rows.front().label == "Type");
+}

@@ -144,4 +144,62 @@ Info describe_video(const FileEntry& entry, const VideoFacts& facts) {
     return out;
 }
 
+Info describe_audio(const FileEntry& entry, const AudioFacts& facts) {
+    Info out;
+    std::string ext = entry.extension();
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const auto add = [&out](const char* label, const std::string& value) {
+        if (!value.empty()) {
+            out.rows.push_back({label, value});
+        }
+    };
+    add("Title", facts.title);
+    add("Artist", facts.artist);
+    add("Album", facts.album);
+    add("Year", facts.year > 0 ? std::to_string(facts.year) : std::string());
+    add("Genre", facts.genre);
+    add("Track", facts.track > 0 ? std::to_string(facts.track) : std::string());
+    const std::string duration = facts.duration_ms > 0 ? clock(facts.duration_ms) : std::string();
+    add("Duration", duration);
+    add("Audio codec", facts.codec);
+    const std::string bit_rate = facts.bit_rate > 0 ? std::to_string((facts.bit_rate + 500) / 1000) + " kbit/s" : std::string();
+    add("Bit rate", bit_rate);
+    if (facts.sample_rate > 0) {
+        char buf[32];  // never a locale's comma: 44.1 kHz, 48 kHz
+        std::string khz(buf, std::to_chars(buf, buf + sizeof buf, facts.sample_rate / 1000.0, std::chars_format::fixed, 1).ptr);
+        if (khz.ends_with(".0")) {
+            khz.resize(khz.size() - 2);
+        }
+        add("Sample rate", khz + " kHz");
+    }
+    add("Channels", facts.channels == 1   ? std::string("Mono")
+                    : facts.channels == 2 ? std::string("Stereo")
+                    : facts.channels > 2  ? std::to_string(facts.channels) + " channels"
+                                          : std::string());
+    // a tracker module (C++ only)
+    const auto count = [](int n) { return n > 0 ? std::to_string(n) : std::string(); };
+    add("Format", facts.format);
+    add("Tracker", facts.tracker);
+    add("Channels", count(facts.tracks));
+    add("Patterns", count(facts.patterns));
+    add("Instruments", count(facts.instruments));
+    add("Samples", count(facts.samples));
+    add("Subsongs", facts.subsongs > 1 ? std::to_string(facts.subsongs) : std::string());
+    const std::string tracks = facts.tracks == 1  ? std::string("1 channel")
+                               : facts.tracks > 1 ? std::to_string(facts.tracks) + " channels"
+                                                  : std::string();
+    for (const std::string& part : {format_name(ext), duration, bit_rate, tracks, formats::size(entry.size())}) {
+        if (!part.empty()) {
+            out.summary += (out.summary.empty() ? "" : " · ") + part;
+        }
+    }
+    out.rows.push_back({"Type", file_types::description(ext, file_types::category(ext, false))});
+    out.rows.push_back({"File size", formats::size_with_exact(entry.size())});
+    if (entry.modified()) {
+        out.rows.push_back({"Modified", formats::date_long(entry.modified())});
+    }
+    out.rows.push_back({"Folder", fs_util::to_utf8(entry.path().parent_path())});
+    return out;
+}
+
 }  // namespace fileem::img::info

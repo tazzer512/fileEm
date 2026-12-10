@@ -41,12 +41,14 @@
 #include "img/decode.h"
 #include "img/info.h"
 #include "img/qt_rotate.h"
+#include "img/tracker.h"
 #include "ops/io_error.h"
 #include "ops/rewrite.h"
 #include "ui/dialogs.h"
 #include "ui/keep_above.h"
 #include "ui/qt_text.h"
 #include "ui/model_view.h"
+#include "ui/audio_view.h"
 #include "ui/video_view.h"
 
 namespace fileem::ui {
@@ -83,6 +85,7 @@ struct Loaded {
     std::shared_ptr<const model3mf::Scene> scene;  // a 3D model for the graphics card's view
     std::string html;      // a Word, PowerPoint or Excel document's rich text (its plain text is `text`)
     bool certificate = false;  // `html` is a certificate's details (C++ only)
+    std::unique_ptr<tracker::Module> module;  // a tracker module, parsed (C++ only); why_not says why not
 };
 
 /// What an Office document is called in messages: "A Word document", "A PowerPoint presentation", "An Excel workbook".
@@ -307,6 +310,11 @@ PreviewWindow::PreviewWindow(Services& services, QWidget* owner, DockHost host)
     connect(pane_, &PreviewPane::close_clicked, this, [this] { set_enabled(false); });
     connect(pane_, &PreviewPane::save_clicked, this, &PreviewWindow::save_rotation);
     connect(pane_, &PreviewPane::video_facts_changed, this, &PreviewWindow::show_video_info);
+    connect(pane_, &PreviewPane::audio_facts_changed, this, &PreviewWindow::show_audio_info);
+    // the music visualiser (C++ only): on or off for every file, and the next time the app starts
+    pane_->audio()->set_visualiser(s.get_bool("preview.visualiser", true));
+    connect(pane_, &PreviewPane::visualiser_changed, this,
+            [this](bool on) { services_.session->put_bool("preview.visualiser", on); });
     connect(pane_, &PreviewPane::save_frame_clicked, this, &PreviewWindow::save_frame);
     connect(pane_, &PreviewPane::text_save_clicked, this, &PreviewWindow::save_text);
     // an edit ended: follow the selection again (it may have moved while the edited file stayed)
@@ -327,6 +335,12 @@ PreviewWindow::PreviewWindow(Services& services, QWidget* owner, DockHost host)
         if (shown_ && kind_ == preview::Kind::Video) {
             const FileEntry e = *shown_;
             show_info(e, "Cannot play this video: " + utf8(error));
+        }
+    });
+    connect(pane_, &PreviewPane::audio_failed, this, [this](const QString& error) {
+        if (shown_ && kind_ == preview::Kind::Audio) {
+            const FileEntry e = *shown_;
+            show_info(e, "Cannot play this file: " + utf8(error));
         }
     });
 
@@ -627,6 +641,9 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
     if (!e.is_directory() && x509::is_certificate_file(e.extension())) {
         kind = preview::Kind::Certificate;  // decoded when it holds a certificate (C++ only)
     }
+    if (kind == preview::Kind::Other && !e.is_directory() && !file_types::module_prefix(e.name()).empty()) {
+        kind = preview::Kind::Module;  // an Amiga-style name: "MOD.Klisje" (C++ only)
+    }
     kind_ = kind;
     if (kind == preview::Kind::Folder) {
         pane_->show_message(qstr(e.name() + "\nFolder"));
@@ -636,6 +653,12 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
         // the player opens and decodes the file on its own threads; the facts fill in as they arrive
         pane_->show_video(QUrl::fromLocalFile(qstr(fs_util::to_utf8(e.path()))));
         show_video_info();
+        return;
+    }
+    if (kind == preview::Kind::Audio) {
+        // like a video: the player reads the file on its own threads (C++ only)
+        pane_->show_audio(QUrl::fromLocalFile(qstr(fs_util::to_utf8(e.path()))), qstr(e.name()));
+        show_audio_info();
         return;
     }
     pane_->show_message(QStringLiteral("Loading…"));
@@ -654,15 +677,28 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
     const bool word = kind == preview::Kind::Office;  // Word, PowerPoint or Excel
     const bool archive = kind == preview::Kind::Archive;
     const bool certificate = kind == preview::Kind::Certificate;
+    const bool module = kind == preview::Kind::Module;
     const bool gpu = !ModelView::gpu_failed();  // read here: the job never reads UI state
     const int side = pv::decode_side(kind);
     load_ = services_.jobs.io(
-        [path, picture, pdf, mail, model3d, word, archive, certificate, gpu, side, e,
+        [path, picture, pdf, mail, model3d, word, archive, certificate, module, gpu, side, e,
          hook = std::move(hook)](std::stop_token stop) -> Loaded {
             if (hook) {
                 hook(path, stop);
             }
             Loaded out;
+            if (module) {
+                // read and parsed here, never on the UI thread (C++ only); the pane's player renders it on a thread
+                const auto file = read_whole(path, tracker::MAX_MODULE_BYTES, stop);
+                if (!file) {
+                    out.why_not = "the file is too big for a module";
+                } else {
+                    const auto bytes = std::span(reinterpret_cast<const std::uint8_t*>(file->constData()),
+                                                 static_cast<std::size_t>(file->size()));
+                    out.module = tracker::Module::load(bytes, out.why_not);
+                }
+                return out;
+            }
             if (certificate) {
                 // a certificate's details, its text (PEM) a click away; what holds none shows as text
                 if (const auto file = read_whole(path, kMaxCertificateBytes, stop)) {
@@ -725,12 +761,19 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
             }
             return out;
         },
-        [this, gen, e, kind, picture, pdf, mail, model3d, archive](Loaded loaded) {
+        [this, gen, e, kind, picture, pdf, mail, model3d, archive, module](Loaded loaded) {
             if (!generation_.is_current(gen)) {
                 return;
             }
             loading_ = false;
-            if (model3d) {
+            if (module) {
+                if (loaded.module) {
+                    pane_->show_module(std::move(loaded.module), qstr(e.name()));
+                    show_audio_info();
+                } else {
+                    show_info(e, "Cannot play this module: " + loaded.why_not + ".");
+                }
+            } else if (model3d) {
                 if (loaded.scene) {
                     pane_->show_model(loaded.scene);
                     pane_->set_info(qstr(loaded.info.summary), qt_rows(loaded.info));
@@ -817,6 +860,15 @@ void PreviewWindow::show_video_info() {
         return;
     }
     const img::info::Info info = img::info::describe_video(*shown_, pane_->video()->facts());
+    pane_->set_info(qstr(info.summary), qt_rows(info));
+}
+
+void PreviewWindow::show_audio_info() {
+    if (!shown_ || (kind_ != preview::Kind::Audio && kind_ != preview::Kind::Module) ||
+        pane_->content() != PreviewPane::Content::Audio) {
+        return;
+    }
+    const img::info::Info info = img::info::describe_audio(*shown_, pane_->audio()->facts());
     pane_->set_info(qstr(info.summary), qt_rows(info));
 }
 

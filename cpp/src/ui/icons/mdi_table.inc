@@ -35,6 +35,7 @@
 {"mdi2d-dock-window", 0xF10AC},
 {"mdi2d-download", 0xF01DA},
 {"mdi2e-eject", 0xF01EA},
+{"mdi2e-equalizer", 0xF0EA2},
 {"mdi2e-eye", 0xF0208},
 {"mdi2f-file-code", 0xF022E},
 {"mdi2f-file-document", 0xF0219},
