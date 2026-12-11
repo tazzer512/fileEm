@@ -1,6 +1,6 @@
 #pragma once
-// Small image files for tests and fuzz seeds (ports of RawFixtures, the Rust fixtures and the PSD
-// writer of PsdReaderTest): TIFF structures (CR2, NEF, RW2 ...), CR3 boxes, RAF headers, Photoshop
+// Small image files for tests and fuzz seeds (RAW fixtures and a small PSD
+// writer): TIFF structures (CR2, NEF, RW2 ...), CR3 boxes, RAF headers, Photoshop
 // documents, Netpbm files, pictures with lying headers. No Qt; real JPEGs come from fixtures_qt.h.
 #include <cstdint>
 #include <functional>

@@ -1,5 +1,5 @@
 #pragma once
-// The preview's interactive 3D view of a 3MF model (C++ only): drawn on the graphics card through Qt's RHI
+// The preview's interactive 3D view of a 3MF model: drawn on the graphics card through Qt's RHI
 // (Direct3D 11 on Windows, Metal on macOS, OpenGL on Linux). Drag to turn, wheel to zoom towards the cursor,
 // right / middle drag (or Shift + drag) to pan, double-click to see it whole again. The camera is
 // core/orbit_camera; the geometry is model3mf::Scene, baked off the UI thread. When the graphics card can't be

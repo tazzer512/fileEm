@@ -1,4 +1,4 @@
-// Tests of the tab history (Java FileTab.pushHistory / back / forward).
+// Tests of the tab history.
 #include "core/nav_history.h"
 
 #include <catch2/catch_test_macros.hpp>

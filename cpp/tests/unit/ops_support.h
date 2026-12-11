@@ -1,5 +1,5 @@
 #pragma once
-// Helpers shared by the file operation tests (the private helpers of FileOperationTest.java).
+// Helpers shared by the file operation tests.
 
 #include <algorithm>
 #include <atomic>

@@ -283,7 +283,7 @@ TEST_CASE("a right click in the grid selects the item under it, keeps a multi-se
     CHECK(f.selected().empty());
 }
 
-TEST_CASE("the item sizes of a tab come back from the session in the Java format", "[ui][qt][views]") {
+TEST_CASE("the item sizes of a tab come back from the session", "[ui][qt][views]") {
     Fixture f;
     write(f.dir / "a.txt");
     f.start();
@@ -303,7 +303,7 @@ TEST_CASE("the item sizes of a tab come back from the session in the Java format
     CHECK(f.grid().icon_px() == view::icon_size(Mode::Tiles, 1.5));
 }
 
-TEST_CASE("a session written by Java with a damaged size is read as far as it makes sense", "[ui][qt][views]") {
+TEST_CASE("a session with a damaged size is read as far as it makes sense", "[ui][qt][views]") {
     Fixture f;
     write(f.dir / "a.txt");
     {
@@ -582,7 +582,7 @@ TEST_CASE("Ctrl+Shift+1..8 pick the views as shortcuts, from any focus, and noth
     CHECK(f.tab()->view_mode() == Mode::Tiles);
     f.key(Qt::Key_8, cs);
     CHECK(f.tab()->view_mode() == Mode::Content);
-    // from a text field too, as in Java
+    // from a text field too
     f.tab()->focus_filter();
     f.key(Qt::Key_5, cs);
     CHECK(f.tab()->view_mode() == Mode::List);
@@ -749,7 +749,7 @@ TEST_CASE("thumbnails are kept premultiplied, and the files without a picture ar
 }
 
 TEST_CASE("the macOS keys: Cmd+Down opens, Cmd+Up goes up, only on macOS", "[ui][qt][keys]") {
-    // Java's MainWindow.onKey (mac && shortcut && DOWN / UP); Qt's Control is the Cmd key on macOS
+    // Finder's Cmd+Down / Cmd+Up; Qt's Control is the Cmd key on macOS
     Fixture f;
     write(f.dir / "sub" / "inner.txt");
     f.start();
@@ -798,7 +798,7 @@ TEST_CASE("the macOS keys: the Ctrl key moves the focus and marks, as Ctrl does 
     CHECK(f.selected() == Names{"a.txt", "b.txt", "c.txt"});
 }
 
-TEST_CASE("the Details columns fit a narrower list and grow back to their saved widths (C++ only)",
+TEST_CASE("the Details columns fit a narrower list and grow back to their saved widths",
           "[ui][qt][views]") {
     using columns::Column;
     Fixture f;

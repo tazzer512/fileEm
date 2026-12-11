@@ -1,4 +1,4 @@
-// Steps of spec/features/ui/preview_documents_and_tools.feature (C++ only, 2026-12-08): the log level box, the rotate
+// Steps of spec/features/ui/preview_documents_and_tools.feature (2026-12-08): the log level box, the rotate
 // buttons, Office files, archives and certificates in the preview, the Tools menu's Base64 tool, Tab from the preview.
 #include <QApplication>
 #include <QComboBox>

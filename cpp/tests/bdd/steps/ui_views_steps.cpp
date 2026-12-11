@@ -256,7 +256,7 @@ const fileem::bdd::Step bar_order("the tab's bar holds {string} from left to rig
     for (const auto& p : parts) {
         got.push_back(p.second);
     }
-    // C++ only: the filter box sits right after the address bar, left of the view and sort buttons (CPP.md, M11)
+    // the filter box sits right after the address bar, left of the view and sort buttons (CPP.md, M11)
     std::vector<std::string> want = split_names(a.str(0));
     if (const auto f = std::find(want.begin(), want.end(), "filter"); f != want.end()) {
         want.erase(f);
@@ -277,7 +277,7 @@ const fileem::bdd::Step filter_width("the filter box is between {int}% and {int}
                                          probe.ensurePolished();
                                          const double ratio = w.app().tab().filter()->width() /
                                                               static_cast<double>(probe.sizeHint().width());
-                                         // C++ only: the box is 136.5% of a default field instead of Java's 70%
+                                         // the box is 136.5% of a default field instead of the old 70%
                                          // (CPP.md, M11), so the scenario's range is scaled by 136.5 / 70
                                          constexpr double cpp_scale = 1.365 / 0.7;
                                          expect(ratio * 100 > a.integer(0) * cpp_scale &&

@@ -1,7 +1,6 @@
-// The progress window and the Properties window (Java ProgressWindow / OperationUi.askInProgressRow /
-// PropertiesDialog). The scenarios in spec/features/ui/clipboard_and_progress.feature drive the same
-// code through the main window; these cover what needs a second side or tab there (M8) and the
-// details (several questions, "for all", Escape with two rows).
+// The progress window and the Properties window. The scenarios in spec/features/ui/clipboard_and_progress.feature drive
+// the same code through the main window; these cover what needs a second side or tab there (M8) and the details
+// (several questions, "for all", Escape with two rows).
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDialogButtonBox>

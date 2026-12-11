@@ -1,4 +1,4 @@
-// Tests of the Details columns and their session state (Java FileTable.restoreColumns / saveSort).
+// Tests of the Details columns and their session state.
 #include "core/columns.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -99,7 +99,7 @@ int sum(const std::vector<int>& ws) {
 
 }  // namespace
 
-TEST_CASE("fitting the columns to the list's width (C++ only)", "[columns]") {
+TEST_CASE("fitting the columns to the list's width", "[columns]") {
     using columns::fit;
     const std::vector<int> saved{300, 95, 140, 165};  // the defaults: 700 px
 

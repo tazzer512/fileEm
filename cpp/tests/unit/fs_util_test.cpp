@@ -1,4 +1,4 @@
-// Port of FsUtilTest (its Windows-only tests are not ported: the C++ app runs on Linux and macOS only).
+// Name helpers: unique names, name checks, matching, hidden files (Linux and macOS rules).
 #include "core/fs_util.h"
 
 #include <catch2/catch_test_macros.hpp>

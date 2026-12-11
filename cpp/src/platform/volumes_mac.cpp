@@ -1,4 +1,4 @@
-// macOS: the entries of /Volumes (Java's Volumes.mac()), statfs for file system types, statvfs for
+// macOS: the entries of /Volumes, statfs for file system types, statvfs for
 // space, diskutil to eject.
 #include <sys/mount.h>
 #include <sys/param.h>
@@ -32,7 +32,7 @@ std::vector<Volume> list_system(StoreLookup& lookup) {
         std::error_code real_ec;
         const fs::path real = fs::canonical(it->path(), real_ec);
         if (real_ec) {
-            continue;  // a stale mount point: Java skips what it can't resolve
+            continue;  // a stale mount point: skip what can't be resolved
         }
         e.boot = real == fs::path("/");
         if (!e.boot) {

@@ -1,5 +1,5 @@
 #pragma once
-// Background work with results delivered on the UI thread (port of util/Bg). One std::jthread per
+// Background work with results delivered on the UI thread. One std::jthread per
 // I/O job, so a hung network mount never delays another job; one dedicated thread per file
 // operation. Cancelling (stop_token) drops the result: a cancelled job never calls back.
 
@@ -20,7 +20,7 @@
 
 namespace fileem {
 
-/// Thrown by check_cancelled; the job swallows it (Java: CancellationException).
+/// Thrown by check_cancelled; the job swallows it.
 struct Cancelled {};
 
 /// Throws Cancelled when the job was cancelled: call it in long loops (Bg.checkInterrupted).
@@ -56,7 +56,7 @@ private:
 };
 
 /// A counter that makes stale async results recognisable: take `next()` when starting a load, and
-/// ignore a result whose number is no longer `current()` (Java's loadGeneration / revealToken).
+/// ignore a result whose number is no longer `current()`.
 class Generation {
 public:
     std::uint64_t next() { return ++value_; }

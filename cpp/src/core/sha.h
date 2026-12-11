@@ -1,5 +1,5 @@
 #pragma once
-// SHA-1 and SHA-256 (FIPS 180-4), for certificate fingerprints in the preview (C++ only). Not for security decisions:
+// SHA-1 and SHA-256 (FIPS 180-4), for certificate fingerprints in the preview. Not for security decisions:
 // a fingerprint is shown for people to compare. Toolkit-free.
 
 #include <array>

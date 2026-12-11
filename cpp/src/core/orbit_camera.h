@@ -1,5 +1,5 @@
 #pragma once
-// The 3D view's camera (C++ only): it orbits a point (the target) on a sphere, Z up as in 3MF, with a perspective
+// The 3D view's camera: it orbits a point (the target) on a sphere, Z up as in 3MF, with a perspective
 // projection. Dragging turns it (yaw about Z, pitch up and down, never over the top), the wheel moves it nearer
 // towards the point under the cursor, and panning moves the target in the view's plane. No Qt: the matrices are
 // column-major floats in OpenGL's clip space (the view corrects them for its graphics API).

@@ -1,4 +1,4 @@
-// The preview's checks and formatters for JSON, XML, YAML and .properties (core/text_check, C++ only, asked for
+// The preview's checks and formatters for JSON, XML, YAML and .properties (core/text_check, asked for
 // 2026-12-07): the first problem's line and column, formatting with the file's own indentation, and formatting that
 // never changes what a file means.
 #include "core/text_check.h"
@@ -328,7 +328,7 @@ TEST_CASE("real files: the repository's own come out as they are, and formatting
         {Kind::Yaml, ".github/workflows/cpp.yml"},
         {Kind::Json, "cpp/CMakePresets.json"},
         {Kind::Json, "cpp/vcpkg.json"},
-        {Kind::Properties, "cpp/tests/data/java_session.properties"},
+        {Kind::Properties, "cpp/tests/data/sample_session.properties"},
     };
     for (const auto& [kind, rel] : files) {
         CAPTURE(rel);

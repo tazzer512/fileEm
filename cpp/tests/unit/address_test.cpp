@@ -1,4 +1,4 @@
-// Tests of the address bar's logic (port of AddressBar; the Rust address.rs tests).
+// Tests of the address bar's logic.
 #include "core/address.h"
 
 #include <catch2/catch_test_macros.hpp>

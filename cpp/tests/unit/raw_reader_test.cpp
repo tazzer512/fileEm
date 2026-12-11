@@ -1,4 +1,4 @@
-// Port of RawReaderTest (same test names) over the RawFixtures port; the embedded JPEGs are real
+// Camera raw previews, over the RAW fixtures; the embedded JPEGs are real
 // (Qt-encoded), and "the bytes are the whole JPEG" is checked by decoding them with Qt.
 #include <QImage>
 #include <catch2/catch_test_macros.hpp>

@@ -1,5 +1,5 @@
 // Steps of spec/features/ui/context_menus.feature (M9) and the file-menu steps of the second-side
-// scenario in ui/tabs_and_dual_pane.feature. Menus are read two ways, like the Java tests: the model
+// scenario in ui/tabs_and_dual_pane.feature. Menus are read two ways: the model
 // the window would show (`file_menu_items`, `tree_menu_items`: "the file menu offers ...", no popup) and
 // the menu a real right click opened (a QMenu).
 #include <QApplication>

@@ -1,4 +1,4 @@
-// Port of SearchHistoryTest.
+// The search history.
 #include "core/search_history.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -58,7 +58,7 @@ TEST_CASE("survivesARestartThroughTheSession", "[search_history]") {
     CHECK(SearchHistory(*Session::load(file)).items() == Names{"b", "a"});
 }
 
-TEST_CASE("another key prefix keeps its own list: the Run command history (C++ only)", "[search_history]") {
+TEST_CASE("another key prefix keeps its own list: the Run command history", "[search_history]") {
     TempDir dir;
     auto session = Session::load(dir / "s.properties");
     SearchHistory search(*session);

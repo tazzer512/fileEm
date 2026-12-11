@@ -1,8 +1,8 @@
 #pragma once
-// JPEG 2000 (.jp2, .j2k and the other variants) with OpenJPEG (the Java app used jai-imageio). The
+// JPEG 2000 (.jp2, .j2k and the other variants) with OpenJPEG. The
 // format stores the picture at several resolutions, each half the next; decoding the smallest one
-// at least the asked size skips most of the work. Grey images keep their stored values (Java's
-// getRGB brightened them).
+// at least the asked size skips most of the work. Grey images keep their stored values (not
+// brightened).
 #include <filesystem>
 #include <optional>
 #include <string_view>

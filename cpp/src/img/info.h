@@ -40,7 +40,7 @@ struct VideoFacts {
 /// duration, frame rate, codecs, type, size, modified, folder).
 Info describe_video(const FileEntry& entry, const VideoFacts& facts);
 
-/// What the player found out about a music file (zero / empty when unknown; C++ only).
+/// What the player found out about a music file (zero / empty when unknown).
 struct AudioFacts {
     std::string title;
     std::string artist;
@@ -53,7 +53,7 @@ struct AudioFacts {
     int bit_rate = 0;  ///< bits a second
     int sample_rate = 0;
     int channels = 0;
-    // a tracker module's (C++ only; 0 or empty for other music)
+    // a tracker module's (0 or empty for other music)
     std::string format;   ///< "ProTracker MOD", "OctaMED" ...
     std::string tracker;  ///< the program that saved it
     int tracks = 0;       ///< the module's channels
@@ -61,7 +61,7 @@ struct AudioFacts {
     int instruments = 0;
     int samples = 0;
     int subsongs = 0;     ///< songs in the file (a module's subsongs, a SID tune's songs)
-    // a C64 SID tune's (C++ only)
+    // a C64 SID tune's
     std::string released;  ///< "1986 Thalamus"
     std::string chip;      ///< "MOS 6581"
     std::string clock;     ///< "PAL"

@@ -1,4 +1,4 @@
-// Port of FormatsTest (the digit group separator is fixed to the US one).
+// Sizes, counts and dates as text (the digit group separator is fixed to the US one).
 #include "core/formats.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -21,7 +21,7 @@ TEST_CASE("sizesUseBinaryUnitsWithThreeSignificantDigits", "[formats]") {
     CHECK(formats::size(std::numeric_limits<std::int64_t>::max()) == "8.00 EB");
 }
 
-TEST_CASE("sizes round half up like Java's String.format", "[formats]") {
+TEST_CASE("sizes round half up, not to even", "[formats]") {
     CHECK(formats::size(1152) == "1.13 KB");  // 1.125 exactly
     CHECK(formats::size(10 * 1024 + 51) == "10.0 KB");
     CHECK(formats::size(102 * 1024 - 1) == "102 KB");  // 101.999 rounds up to 102

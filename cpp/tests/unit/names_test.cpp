@@ -1,4 +1,4 @@
-// Port of the Rust names.rs tests: rename never replaces, case-only renames, new items.
+// Names: rename never replaces, case-only renames, new items.
 #include "ops/names.h"
 
 #include <catch2/catch_test_macros.hpp>

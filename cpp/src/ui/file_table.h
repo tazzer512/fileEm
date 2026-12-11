@@ -1,5 +1,5 @@
 #pragma once
-// The Details view of a tab (port of FileTable): the list of files with its columns. Columns can
+// The Details view of a tab: the list of files with its columns. Columns can
 // be turned on and off, moved and resized, the header sorts, and all of it is remembered in the
 // session. Typing a name's first letters finds it.
 
@@ -134,7 +134,7 @@ protected:
 
 private:
     void apply_layout();
-    /// Fits the shown columns to the list's width (`columns::fit`, C++ only): on every resize of the list, when the
+    /// Fits the shown columns to the list's width (`columns::fit`): on every resize of the list, when the
     /// layout is applied and when a column is shown or hidden. The saved widths stay; a column the user drags keeps
     /// the width it was dragged to (the list may scroll sideways) until the list is resized.
     void fit_columns();

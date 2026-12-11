@@ -1,5 +1,5 @@
 #pragma once
-// Music that fileEm renders itself, sample by sample (C++ only): tracker modules (img/tracker) and C64 SID tunes
+// Music that fileEm renders itself, sample by sample: tracker modules (img/tracker) and C64 SID tunes
 // (img/sid). ui/module_player plays any of them. Toolkit-free; not thread-safe: one thread uses a source at a time.
 
 #include <cstddef>

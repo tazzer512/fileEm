@@ -300,7 +300,7 @@ const fileem::bdd::Step keeps_focus("the list keeps the keyboard focus", [](Worl
     expect(w.app().table().hasFocus(), "the list lost the keyboard focus");
 });
 
-// Java scrolls with the box; Qt's list ends at its last row, so the box starts on the last row's Size cell (the
+// Qt's list ends at its last row, so the box starts on the last row's Size cell (the
 // rows fill the list: there is no empty space below them) and the mouse then goes past the top edge.
 const fileem::bdd::Step box_past_top("I drag a box from empty space below the rows past the top edge of the list",
                                      [](World& w, const StepArgs&) {

@@ -1,5 +1,5 @@
 #pragma once
-// Cut / copy / paste of files through the OS clipboard (port of ops/FileClipboard). The formats are
+// Cut / copy / paste of files through the OS clipboard. The formats are
 // plain functions over (mime type -> bytes) maps, so every platform's encoding is tested without a
 // clipboard; ClipboardBackend is the seam to the real one (QtClipboard) or to MemoryClipboard.
 //

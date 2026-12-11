@@ -27,7 +27,7 @@ Feature: Tags
   Background:
     Given a folder "bg"
 
-  @M3 @java:Foo.bar
+  @M3 @ref:Foo.bar
   Scenario Outline: Outline <x>
     When I do "<x>"
     Then there is:
@@ -49,7 +49,7 @@ Feature: Tags
     CHECK(p.name == "Outline p (example 1)");
     CHECK(p.milestone() == 5);
     CHECK(p.has_tag("@linux"));
-    CHECK(p.has_tag("@java:Foo.bar"));
+    CHECK(p.has_tag("@ref:Foo.bar"));
     REQUIRE(p.steps.size() == 3);  // the background step first
     CHECK(p.steps[0].text == "a folder \"bg\"");
     CHECK(p.steps[1].text == "I do \"p\"");
@@ -89,8 +89,7 @@ TEST_CASE("every feature file in spec/features parses", "[gherkin]") {
             CHECK(s.milestone() >= 0);
         }
     }
-    // what spec/check_coverage.py counts (376 from the Java app), plus the C++-only preview_text_check.feature (6) and
-    // preview_documents_and_tools.feature (7)
+    // 376 from the original features, plus preview_text_check.feature (6) and preview_documents_and_tools.feature (7)
     CHECK(definitions.size() == 389);
     CHECK(runnable >= definitions.size());
 }

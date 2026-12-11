@@ -1,4 +1,4 @@
-// libFuzzer target: C64 SID tunes (img/sid over libsidplayfp, C++ only): load, render a little of every song.
+// libFuzzer target: C64 SID tunes (img/sid over libsidplayfp): load, render a little of every song.
 #include <cstddef>
 #include <cstdint>
 #include <string>

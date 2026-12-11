@@ -174,7 +174,7 @@ QLineEdit, QComboBox, QPlainTextEdit, QSpinBox {
 QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus {
     border: 1px solid @accent;
 }
-/* the preview's text while it is being edited (C++ only): red, focused or not */
+/* the preview's text while it is being edited: red, focused or not */
 QPlainTextEdit[editing="true"], QPlainTextEdit[editing="true"]:focus {
     border: 1px solid @danger;
 }

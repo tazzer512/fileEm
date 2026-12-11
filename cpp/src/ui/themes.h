@@ -1,5 +1,5 @@
 #pragma once
-// The theme in the running app (Java's Theme.apply / style): one theme for the whole process, set as the application's
+// The theme in the running app: one theme for the whole process, set as the application's
 // style sheet and palette, so every open window and every dialog opened later follow it at once. A window's own style
 // sheet is never touched. The sheets are resources (`:/themes/...`, from src/ui/themes); core/theme does the text work.
 

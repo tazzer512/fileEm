@@ -188,7 +188,7 @@ std::optional<Image> to_image(const opj_image_t& img, int full_w, int full_h, co
             return std::nullopt;
         }
     }
-    // a component marked alpha counts only next to another one (Java: hasAlpha && bands > 1)
+    // a component marked alpha counts only next to another one 
     int alpha = -1;
     for (unsigned c = 0; n > 1 && c < n; ++c) {
         if (img.comps[c].alpha != 0) {

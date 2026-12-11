@@ -1,5 +1,5 @@
 #pragma once
-// Starts file operations for a window (port of ui/OperationUi): the registry of running operations,
+// Starts file operations for a window: the registry of running operations,
 // the 350 ms before a progress row appears, and what happens when one ends (the folders it touched
 // are handed to the owner, errors are listed). A name conflict is asked inside the operation's row
 // of the progress window (askInProgressRow): the operation's thread waits for the answer, the UI

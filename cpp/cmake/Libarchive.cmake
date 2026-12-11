@@ -1,4 +1,4 @@
-# libarchive (reading 7z and RAR archives for Extract, C++ only) with liblzma from xz (7z's LZMA and LZMA2), zlib
+# libarchive (reading 7z and RAR archives for Extract) with liblzma from xz (7z's LZMA and LZMA2), zlib
 # (Deflate) and bzip2 (BZip2), all fetched and built as static libraries: no system libarchive, liblzma, zlib or
 # libbz2 is needed or used. Third-party code: built without our warning flags. Provides the target fileem_libarchive.
 #
@@ -13,7 +13,7 @@
 
 include_guard(GLOBAL)
 include(FetchContent)
-enable_language(C)  # for fileem_zlib and fileem_bzip2 (the project itself is C++ only)
+enable_language(C)  # for fileem_zlib and fileem_bzip2 (the project itself is C++)
 
 set(BUILD_SHARED_LIBS_SAVED ${BUILD_SHARED_LIBS})
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)

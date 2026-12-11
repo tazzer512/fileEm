@@ -42,7 +42,7 @@ int main(int argc, char* argv[]) {
     if (window.operations_abandoned()) {
         // An operation is stuck (a kernel read on a failing drive) and ~MainWindow would join its thread
         // forever. The session is saved and a half-written copy is only ever a hidden .fileem-*.part
-        // file, so end the process like Java does (daemon operation threads, Platform.exit()).
+        // file, so end the process without waiting for the operation threads.
         // Skipped with the destructors: the clipboard manager does not get fileEm's clipboard (files
         // cut or copied and not pasted yet vanish); see CPP.md.
         window.prepare_abandon();

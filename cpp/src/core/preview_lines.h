@@ -1,5 +1,5 @@
 #pragma once
-// The text preview's line tools (C++ only), toolkit-free: the line filter (wildcards, never a regex), the levels of
+// The text preview's line tools, toolkit-free: the line filter (wildcards, never a regex), the levels of
 // log lines (their colours) and turning an edited text back into the file's own bytes for the quick edit.
 
 #include <cstddef>
@@ -53,7 +53,7 @@ enum class LogLevel { None, Error, Warning, Debug };
 /// A log line's level: the first of the level words in it, whole words, case ignored (error, err, fatal, critical,
 /// crit, severe, panic, alert, emerg, exception; warning, warn; debug, trace, dbg, verbose).
 LogLevel log_level(std::string_view line);
-/// The levels the preview's level box offers, most severe first (C++ only).
+/// The levels the preview's level box offers, most severe first.
 enum class Severity { Fatal, Error, Warning, Info, Debug, Trace };
 /// A log line's own level: the first of the level words in it, whole words, case ignored (fatal, critical, crit,
 /// panic, alert, emerg, emergency; error, err, severe, exception; warning, warn; info, notice; debug, dbg, verbose;
@@ -82,7 +82,7 @@ std::optional<std::string> edit_refusal(std::string_view loaded, bool truncated)
 std::vector<std::uint8_t> encode_edit(std::span<const std::uint8_t> on_disk, std::string_view loaded,
                                       std::string_view edited);
 
-// ---- Tab and Shift+Tab while editing (C++ only, asked for 2026-12-07) ----
+// ---- Tab and Shift+Tab while editing (asked for 2026-12-07) ----
 
 /// The indentation one Tab adds in `text`: the file's own (a tab, or its step of spaces). JSON, XML, YAML and
 /// .properties go by text_check::indent_of (2 spaces when nothing is indented: YAML can't hold tabs); any other text

@@ -1,4 +1,4 @@
-/* GNOME Adwaita (libadwaita 1.5), light: the colours of themes/adwaita.qss (the Java app's themes/adwaita-light.css). */
+/* GNOME Adwaita (libadwaita 1.5), light: the colours of themes/adwaita.qss. */
 window: #fafafa;
 toolbar: #ebebeb;
 tabbar: #ebebeb;
@@ -22,5 +22,5 @@ selection-focused: rgba(53, 132, 228, 0.22);
 selection-text: #2e2e32;
 tree-current: rgba(0, 0, 6, 0.1);
 danger: #c01c28;
-/* icons (ui/mdi): folders in the accent blue (Java's icon-folder) */
+/* icons (ui/mdi): folders in the accent blue (icon-folder) */
 icon-folder: #438de6;

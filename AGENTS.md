@@ -4,19 +4,15 @@ Guidance for coding agents working on fileEm, a file explorer for Linux and macO
 Widgets (`cpp/`): an Explorer-style tree + detail list and an optional Commander-style second side. User-facing
 features and shortcuts are in `README.md`; build, run, test and the code's layout in `CPP.md`.
 
-## Branches: all work on `main`, C++ only
+## Branches: all work on `main`
 
-Since 2026-12-04 `main` holds only the C++ app, and **all work is done there, for the C++ app only**. The Java app
-(JavaFX, the reference the C++ app was ported from) is on the `java` branch and the Rust/Slint port on `rust`: both are
-frozen. Don't change them, and don't bring their code back to `main`. Windows was dropped from the C++ app on
-2026-12-04: no Windows sources, presets, packaging or CI job; don't add `_WIN32` code back.
+All work is done on `main`. Windows was dropped on 2026-12-04: no Windows sources, presets, packaging or CI job; don't
+add `_WIN32` code back.
 
 - New features get Catch2 tests (`cpp/tests/unit`, e.g. `preview_pane_test.cpp`) and are documented in `CPP.md`.
-  Features the Java app never had are marked "(C++ only)" there, like the preview's video, PDF and 3MF parts.
-- `spec/features` are the Gherkin scenarios written from the Java app before the port (see `spec/README.md`); the BDD
-  runner runs them on every `ctest`. **Never edit them to make the app pass**, and don't change them for a new
-  feature. When a scenario contradicts the Java app (branch `java`), the scenario is wrong: fix it and say why in the
-  commit. `@windows` scenarios are always skipped.
+- `spec/features` are the Gherkin scenarios of fileEm's behaviour (see `spec/README.md`); the BDD runner runs them on
+  every `ctest`. **Never edit them to make the app pass**, and don't change them for a new feature. When a scenario is
+  genuinely wrong, fix it and say why in the commit. `@windows` scenarios are always skipped.
 - One version number: `cpp/VERSION` (CMake, the .deb and the tests read it). A release doesn't bump it unless asked.
 
 ## Shell commands: use rtk wherever possible
@@ -78,7 +74,7 @@ Treat it as part of every change, not an afterthought:
 
 ## Lessons (apply to all work)
 
-Details in `CPP_MIGRATION.md` → lessons and in `CPP.md`.
+Details in `CPP.md`.
 
 - Secondary windows (progress, Properties, preview, search, Manage bookmarks) are parentless
   top-level windows with `WA_QuitOnClose` off, closed by `MainWindow` when its close is accepted:
@@ -87,22 +83,19 @@ Details in `CPP_MIGRATION.md` → lessons and in `CPP.md`.
   (`setTransientParent`) blocks them just the same (tested), so keep them above the owner with
   `ui/keep_above` (`new KeepAbove(owner, window)`: raised, not activated, on the owner's activation).
 - Quitting never waits forever on an operation thread: after the cancel timeout `main()` stops
-  the autosave and leaves with `quick_exit` (Java's daemon threads); `.part` files keep originals safe.
-- BDD steps for a later milestone's feature are stubs (`needs_milestone(w, N, what)`) that skip only
-  scenarios tagged below `N` (`World::scenario_milestone()`); never let a stub make a later
-  milestone's scenario look done.
+  the autosave and leaves with `quick_exit`; `.part` files keep originals safe.
+- BDD steps not implemented yet are stubs (`needs_milestone(w, N, what)`) that skip only scenarios tagged below `N`
+  (`World::scenario_milestone()`); never let a stub make a scenario look done.
 - `QTest::mouseMove(QWindow*, ...)` carries no pressed button: to drag (a tab, later rows) send
-  `QMouseEvent`s with `buttons` set. Session numbers Java writes as doubles ("1100.0") need
+  `QMouseEvent`s with `buttons` set. Session numbers written as doubles ("1100.0") need
   `get_double`; a restored tab saves the folder it was asked to open until it has listed.
 - A `Jobs` work function never reads `this` or its members on the job thread: copy what it needs
   (and an `alive` token) on the UI thread first; only the UI callback, dropped on cancel, may use
   `this`. Closing a tab cancels its jobs without waiting (a hung mount must not freeze the UI); test
   such races with a hook that stalls the job *before* its first file-system call, under ASan.
-- The Java app is the spec, not the scenario wording: when a scenario contradicts Java, fix the
-  scenario (CPP_MIGRATION.md step 2, say why in the commit), don't make the C++ app diverge.
 - The offscreen platform has no drag loop: tests of a drag install `ui::drag::set_executor` (the driver's
   `Driver::drag`), which delivers enter, move and drop events inside the drag; a drop never asks its question
-  before the drag's `DragGesture::finish()` (see `CPP_MIGRATION.md` M10 lessons).
+  before the drag's `DragGesture::finish()` (see `CPP.md` → "Drag & drop and the selection box").
 - No `std::filesystem` call on the UI thread, not even in an input handler (drag start, drag-over,
   menus): the throwing overloads terminate the app from an event handler (a symlink loop) and any
   stat hangs on a dead mount. Take facts like "is a folder" from the `FileEntry` already listed.
@@ -120,8 +113,8 @@ Details in `CPP_MIGRATION.md` → lessons and in `CPP.md`.
   work function copies what it needs), `ui/preview_pane` the one content widget that moves between the window and
   `MainWindow::outer_splitter()`; showing the window must hand the activation back to the main window (the app-wide key
   filter needs `focusWidget()`), and closing the main window uses `hide_for_exit` so `preview.enabled` survives.
-  Saving a turned picture (C++ only) never re-encodes a JPEG (EXIF orientation, `img/rotate`) and replaces the file only
-  through `ops::rewrite_file` (temp sibling, flush, rename), in an I/O job. Videos (C++ only) play through `ui/video_view`
+  Saving a turned picture never re-encodes a JPEG (EXIF orientation, `img/rotate`) and replaces the file only
+  through `ops::rewrite_file` (temp sibling, flush, rename), in an I/O job. Videos play through `ui/video_view`
   (`QMediaPlayer` into a `QVideoSink`, frames drawn on the picture canvas, never `QVideoWidget`); a paused frame is saved with `ops::write_new_file` (never
   replaces a file); tests use
   `fixtures::mjpeg_avi`, never video files. Qt Multimedia (FFmpeg plugin) and Qt Pdf (PDF previews: `QPdfView` over a `QPdfDocument` read from bytes the load job read, never from a path on the UI thread) are required: `aqt ... -m qtmultimedia qtpdf qtshadertools`.
@@ -138,14 +131,14 @@ Details in `CPP_MIGRATION.md` → lessons and in `CPP.md`.
   both `<id>-light.colors` and `-dark.colors` (`theme_test` checks; text pairs go in `theme::text_pairs()`, contrast
   4.5). Statics holding pixmaps or icons live on the heap and are never freed (a static `QIcon` outlives `QApplication`
   and crashes the exit).
-- C++ icons: Java's Material Design Icons by name through `ui/mdi` (`mdi::icon("mdi2f-folder", "<colour class>")`, drawn at
+- C++ icons: Material Design Icons by name through `ui/mdi` (`mdi::icon("mdi2f-folder", "<colour class>")`, drawn at
   paint time in the theme's colour, never a stored pixmap); the glyphs are a subset font, drawn through a `QRawFont`
   and never added to Qt's font database (a fallback picked it for text on an offscreen platform), so a new name goes into
   `src/ui/icons/mdi-names.txt` and `cpp/tools/make-icon-font.py` regenerates the font and table (`CPP.md` → "Icons").
 - C++ packaging: the app is packaged from the install component `fileem` (`cmake --install … --component fileem`),
   never the whole install (fetched projects add their headers). A Qt plugin the Linux app needs is added to the list in
   `src/app/CMakeLists.txt` (the generic deploy tool copies no plugins). Packaging tests use stand-in folders and
-  `XDG_DATA_HOME` in a temp folder, never the real `~/.local`; the C++ and Rust launcher entries share the app id.
+  `XDG_DATA_HOME` in a temp folder, never the real `~/.local`.
 - C++ releases (GitHub, public repo): macOS only. CI packages only macOS and uploads it as the run artifact
   `fileem-qt-macOS` (Linux is built and tested there, packaged locally); a release is made by hand from a green
   `C++` run of the commit, only when the user asks:
@@ -153,7 +146,7 @@ Details in `CPP_MIGRATION.md` → lessons and in `CPP.md`.
   --target <sha> --prerelease` with the dmg and zip. The macOS app is signed ad hoc, not notarized: the notes say how
   to open it the first time (right-click → Open, or `xattr -dr com.apple.quarantine fileEm.app`). Same version
   everywhere (`cpp/VERSION`); a release doesn't bump it unless asked.
-- C++ archives (C++ only for 7z and RAR): ZIP is minizip-ng, 7z and RAR are libarchive (`cmake/Libarchive.cmake`, with
+- C++ archives: ZIP is minizip-ng, 7z and RAR are libarchive (`cmake/Libarchive.cmake`, with
   xz's liblzma, zlib and bzip2; the find modules' results are given up front because the fetched libraries aren't built
   at configure time; zlib and bzip2 are our own targets `fileem_zlib` / `fileem_bzip2` built from their sources, since
   zlib's CMake would clash with zlib-ng's `zlib` target). Keep every other optional library of libarchive off (a system zlib or OpenSSL would become a runtime dependency of the
@@ -163,36 +156,36 @@ Details in `CPP_MIGRATION.md` → lessons and in `CPP.md`.
   The preview lists archives without unpacking (`ops::archive_listing`, headers only; tar with gzip / bzip2 / xz is
   enabled for the listing alone, Extract doesn't take tar). When libarchive recognises no format its format pointer
   is left past the end of its table: ask `archive_read_has_encrypted_entries` only once `archive_format()` is set.
-- C++ text checks (C++ only): `core/text_check` checks and formats JSON, XML, YAML (yaml-cpp, fetched and static) and
+- C++ text checks: `core/text_check` checks and formats JSON, XML, YAML (yaml-cpp, fetched and static) and
   .properties. Every formatter reads its result back and refuses when the meaning changed; nothing recurses per
   nesting level (macOS job threads have 512 KB stacks), YAML deeper than `kMaxYamlDepth` never reaches yaml-cpp. The
   pane runs checks and formats in jobs on copies of the text; formatting saves only through the quick edit's save.
-- C++ documents and certificates in the preview (C++ only): Word, PowerPoint and Excel (`core/docx`,
+- C++ documents and certificates in the preview: Word, PowerPoint and Excel (`core/docx`,
   `core/office_docs`) share one small XML pull reader (`core/office_xml`) and give HTML + plain text for
   `PreviewPane::show_document`; certificates (`core/x509`, with `core/base64` and `core/sha`) are decoded by a bounded
   DER reader of our own, never OpenSSL (it would become a runtime dependency). Readers of hostile files stay bounded,
   never recurse per input level and get a fuzz target (`tests/fuzz/fuzz_documents`); test certificates are made by
   OpenSSL into `tests/data/x509` (keys thrown away, never committed).
-- C++ Tools menu (C++ only): the toolbar's `tools` button holds helpers in windows of their own (`ui/base64_window`),
+- C++ Tools menu: the toolbar's `tools` button holds helpers in windows of their own (`ui/base64_window`),
   made like the other secondary windows (parentless, `WA_QuitOnClose` off, `KeepAbove`, closed with the main window).
-- Tab (C++ only): `MainWindow::handle_key` sends Tab / Shift+Tab to `cycle_focus` from anywhere in the main window
+- Tab: `MainWindow::handle_key` sends Tab / Shift+Tab to `cycle_focus` from anywhere in the main window
   except a widget being typed into (`editable_text`: an editable line or text edit, so the preview's edit keeps Tab for
   indenting and a rename or the address bar keep theirs).
 - BDD doc strings may hold blank lines and tabs (the runner keeps them); a `{string}` can't hold quotes, use a doc string.
 - C++ paths: names go through `fs_util::from_utf8` / `to_utf8` (kept from the Windows build, which is gone: they keep
   Linux's raw-byte names exact and are the one place to change if another system comes back).
-- C++ on macOS (Apple Silicon, after M16): `#ifndef __APPLE__` is "Linux"; Linux-only calls (statx, renameat2,
+- C++ on macOS (Apple Silicon): `#ifndef __APPLE__` is "Linux"; Linux-only calls (statx, renameat2,
   copy_file_range, pipe2, inotify, /proc, sysfs) go under `__linux__` with a macOS branch, and `os::is_mac()` /
-  `platform::Os::Mac` pick macOS behaviour (Java's `isMac` branches). The watcher is FSEvents (`dir_watcher_mac.cpp`),
+  `platform::Os::Mac` pick macOS behaviour. The watcher is FSEvents (`dir_watcher_mac.cpp`),
   the Trash `ops/trash_mac.mm`; `install(TARGETS ...)` needs `COMPONENT` after each kind (RUNTIME and BUNDLE). Parse
   doubles with `chars::from_chars` and make file times with `file_time::to_file_clock` (Apple's libc++ lacks both std
   ones). Never destroy a mutex/condvar a thread may still wake from (Darwin aborts): share it. Mac keys go through
   `ui/mac_keys`. macOS is verified in CI only (`CPP.md` → "macOS").
-- C++ tree sections (C++ only): Recent files is always the tree's first row (above Quick access), so count tree rows
+- C++ tree sections: Recent files is always the tree's first row (above Quick access), so count tree rows
   from `quick_header()->row()`, never from 0. It merges fileEm's own opens with the desktop's `recently-used.xbel`
   (`platform/recent_system`, read in a job); tests never read the user's list (`qt_app()` and the BDD runner install
   an empty reader). Picking a recent file only previews it (`MainWindow::preview_recent`); it never moves the tab.
-- C++ 3D preview (C++ only): `ui/model_view` draws through QRhi with shaders baked by Qt Shader Tools (`qtshadertools`
+- C++ 3D preview: `ui/model_view` draws through QRhi with shaders baked by Qt Shader Tools (`qtshadertools`
   in `aqt` and CI); the offscreen platform has no QRhi, so tests use `ModelView::set_headless_for_tests` and the real
   GPU check is the hidden `[.gpu]` tests (`FILEEM_TEST_QPA=wayland` or `xcb`, run by hand on a display). Never
   use a `QRhiWidget` (or another texture widget): Qt recreates the whole shown window to composite it through the card
@@ -204,8 +197,7 @@ Details in `CPP_MIGRATION.md` → lessons and in `CPP.md`.
 
 ## File operation integrity (do not regress)
 
-`ops::FileOperation` guarantees these; each one has a test in `cpp/tests/unit/file_operation_test.cpp` (most under
-the Java `FileOperationTest` names) or the `spec/features/operations` scenarios:
+`ops::FileOperation` guarantees these; each one has a test in `cpp/tests/unit/file_operation_test.cpp` or the `spec/features/operations` scenarios:
 
 - Files are copied to a hidden temp sibling (`.fileem-<random>.part`), **size-verified**, then
   renamed into place (atomic replace on overwrite). An existing target is only replaced by a

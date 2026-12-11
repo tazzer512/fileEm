@@ -1,4 +1,4 @@
-// The text preview's line tools (C++ only): the line filter, log levels and saving a quick edit in the file's own
+// The text preview's line tools: the line filter, log levels and saving a quick edit in the file's own
 // encoding and line ends.
 #include <catch2/catch_test_macros.hpp>
 #include <stdexcept>
@@ -107,7 +107,7 @@ TEST_CASE("a log line's level is its first level word", "[preview][lines]") {
     CHECK_FALSE(is_log("x.log.gz"));
 }
 
-TEST_CASE("a log line's severity is its first level word, info and trace included (C++ only)", "[preview][lines]") {
+TEST_CASE("a log line's severity is its first level word, info and trace included", "[preview][lines]") {
     CHECK(log_severity("2026-12-02 10:00 FATAL out of memory") == Severity::Fatal);
     CHECK(log_severity("<crit> disk gone") == Severity::Fatal);
     CHECK(log_severity("[err] disk") == Severity::Error);
@@ -195,7 +195,7 @@ TEST_CASE("an edit is refused when the file changed, was read only in part or mi
     CHECK(str(encode_edit(f, "one\ntwo\n", "one\n")) == "one\n");
 }
 
-// C++ only (asked for 2026-12-07): Tab and Shift+Tab while editing use the file's own indentation.
+// Asked for 2026-12-07: Tab and Shift+Tab while editing use the file's own indentation.
 TEST_CASE("Tab indents with the file's own indentation, Shift+Tab takes one step away", "[preview][lines][edit]") {
     using fileem::text_check::Kind;
     CHECK(edit_indent("a\n\tb\n\t\tc\n", std::nullopt) == "\t");

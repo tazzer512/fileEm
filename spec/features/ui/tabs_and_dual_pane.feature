@@ -4,7 +4,6 @@ Feature: Tabs and the second side
   or move the selection to the other side (the target is editable). The F-key bar has buttons
   for the same keys.
 
-  @java:MainWindowUiTest.ctrlTOpensAndCtrlWClosesTabsButNeverTheLastOne
   Scenario: Ctrl+T opens and Ctrl+W closes tabs, never the last one
     Given fileEm is showing <tmp>
     Then the left side has 1 tab
@@ -33,7 +32,6 @@ Feature: Tabs and the second side
     When I drag the tab "c" before "a"
     Then the tabs are "c, a, b" and "c" is still the shown tab
 
-  @java:MainWindowUiTest.f9OpensTheSecondSideAndTabSwitches
   Scenario: F9 shows the second side and Tab switches sides
     Given fileEm is showing <tmp>
     When I press "F9"
@@ -46,7 +44,6 @@ Feature: Tabs and the second side
     When I press "F9"
     Then the second side is hidden
 
-  @java:MainWindowUiTest.f5CopiesAndF6MovesToTheOtherSide
   Scenario: F5 copies and F6 moves to the other side
     Given a file "from/copy.txt" containing "c"
     And a file "from/move.txt" containing "m"
@@ -75,7 +72,6 @@ Feature: Tabs and the second side
     And I answer the dialog with the full path of "elsewhere"
     Then the file "elsewhere/a.txt" exists
 
-  @java:MainWindowUiTest.copyAndMoveToTheOtherSideNeedTheDualPane
   Scenario: Copy and move to the other side need the second side
     Given a file "a.txt" containing "a"
     And fileEm is showing <tmp>
@@ -101,7 +97,6 @@ Feature: Tabs and the second side
     Then the file "b.txt" exists
     And the list has the keyboard focus
 
-  @java:MainWindowUiTest.bothFileListsStayVisibleInANarrowDualPaneWindow
   Scenario: Both lists stay usable in a narrow window
     Given fileEm is showing <tmp> with the second side shown
     When the window is made 640 px wide

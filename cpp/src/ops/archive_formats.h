@@ -1,5 +1,5 @@
 #pragma once
-// Which archives Extract handles, told by their extension (C++ only for 7z and RAR): ZIP through minizip-ng, 7z and
+// Which archives Extract handles, told by their extension: ZIP through minizip-ng, 7z and
 // RAR (4 and 5) through libarchive. A RAR archive split into volumes is extracted from its first volume on, whichever
 // volume was picked: "name.part1.rar", "name.part2.rar", ... (or "part01"), and the old naming "name.rar",
 // "name.r00", "name.r01", ... "name.r99", "name.s00", ... (WinRAR's -vn and RAR 2 to 4).

@@ -1,5 +1,5 @@
 #pragma once
-// Certificates for the preview (C++ only, asked for 2026-12-08): X.509 certificates in PEM (Base64 between
+// Certificates for the preview (asked for 2026-12-08): X.509 certificates in PEM (Base64 between
 // "-----BEGIN CERTIFICATE-----" lines, any number of them: a chain) or DER (the binary form), decoded to what people
 // look for: subject and its common name, issuer, validity, serial, signature and key algorithms, alternative names,
 // CA, key usages and fingerprints. Other PEM blocks (keys, requests) are named, never shown. Toolkit-free; a small

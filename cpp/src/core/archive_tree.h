@@ -1,5 +1,5 @@
 #pragma once
-// An archive's contents for the preview (C++ only, asked for 2026-12-08): the entries an archive lists (read by
+// An archive's contents for the preview (asked for 2026-12-08): the entries an archive lists (read by
 // ops::archive_listing) as a folder tree in text: folders first, then files, natural order, each with its size and
 // date. Folders the entries only imply ("a/b/c.txt" without "a/") are shown too. Toolkit-free; nothing recurses per
 // folder level.

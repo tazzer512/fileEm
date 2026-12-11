@@ -1,4 +1,4 @@
-// The dialogs and the operation starter (Java Dialogs / OperationUi). They run on the offscreen Qt
+// The dialogs and the operation starter. They run on the offscreen Qt
 // application; the scenarios of ui/file_commands drive them through the main window.
 #include <QCoreApplication>
 #include <QElapsedTimer>

@@ -1,5 +1,5 @@
 #pragma once
-// Recent files for the tree's Recent files section (C++ only): the files opened from fileEm (newest first, the last
+// Recent files for the tree's Recent files section: the files opened from fileEm (newest first, the last
 // kMax, with when) merged with the desktop's own list (Linux: recently-used.xbel, read by platform/recent_system).
 // Each change goes into the session (`recent.files.<i>` and `.time.<i>`, `recent.hidden.<i>`, `recent.cleared`);
 // Autosave writes it. Removing or clearing never touches the desktop's list: fileEm remembers what it hides.

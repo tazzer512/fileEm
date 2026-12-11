@@ -4,7 +4,6 @@ Feature: The preview pane
   docked to the right of the main window. Loading happens in the background; quick selection
   changes load only the last one.
 
-  @java:MainWindowUiTest.thePreviewWindowIsSwitchedOnAndOffWithF3TheToolbarOrByClosingIt
   Scenario: F3, the toolbar button, Escape and closing switch it
     Given fileEm is showing <tmp>
     Then the preview is off
@@ -19,7 +18,6 @@ Feature: The preview pane
     When I press "F3" and then "Escape" in the preview window
     Then the preview is off
 
-  @java:MainWindowUiTest.anImagePreviewCanBeZoomedFittedAndPanned
   Scenario: Images zoom, fit and pan
     Given a 2000×1500 PNG "big.png"
     And fileEm is showing <tmp> with the preview on
@@ -31,7 +29,7 @@ Feature: The preview pane
     Then the zoom is 1.25
     When I click "Zoom out" twice
     Then the zoom is 0.8
-    # Java pans with four arrow buttons; the C++ app dropped them at the user's request (2026-11-30): a drag pans
+    # no pan arrow buttons (dropped at the user's request, 2026-11-30): a drag pans
     When I drag the picture to the left and up
     Then the view moved right and down
     When I drag the picture to the right
@@ -48,7 +46,6 @@ Feature: The preview pane
     When I turn the wheel up with Ctrl held over the image
     Then the zoom is 1.25
 
-  @java:MainWindowUiTest.textFilesShowTheirTextAndZoomChangesTheFont
   Scenario: Text files show their text; zoom changes the font
     Given a file "a.txt" containing "hello preview"
     And a file "data.bin" with NUL bytes
@@ -70,7 +67,6 @@ Feature: The preview pane
     When I select "long.txt"
     Then the preview shows all of "long.txt"
 
-  @java:MainWindowUiTest.quickSelectionChangesOnlyLoadTheLastOne
   Scenario: Quick selection changes load only the last one
     Given the files "one.txt, two.txt, three.txt"
     And fileEm is showing <tmp> with the preview on
@@ -78,14 +74,12 @@ Feature: The preview pane
     Then the preview shows "three.txt"
     And "one.txt" and "two.txt" were never loaded
 
-  @java:MainWindowUiTest.photoshopFilesArePreviewed
   Scenario: Photoshop files are previewed
     Given a 2×2 red raw RGB Photoshop file "red.psd"
     And fileEm is showing <tmp> with the preview on
     When I select "red.psd"
     Then the preview shows a 2×2 red image
 
-  @java:MainWindowUiTest.cameraRawFilesArePreviewedUpright
   Scenario: Camera raws are previewed upright
     Given a raw "photo.cr2" whose embedded 60×40 JPEG is red on its left half, with orientation 6
     And fileEm is showing <tmp> with the preview on
@@ -93,7 +87,6 @@ Feature: The preview pane
     Then the preview shows a 40×60 image
     And its top half is red and its bottom half black
 
-  @java:MainWindowUiTest.jpeg2000AndPpmImagesArePreviewedAndShowAsThumbnails
   Scenario: JPEG 2000 and PPM are previewed
     Given the OpenJPEG file "red-blue.j2k" and a 2×1 PPM "pixels.ppm" of green then white
     And fileEm is showing <tmp> with the preview on
@@ -109,7 +102,6 @@ Feature: The preview pane
     When I select "merged.dng"
     Then the preview says there is no preview and shows the file's details
 
-  @java:MainWindowUiTest.thePreviewDocksIntoTheMainWindowAndFloatsAgain
   Scenario: The preview docks into the main window and floats again
     Given fileEm is showing <tmp> with the preview on
     Then the preview's close button is hidden
@@ -121,14 +113,12 @@ Feature: The preview pane
     When I dock it and click its close button
     Then the preview is off
 
-  @java:MainWindowUiTest.aDockedPreviewIsRememberedInTheSession
   Scenario: A docked preview is remembered
     Given fileEm is showing <tmp> with the preview docked
     Then the session has "preview.docked" = "true"
     When fileEm restarts with the same session
     Then the preview is docked and the preview window is hidden
 
-  @java:MainWindowUiTest.thePreviewIsRememberedInTheSession
   Scenario: The preview window and its size are remembered
     Given fileEm is showing <tmp> with the preview on
     When I make the preview window 700 px wide

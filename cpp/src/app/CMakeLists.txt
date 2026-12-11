@@ -4,8 +4,8 @@ set_target_properties(fileem PROPERTIES
     INSTALL_RPATH "$<$<PLATFORM_ID:Linux>:$ORIGIN/../${CMAKE_INSTALL_LIBDIR}>")  # the deployed Qt next to it
 fileem_warnings(fileem)
 if(APPLE)
-    # fileEm.app: the Dock and Finder take the name, the icon and the bundle id (the app id, shared with the Rust
-    # app's bundle) from Info.plist
+    # fileEm.app: the Dock and Finder take the name, the icon and the bundle id (the app id) from
+    # Info.plist
     set(FILEEM_APP_ID "com.fileem.FileEm")  # app_info::app_id(); packaging_test checks they agree
     configure_file(macos/Info.plist.in "${CMAKE_CURRENT_BINARY_DIR}/Info.plist" @ONLY)
     set(FILEEM_ICNS "${FILEEM_REPO_ROOT}/cpp/packaging/icons/fileem.icns")

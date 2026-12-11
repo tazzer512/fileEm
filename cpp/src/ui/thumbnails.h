@@ -1,5 +1,5 @@
 #pragma once
-// The image thumbnails of the icon views (port of Thumbnails, the Qt half): the decoder threads and the
+// The image thumbnails of the icon views: the decoder threads and the
 // pixel-bounded LRU are img/thumbs; here the results become QImages and the views are told. A grid says what it
 // shows right now (`want`), looks the pictures up while it paints (`find`), and gets `ready` when new ones
 // arrived. A cached picture belongs to a file version and load size, so a view never shows another file's.

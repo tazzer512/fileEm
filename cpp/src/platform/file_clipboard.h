@@ -1,5 +1,5 @@
 #pragma once
-// The file clipboard (port of ops/FileClipboard) over a ClipboardBackend: the OS clipboard through
+// The file clipboard over a ClipboardBackend: the OS clipboard through
 // Qt (QtClipboard), or MemoryClipboard for tests and headless runs.
 
 #include <filesystem>

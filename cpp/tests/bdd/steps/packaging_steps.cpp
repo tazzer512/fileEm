@@ -263,7 +263,7 @@ const fileem::bdd::Step install_runs("the install script runs with XDG_DATA_HOME
                                          fs::permissions(s.dist / "bin" / "fileem", fs::perms::owner_all,
                                                          fs::perm_options::add);
                                          std::ofstream(s.dist / "lib" / "libQt6Core.so.6") << "lib";
-                                         // the user's settings and the Java app's install, which stay
+                                         // the user's settings and another app's folder, which stay
                                          s.config = w.home() / ".config" / "fileem";
                                          fs::create_directories(s.config);
                                          std::ofstream(s.config / "session.properties") << "dual=true\n";
@@ -315,7 +315,7 @@ const fileem::bdd::Step uninstalls("uninstalling removes them but keeps the sett
     expect(!fs::exists(s.data / "applications" / (id + ".desktop")), "the launcher entry is still there");
     expect(!fs::exists(s.data / "icons/hicolor/48x48/apps" / (id + ".png")), "the icons are still there");
     expect(read(s.config / "session.properties") == "dual=true\n", "the settings changed");
-    expect(fs::is_directory(s.data / "fileem" / "app"), "the Java app's install went too");
+    expect(fs::is_directory(s.data / "fileem" / "app"), "another app's folder went too");
 });
 
 // ---- the runner's own fixture (runner_features/stub_milestones.feature): a milestone after the last ----

@@ -1,5 +1,5 @@
 #pragma once
-// The address bar (port of AddressBar): breadcrumbs for the folder, a click on the empty part or
+// The address bar: breadcrumbs for the folder, a click on the empty part or
 // Ctrl+L turns it into a text field that takes a typed path.
 
 #include <QLineEdit>

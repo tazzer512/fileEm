@@ -1,4 +1,4 @@
-// C++ only (asked for 2026-12-08): PowerPoint and Excel files in the preview, core/office_docs.
+// Asked for 2026-12-08: PowerPoint and Excel files in the preview, core/office_docs.
 #include "core/office_docs.h"
 
 #include <catch2/catch_test_macros.hpp>

@@ -18,14 +18,14 @@ using fileem::testing::TempDir;
 
 TEST_CASE("the Folder column is relative to where the search started", "[search]") {
     const fs::path root = fs::path("/work") / "proj";
-    CHECK(sr::folder_of(root, root / "top.jpg") == ".");  // Java: "." for the folder itself, not empty
+    CHECK(sr::folder_of(root, root / "top.jpg") == ".");  // "." for the folder itself, not empty
     CHECK(sr::folder_of(root, root / "a" / "b" / "Deep.JPG") == (fs::path("a") / "b").string());
     CHECK(sr::folder_of(root, root / "Folder" / "photos.jpg") == "Folder");
     CHECK(sr::folder_of(root, fs::path("/elsewhere") / "x.txt") == "/elsewhere");  // outside: shown whole
     CHECK(sr::folder_of(root, fs::path("x.txt")).empty());
 }
 
-TEST_CASE("the status texts are Java's", "[search]") {
+TEST_CASE("the status texts", "[search]") {
     CHECK(sr::summary(1, 1) == "1 item found in 1 folder");
     CHECK(sr::summary(3, 2) == "3 items found in 2 folders");
     CHECK(sr::summary(1234, 1000) == "1,234 items found in 1,000 folders");

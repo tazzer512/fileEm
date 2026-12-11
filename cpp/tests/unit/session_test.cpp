@@ -1,4 +1,4 @@
-// Port of SessionTest.
+// The session file.
 #include "core/session.h"
 
 #include <algorithm>
@@ -150,7 +150,7 @@ TEST_CASE("aFailedSaveIsRetriedOnTheNextSave", "[session]") {
     CHECK(Session::load(blocker / "session.properties")->get_int("a", 0) == 1);
 }
 
-// --- beyond the Java tests ---
+// --- more cases ---
 
 TEST_CASE("a failed background save is retried too, and leaves no temp file", "[session]") {
     TempDir dir;
@@ -180,16 +180,16 @@ TEST_CASE("unknown keys are kept through a load and save", "[session]") {
     CHECK(again->get_int("window.x", 0) == 6);
 }
 
-TEST_CASE("numbers are read and written the way Java does", "[session]") {
-    CHECK(java_double_string(0.25) == "0.25");
-    CHECK(java_double_string(1.0) == "1.0");
-    CHECK(java_double_string(-2.5) == "-2.5");
-    CHECK(java_double_string(1280.5) == "1280.5");
-    CHECK(java_double_string(1e7) == "1.0E7");
-    CHECK(java_double_string(12345678.5) == "1.23456785E7");
-    CHECK(java_double_string(0.0001) == "1.0E-4");
-    CHECK(java_double_string(0.001) == "0.001");
-    CHECK(java_double_string(0.0) == "0.0");
+TEST_CASE("numbers are read and written in the session's format", "[session]") {
+    CHECK(session_double_string(0.25) == "0.25");
+    CHECK(session_double_string(1.0) == "1.0");
+    CHECK(session_double_string(-2.5) == "-2.5");
+    CHECK(session_double_string(1280.5) == "1280.5");
+    CHECK(session_double_string(1e7) == "1.0E7");
+    CHECK(session_double_string(12345678.5) == "1.23456785E7");
+    CHECK(session_double_string(0.0001) == "1.0E-4");
+    CHECK(session_double_string(0.001) == "0.001");
+    CHECK(session_double_string(0.0) == "0.0");
 
     TempDir dir;
     auto s = Session::load(dir / "s.properties");

@@ -1,5 +1,5 @@
 #pragma once
-// The main window (port of MainWindow): toolbar, one or two sides (folder tree + tabs), the F-key
+// The main window: toolbar, one or two sides (folder tree + tabs), the F-key
 // bar, the commands and the one key filter, and the preview (floating, or docked on the right of the sides).
 // Theme and About are placeholders in the toolbar until their milestones.
 
@@ -43,7 +43,7 @@ class Base64Window;
 class BookmarksWindow;
 class DragGesture;
 
-/// Ejects drives for a main window (port of MainWindow.Ejector). Both calls block and run on a job; tests put in a
+/// Ejects drives for a main window. Both calls block and run on a job; tests put in a
 /// fake (`MainWindow::set_ejector`), so nothing is ever ejected for real.
 class DriveEjector {
 public:
@@ -146,7 +146,7 @@ public:
     /// "Copy path": the paths as text on the clipboard, one per line.
     void copy_paths(const std::vector<std::filesystem::path>& paths);
     void open_terminal(const std::filesystem::path& dir);
-    /// "Run command…" (C++ only): asks for a command and runs it in `dir` with `files` as its arguments, in the
+    /// "Run command…": asks for a command and runs it in `dir` with `files` as its arguments, in the
     /// background or in a terminal (the box is remembered, session `run.terminal`; the commands are `run.history.<i>`).
     void run_command(const std::filesystem::path& dir, const std::vector<std::filesystem::path>& files);
     SearchHistory& run_history() { return *run_history_; }
@@ -162,7 +162,7 @@ public:
     /// Opens a bookmark in the active tab and focuses its list.
     void open_bookmark(const std::filesystem::path& dir);
     /// The Manage bookmarks window (Ctrl+Shift+B): opened, or raised when it is open already.
-    /// The toolbar's Tools menu (C++ only, asked for 2026-12-08): Base64 encode / decode.
+    /// The toolbar's Tools menu (asked for 2026-12-08): Base64 encode / decode.
     QMenu* tools_menu() const { return tools_menu_; }
     /// Opens the Base64 tool (one window; shown again when it is open).
     Base64Window* open_base64();
@@ -223,7 +223,7 @@ public:
     /// The last search patterns, shared by every search window.
     SearchHistory& search_history() { return *search_history_; }
     RecentFiles& recent_files() { return *recent_; }
-    /// Opens a file with its program and puts it first in the recent files (C++ only). `on_error` gets the reason.
+    /// Opens a file with its program and puts it first in the recent files. `on_error` gets the reason.
     void open_file(const std::filesystem::path& file, std::function<void(const std::string&)> on_error);
     /// Reads the desktop's recent files again (in a job; the section follows when they changed).
     void load_system_recent();
@@ -243,7 +243,7 @@ public:
     QMenu* build_tree_menu(ExplorerSide* side, TreeNode* node);
 
     /// The process was asked to end (SIGTERM, SIGHUP, SIGINT): saves the session, cancels the running
-    /// operations (up to 3 s), then closes without asking, like Java's shutdown hooks.
+    /// operations (up to 3 s), then closes without asking.
     void terminate();
     /// The desktop asks whether the session may end (Windows logoff/shutdown): saves only, since the end can
     /// still be vetoed; the operations are stopped by QCoreApplication::aboutToQuit.
@@ -276,7 +276,7 @@ public:
     bool operations_running() const { return operations_->running_count() > 0; }
     /// True once the window closed although an operation did not stop within the quit timeout (a
     /// copy stuck in a kernel read). The process must then end without joining that thread
-    /// (main() calls quick_exit), like Java's daemon operation threads and Platform.exit().
+    /// (main() calls quick_exit).
     bool operations_abandoned() const { return abandoned_; }
     /// Before main() ends the process without destructors (abandoned operations): stops the autosave
     /// and waits for its write in flight, so no temp file is left in the config folder.
@@ -307,7 +307,7 @@ private:
     /// The active tab's selection (or focus) changed: the preview follows it.
     void tab_selection_changed(ExplorerSide* side, FileTab* tab);
     void update_toolbar();
-    /// The bookmark button shows whether the active tab's folder is bookmarked (Java's updateBookmarkButton).
+    /// The bookmark button shows whether the active tab's folder is bookmarked.
     void update_bookmark_button();
     void create_in(const std::filesystem::path& dir, bool folder);
     /// The New folder / New file dialog, once the free name was found.

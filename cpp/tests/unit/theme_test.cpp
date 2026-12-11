@@ -1,4 +1,4 @@
-// core/theme (M15, Java's ThemeTest and the Rust port's theme.rs tests): ids, sheet names, the colour and token parsing,
+// core/theme (M15): ids, sheet names, the colour and token parsing,
 // and the real theme files in src/ui/themes (every token defined in both modes, readable text).
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
@@ -28,7 +28,7 @@ TEST_CASE("theme ids round-trip, and unknown or missing ones are Classic", "[the
     }
     CHECK(theme::by_id("nope") == theme::Family::Classic);
     CHECK(theme::by_id("") == theme::Family::Classic);
-    CHECK(theme::by_id("Windows") == theme::Family::Classic);  // ids are exact, like the Java app's
+    CHECK(theme::by_id("Windows") == theme::Family::Classic);  // ids are exact
     CHECK(theme::label(theme::Family::Adwaita) == "Adwaita (GNOME)");
     CHECK(theme::label(theme::Family::Windows) == "Windows 11");
 }

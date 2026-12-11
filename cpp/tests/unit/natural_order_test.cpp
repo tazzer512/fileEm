@@ -1,4 +1,4 @@
-// Port of NaturalOrderTest.
+// Natural sort order.
 #include "core/natural_order.h"
 
 #include <algorithm>

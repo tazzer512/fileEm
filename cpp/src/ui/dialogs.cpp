@@ -25,7 +25,7 @@ QDialog* make(QWidget* owner, const std::string& title) {
     d->setWindowTitle(qstr(title));
     d->setAttribute(Qt::WA_DeleteOnClose);
     d->setWindowModality(Qt::WindowModal);
-    d->setWindowIcon(themes::app_icon());  // also without a main window (Java's Dialogs.prepare)
+    d->setWindowIcon(themes::app_icon());  // also without a main window
     // the focus goes back to where it was when the dialog closes (keys keep working afterwards)
     QPointer<QWidget> before = QApplication::focusWidget();
     QObject::connect(d, &QDialog::finished, d, [before, owner] {

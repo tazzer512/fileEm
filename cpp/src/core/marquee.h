@@ -1,5 +1,5 @@
 #pragma once
-// The arithmetic of the selection box (port of Marquee): rows are tracked in content coordinates
+// The arithmetic of the selection box: rows are tracked in content coordinates
 // (row index x row height), so the box stays anchored to the row it started on while the list
 // scrolls. Toolkit-free.
 

@@ -1,6 +1,6 @@
 # Certificate test files
 
-Made with OpenSSL 3 on 2026-12-08 for `x509_test` (C++ only); the private keys were thrown away.
+Made with OpenSSL 3 on 2026-12-08 for `x509_test`; the private keys were thrown away.
 
 | File | Holds |
 | --- | --- |

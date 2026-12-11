@@ -1,4 +1,4 @@
-// The music visualiser's analysis (core/spectrum, C++ only).
+// The music visualiser's analysis (core/spectrum).
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>

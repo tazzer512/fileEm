@@ -4,7 +4,6 @@ Feature: Name conflicts and keeping existing files intact
   target is only replaced by a complete copy; a failure or cancel leaves the original intact.
   "Replace" moves the displaced item aside first and restores it if the replacement fails.
 
-  @java:FileOperationTest.conflictResolutions
   Scenario Outline: Answers to a conflict
     Given a file "src/a.txt" containing "new"
     And a file "dst/a.txt" containing "old"
@@ -17,7 +16,6 @@ Feature: Name conflicts and keeping existing files intact
       | Keep both | old | exists containing "new" |
       | Replace   | new | does not exist         |
 
-  @java:FileOperationTest.conflictResolutions
   Scenario: Cancelling at the conflict keeps the original
     Given a file "src/a.txt" containing "new"
     And a file "dst/a.txt" containing "old"
@@ -26,13 +24,11 @@ Feature: Name conflicts and keeping existing files intact
     And the file "dst/a.txt" contains "old"
     And no ".fileem-*.part" file is left
 
-  @java:FileOperationTest.applyToAllAsksOnlyOnce
   Scenario: "For all" asks only once
     Given the files "src/1.txt, src/2.txt, src/3.txt" also exist in "dst"
     When I copy them into "dst" answering "Skip" for all
     Then I was asked once
 
-  @java:FileOperationTest.foldersMergeAndOnlyConflictingFilesAsk
   Scenario: Folders merge; only conflicting files ask
     Given the files:
       | path          | content |
@@ -44,7 +40,6 @@ Feature: Name conflicts and keeping existing files intact
     Then I was asked once, about "a.txt"
     And "dst/d" holds "a.txt, b.txt, c.txt"
 
-  @java:FileOperationTest.replacingAFolderWithAFileAndBack
   Scenario: A file can replace a folder and a folder a file
     Given a file "src/x" containing "file"
     And a folder "dst/x" containing "inner.txt"
@@ -54,7 +49,6 @@ Feature: Name conflicts and keeping existing files intact
     When I copy "src2/x" into "dst" answering "Replace"
     Then "dst/x" is a folder holding "inner.txt"
 
-  @java:FileOperationTest.cancellingDuringAnOverwriteKeepsTheOriginalIntact
   Scenario: Cancelling during an overwrite keeps the original intact
     Given a file "src/big.bin" of 50000000 bytes
     And a file "dst/big.bin" containing "original"
@@ -62,7 +56,6 @@ Feature: Name conflicts and keeping existing files intact
     Then the file "dst/big.bin" contains "original"
     And no ".fileem-*.part" file is left
 
-  @java:FileOperationTest.failedOverwriteKeepsTheOriginalIntact
   Scenario: A failed overwrite keeps the original intact
     Given a file "src/a.txt" that cannot be read
     And a file "dst/a.txt" containing "original"

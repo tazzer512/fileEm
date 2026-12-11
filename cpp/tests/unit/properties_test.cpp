@@ -1,4 +1,4 @@
-// The java.util.Properties reader and writer (the behaviour the Java Session relies on).
+// The .properties reader and writer (the behaviour Session relies on).
 #include "core/properties.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -63,7 +63,7 @@ TEST_CASE("\\uXXXX escapes, surrogate pairs become one character", "[properties]
     CHECK(e.at("c") == "\xE6\x97\xA5\xE6\x9C\xAC");
 }
 
-TEST_CASE("a lone surrogate becomes '?' like Java's encoder", "[properties]") {
+TEST_CASE("a lone surrogate becomes '?'", "[properties]") {
     CHECK(read("a=x\\uD83Dy\n").at("a") == "x?y");
     CHECK(read("a=\\uDE00\n").at("a") == "?");
 }
@@ -126,7 +126,7 @@ TEST_CASE("bytes that are not UTF-8 are written as U+FFFD, keeping the file read
 }
 
 TEST_CASE("the date line looks like Date.toString()", "[properties]") {
-    const std::string date = java_date_now();
+    const std::string date = properties_date_now();
     // "Mon Nov 16 10:11:12 UTC 2026"
     CHECK(date.size() == 28);
     CHECK(date.substr(20, 4) == "UTC ");

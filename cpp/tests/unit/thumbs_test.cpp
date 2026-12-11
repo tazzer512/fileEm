@@ -1,4 +1,4 @@
-// Tests of the thumbnails' toolkit-free half (Java Thumbnails): which files get one, load sizes, the
+// Tests of the thumbnails' toolkit-free half: which files get one, load sizes, the
 // pixel-bounded LRU, and the decoder threads that only decode what is wanted right now.
 #include "img/thumbs.h"
 
@@ -48,7 +48,7 @@ img::Image picture(int w = 2, int h = 2) {
 
 TEST_CASE("thumbnails load at fixed sizes: the next multiple of 32, 48 to 320", "[thumbs]") {
     CHECK(load_size(16) == 48);
-    CHECK(load_size(48) == 64);  // 48 + 31 = 79 -> 64: Java's (px + 31) / 32 * 32
+    CHECK(load_size(48) == 64);  // 48 + 31 = 79 -> 64: (px + 31) / 32 * 32
     CHECK(load_size(32) == 48);
     CHECK(load_size(64) == 64);
     CHECK(load_size(77) == 96);

@@ -1,9 +1,9 @@
 #pragma once
-// How a tab shows its files (port of ViewMode): Explorer's eight views in Explorer's order, with the
+// How a tab shows its files: Explorer's eight views in Explorer's order, with the
 // arithmetic of item sizes. Sizes are "steps": each whole step scales the view's own icon size by 1.25,
 // clamped to 16-320 px; the size slider maps its two halves onto the range below and above the view's own
-// size. The per-view steps of a tab are saved in the session as "large-icons:2,tiles:-0.5" (the Java
-// format). Toolkit-free.
+// size. The per-view steps of a tab are saved in the session as "large-icons:2,tiles:-0.5".
+// Toolkit-free.
 
 #include <array>
 #include <map>
@@ -22,7 +22,7 @@ inline constexpr std::array<Mode, kModeCount> kAll = {Mode::ExtraLargeIcons, Mod
 struct Info {
     const char* id;     // "xl-icons": the session's name
     const char* label;  // "Extra large icons"
-    const char* icon;   // the Java icon literal ("mdi2v-view-agenda-outline"), the name drawn icons answer to
+    const char* icon;   // the icon's name ("mdi2v-view-agenda-outline"), the name drawn icons answer to
     int icon_size;      // the view's own icon size in px
 };
 

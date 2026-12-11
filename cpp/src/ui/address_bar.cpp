@@ -128,7 +128,7 @@ void AddressBar::set_path(const fs::path& p) {
         // "&" starts a mnemonic in Qt; "_" is nothing special and shows as it is
         b->setText(c.label.empty() ? QStringLiteral("/") : plain_text(c.label));
         if (c.label.empty()) {
-            // the file system root: Java's drive icon (the text stays the accessible name)
+            // the file system root: a drive icon (the text stays the accessible name)
             b->setIcon(mdi::icon("mdi2h-harddisk"));
             b->setProperty("icon-id", mdi::id("mdi2h-harddisk"));
         }

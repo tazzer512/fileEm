@@ -1,8 +1,7 @@
 #pragma once
-// Drives / mount points with their free space, kept up to date by polling, and ejecting them (port of
-// fs/Volumes). The OS-specific parts (mount table, sysfs, drive letters) are small functions at the
-// bottom of this header; everything that can be decided from text (mount table parsing, eject
-// commands, error wording) is a pure function, tested on every OS.
+// Drives / mount points with their free space, kept up to date by polling, and ejecting them. The OS-specific parts
+// (mount table, sysfs, drive letters) are small functions at the bottom of this header; everything that can be decided
+// from text (mount table parsing, eject commands, error wording) is a pure function, tested on every OS.
 
 #include <chrono>
 #include <cstdint>
@@ -143,7 +142,7 @@ struct MacVolumeEntry {
     std::string fs_type;
 };
 
-/// macOS's volume list (Java's Volumes.mac()): "/" first, named after the boot volume's entry
+/// macOS's volume list: "/" first, named after the boot volume's entry
 /// ("Macintosh HD" when none is found), then the other /Volumes entries by name, network types as
 /// network drives and the rest as removable (ejectable). Dot names are skipped. Sizes from `info`.
 std::vector<Volume> mac_volumes(std::vector<MacVolumeEntry> entries,

@@ -14,7 +14,7 @@ std::string detail_text(double progress, std::int64_t done, std::int64_t total, 
     }
     const std::string amount = bytes ? formats::size(done) + " of " + formats::size(total)
                                      : formats::count(done) + " of " + formats::count(total) + " items";
-    // percent rounded half up, like Java's %.0f
+    // percent rounded half up
     const auto percent = static_cast<long long>(std::floor(progress * 100 + 0.5));
     const std::string text = std::to_string(percent) + "%   ·   " + amount;
     if (paused) {

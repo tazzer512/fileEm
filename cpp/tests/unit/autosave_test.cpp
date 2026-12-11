@@ -1,4 +1,4 @@
-// Autosave: the timer logic (no Java test exists; the scenarios do not cover it either).
+// Autosave: the timer logic (the scenarios do not cover it).
 #include "core/autosave.h"
 
 #include <atomic>

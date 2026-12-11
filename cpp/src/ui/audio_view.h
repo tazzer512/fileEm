@@ -1,9 +1,9 @@
 #pragma once
-// The preview's music player (C++ only): Qt Multimedia's player decodes the file (FFmpeg) on its own threads and plays
+// The preview's music player: Qt Multimedia's player decodes the file (FFmpeg) on its own threads and plays
 // it; the samples it plays also come here (QAudioBufferOutput) for the visualiser. The view shows what the file says it
 // is (cover, title, artist, album), the visualiser's bars (spectrum_view; the equaliser button turns them off, kept for
 // the next file) and the player's bar: play / pause, the position slider, the time and mute. A file opens paused.
-// A tracker module or a C64 SID tune (C++ only) plays through ui/module_player (libopenmpt, libsidplayfp) instead, in
+// A tracker module or a C64 SID tune plays through ui/module_player (libopenmpt, libsidplayfp) instead, in
 // the same view: its samples come to the visualiser when they are heard, and its facts are its own (format, tracker,
 // channels, patterns; a SID tune's release, chip and clock). A file with more than one song (a SID tune's subtunes) gets
 // buttons for the previous and next song; a SID tune has no length, so it shows the time played only.

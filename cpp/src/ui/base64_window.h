@@ -1,5 +1,5 @@
 #pragma once
-// The Base64 tool (C++ only, asked for 2026-12-08), opened from the toolbar's Tools menu: text in, Encode or Decode,
+// The Base64 tool (asked for 2026-12-08), opened from the toolbar's Tools menu: text in, Encode or Decode,
 // the result below (decoded bytes that aren't UTF-8 text show as hex), a URL-safe choice, Copy, and "Use as input" to
 // go on with the result. Like the other secondary windows it is parentless and kept above the main window.
 

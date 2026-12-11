@@ -31,41 +31,41 @@ Feature: OS clipboard formats, version, icons and packaging
     When I put it on the clipboard and read it back
     Then the same path comes back
 
-  @M0 @java:AppInfoTest.theVersionIsThePackagedAppVersionFromThePom
+  @M0
   Scenario: One version number
-    Then the C++ app's version equals "app.version" in pom.xml and the workspace version in Cargo.toml
+    Then the app's version is the one in cpp/VERSION
 
-  @M15 @java:AppInfoTest.theAboutTextHasVersionBuildDateJavaAndOs
+  @M15
   Scenario: The About text
     Then the About text starts with "Version <version>\nBuilt <yyyy-mm-dd>"
     And it names the Qt version and the operating system
 
-  @M15 @java:IconsTest.appIconLoadsInEverySize
+  @M15
   Scenario: The app icon comes in every size
     Then the app icon loads in 8 sizes from 16 to 512 px, each exactly its size
     And it is loaded only once
 
-  @M15 @ui @java:IconsTest.dialogsGetTheAppIcon
+  @M15 @ui
   Scenario: Every window and dialog has the app icon
     When a dialog opens
     Then it has the app icon
 
-  @M16 @linux @java:PackagingTest.linuxLauncherEntryMatchesTheWindowClass
+  @M16 @linux
   Scenario: The Linux launcher entry matches the window's app id
     Then the install script's .desktop entry has StartupWMClass "com.fileem.FileEm"
     And the app sets its desktop file name / Wayland app id to "com.fileem.FileEm"
 
-  @M16 @java:PackagingTest.everyPlatformHasAnAppIconAndTheDistProfileUsesThem
+  @M16
   Scenario: Every platform's package has the app icon
     Then a non-empty PNG icon set exists for Linux and an .ico for Windows
     And the packaging scripts use them
 
-  @M16 @java:PackagingTest.trimmedRuntimeKeepsTheModulesJdepsCannotSee
+  @M16
   Scenario: The package carries every runtime library it loads by name
     Then the Windows package holds the Qt platform plugin "qwindows", and the image format plugins it loads
     And the Linux package holds the "xcb" and "wayland" platform plugins and the image format plugins
 
-  @M16 @java:PackagingTest.javaFxMayLoadItsNativeLibrariesEverywhereTheAppStarts
+  @M16
   Scenario: The app starts the same way everywhere it is launched
     Then the packaged app, the development build and the test runs all start without missing-library or plugin errors
 

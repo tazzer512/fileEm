@@ -1,4 +1,4 @@
-/* Windows 11 (Fluent), dark: the colours of themes/windows.qss (the Java app's themes/windows-dark.css). */
+/* Windows 11 (Fluent), dark: the colours of themes/windows.qss. */
 window: #1c1c1c;
 toolbar: #272727;
 tabbar: #1c1c1c;

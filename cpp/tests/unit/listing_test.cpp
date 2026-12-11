@@ -1,4 +1,4 @@
-// Tests of listing (the Rust crate's listing.rs tests; Java's FileTable comparator).
+// Tests of listing and its sort order.
 #include "core/listing.h"
 
 #include <algorithm>

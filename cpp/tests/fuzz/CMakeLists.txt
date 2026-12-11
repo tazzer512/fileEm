@@ -1,7 +1,7 @@
 # Fuzz targets (libFuzzer: needs clang). Only built with -DFILEEM_FUZZ=ON, see the linux-fuzz preset
 # and CPP.md. The targets link the Qt-free libraries only; the code under test is instrumented through
 # CMAKE_C_FLAGS / CMAKE_CXX_FLAGS of the preset (-fsanitize=fuzzer-no-link,address,undefined).
-foreach(target psd raw netpbm jpeg2000 tracker sid)  # tracker, sid: libopenmpt, libsidplayfp (C++ only)
+foreach(target psd raw netpbm jpeg2000 tracker sid)  # tracker, sid: libopenmpt, libsidplayfp
     add_executable(fuzz_${target} fuzz_${target}.cpp)
     target_link_libraries(fuzz_${target} PRIVATE fileem_img)
     target_compile_options(fuzz_${target} PRIVATE -fsanitize=fuzzer-no-link)
@@ -16,7 +16,7 @@ target_compile_options(fuzz_text_check PRIVATE -fsanitize=fuzzer-no-link)
 target_link_options(fuzz_text_check PRIVATE -fsanitize=fuzzer,address,undefined)
 fileem_warnings(fuzz_text_check)
 
-# certificates, Base64, PowerPoint / Excel and the archive tree (C++ only, 2026-12-08)
+# certificates, Base64, PowerPoint / Excel and the archive tree (2026-12-08)
 add_executable(fuzz_documents fuzz_documents.cpp)
 target_link_libraries(fuzz_documents PRIVATE fileem_core)
 target_compile_options(fuzz_documents PRIVATE -fsanitize=fuzzer-no-link)

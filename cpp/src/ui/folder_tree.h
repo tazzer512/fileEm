@@ -1,5 +1,5 @@
 #pragma once
-// The folder tree widget (port of FolderTree): Quick access, bookmarks and drives, following the tab's folder.
+// The folder tree widget: Quick access, bookmarks and drives, following the tab's folder.
 // Clicking a folder asks the active tab to open it; the tab's navigations come back through
 // reveal(), which expands the tree down to the folder, marks it (boxed, its path bold) and folds
 // the branches the tree itself opened for earlier folders. Every selection change the program makes
@@ -34,7 +34,7 @@ public:
     void sync_volumes(const std::vector<platform::Volume>& volumes);
     /// Mirrors the bookmarks (path, name) in their own section, shown only while there are any.
     void sync_bookmarks(const std::vector<std::pair<std::filesystem::path, std::string>>& bookmarks);
-    /// Mirrors the recent files in their section at the top (C++ only), shown only while there are any.
+    /// Mirrors the recent files in their section at the top, shown only while there are any.
     void sync_recent(const std::vector<std::filesystem::path>& files);
     /// The drives' eject state changed (redraw, watches).
     void ejecting_changed() { model_->ejecting_changed(); }
@@ -73,7 +73,7 @@ public:
 
 signals:
     void navigate_requested(const std::filesystem::path& dir);
-    /// A recent file was picked (C++ only): it is previewed; the tab doesn't move.
+    /// A recent file was picked: it is previewed; the tab doesn't move.
     void recent_picked(const std::filesystem::path& file);
     /// A recent file was double-clicked or Enter was pressed on it: it opens.
     void open_file_requested(const std::filesystem::path& file);

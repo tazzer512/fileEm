@@ -1,4 +1,4 @@
-// C++ only (asked for 2026-12-02): syntax colours in the text preview, core/syntax.
+// Asked for 2026-12-02: syntax colours in the text preview, core/syntax.
 #include "core/syntax.h"
 
 #include <catch2/catch_test_macros.hpp>

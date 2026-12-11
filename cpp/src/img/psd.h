@@ -1,6 +1,6 @@
 #pragma once
 // A small preview of a Photoshop file (PSD, and PSB for big documents) without decoding all of it
-// (port of PsdReader). The preview comes from the merged ("composite") image stored after the
+//. The preview comes from the merged ("composite") image stored after the
 // layers: only the rows and columns needed for the asked size are read. Supported: RGB, grayscale/
 // duotone, indexed, CMYK and bitmap, 1/8/16 bits, raw or RLE (PackBits). When the composite can't be
 // used (ZIP compression, Lab, 32-bit, or a blank composite saved without "maximize compatibility")

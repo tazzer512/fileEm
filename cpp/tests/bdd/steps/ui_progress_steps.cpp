@@ -1,6 +1,6 @@
 // Steps of the progress window scenarios of ui/clipboard_and_progress.feature (M7b): rows, Pause /
 // Resume, Cancel, inline conflict questions, the fake clock, quitting with operations running.
-// Operations are held in a conflict handler on a latch (like the Java tests' `blockedCopy`), never
+// Operations are held in a conflict handler on a latch, never
 // with big files or sleeps. Steps that hold an operation never go through `wait_idle`.
 #include <QApplication>
 #include <QPushButton>
@@ -369,7 +369,7 @@ const fileem::bdd::Step second_runs("the second keeps running", [](World& w, con
     expect(ui_of(w).progress_visible(), "the window closed");
 });
 
-// The Java title is `Copying "second.txt" to <target>`: the scenario's text is its start.
+// The title is `Copying "second.txt" to <target>`: the scenario's text is its start.
 // a raw pattern: the text holds escaped quotes (\") that {string} can't take
 const fileem::bdd::Step window_titled("^the window is titled \"(.*)\"$", [](World& w, const StepArgs& a) {
     std::string want = a.str(0);
@@ -556,7 +556,7 @@ const fileem::bdd::Step both_show("both lists show the copied file without waiti
                                       }
                                   });
 
-// ---- SIGTERM (Java's shutdown hooks) ----
+// ---- SIGTERM ----
 
 struct TerminationState {
     std::unique_ptr<fileem::ui::TerminationHandler> handler;

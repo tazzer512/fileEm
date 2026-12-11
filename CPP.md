@@ -1,16 +1,14 @@
 # fileEm in C++ (branch `main`)
 
-fileEm in C++20 and Qt 6 Widgets for Linux and macOS (Apple Silicon). It began as a port of the Java app and is fileEm
-now: since 2026-12-04 it is the only app on `main`, and all work goes into it. The Java app (the port's reference) is
-on the `java` branch and the Rust port on `rust`; both are frozen. Windows was dropped on 2026-12-04 (the Java and Rust
-apps still build for it). This file is the build/test/layout reference; the plan, the milestones and their status are in `CPP_MIGRATION.md`,
-the acceptance tests are the Gherkin features in `spec/features` (see `spec/README.md`).
+fileEm in C++20 and Qt 6 Widgets for Linux and macOS (Apple Silicon). Windows was dropped on 2026-12-04. This file is
+the build/test/layout reference; the acceptance tests are the Gherkin features in `spec/features` (see
+`spec/README.md`). The section titles name the milestone (`@M<n>` tags of the features) each part was built in.
 
-What exists: all milestones of the plan, M0 to M16: core, file operations, platform services, the main window with
-tabs, the second side, menus, drag & drop, eight views and thumbnails, the preview, search, bookmarks and drives,
-themes and the About box, and the Linux packaging. Not done: the release checklist (the `@manual` scenarios, see
-`CPP_MIGRATION.md`, M16) has not been run on a real Linux desktop or a real Mac yet, and there is no AppImage. The
-macOS build (after M16, see "macOS" below) is only built and tested in CI, and not signed with a Developer ID.
+What exists: core, file operations, platform services, the main window with tabs, the second side, menus, drag & drop,
+eight views and thumbnails, the preview, search, bookmarks and drives, themes and the About box, and the Linux
+packaging. Not done: see "Open items" at the end (the release checklist has not been run on a real Linux desktop or a
+real Mac yet, and there is no AppImage). The macOS build (see "macOS" below) is only built and tested in CI, and not
+signed with a Developer ID.
 
 ## Prerequisites
 
@@ -68,7 +66,7 @@ build/linux-gcc-debug/src/app/fileem          # the app, with your own settings 
 `cpp/VERSION` (one line, like `0.1.0`) is the version. `cmake/Version.cmake` reads it and generates `version.h` (with
 the build date) from `src/core/version.h.in`; `core/app_info.h` exposes it, `packaging/linux/make-deb.sh` reads the same
 file. The unit test (`app_info_test.cpp`) and the scenario "One version number" check that they agree; CMake re-runs when
-the file changes. (Until 2026-12-04 it was the Java pom's `app.version`, shared with the Rust app.)
+the file changes.
 
 ## Layout
 
@@ -89,7 +87,7 @@ cpp/
   tests/
     fixtures/  image file builders (RawFixtures port, PSD/Netpbm/lying headers); fuzz/ libFuzzer targets
     unit/      Catch2: *_test.cpp; also tests of the test infrastructure (gherkin, driver)
-    data/      checked-in test data (java_session.properties: written by the real Java Session class)
+    data/      checked-in test data (sample_session.properties: a session file in the format fileEm reads and writes)
     bdd/       the Gherkin runner (runner/), World (world.cpp), the driver (driver/),
                step definitions (steps/*.cpp, one per feature area)
 ```
@@ -101,7 +99,7 @@ Dependencies point down: `ui -> platform, img, ops, core`; nothing depends on `u
 `fileem_bdd` (`tests/bdd`) parses every `spec/features/**/*.feature` and runs the scenarios. It is
 an **in-repo runner**, not `cwt-cucumber` (decision at M0): cwt-cucumber reports an undefined step
 as a failure with no switch for "pending", has no notion of "highest `@M` tag of the scenario"
-or of platform skips by tag, and the plan allows ~600 lines for the alternative; the parser is
+or of platform skips by tag; the parser is
 ~250 lines and handles exactly the subset the features use. The features are unchanged.
 
 - **Parsing**: Feature, Background (prepended to every scenario), Scenario, Scenario Outline with
@@ -131,7 +129,7 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
 - **World**: per scenario a new `<tmp>` folder (removed afterwards), `<tmp>-config` next to it as
   `FILEEM_CONFIG_DIR` (with `home/`, the scenario's `HOME` and `USERPROFILE`), `FILEEM_NO_LAUNCH=1`; `world.app()` starts
   the main window through the driver.
-- **Driver** (`tests/bdd/driver`): the C++ counterpart of the Java package-private hooks. Steps
+- **Driver** (`tests/bdd/driver`): the test hooks into the app. Steps
   talk to the app only through it; it will own the fakes (launch recorder, test trash, fake
   ejector and drives, fake clock, in-memory clipboard, listing gates). M0: start the main window,
   `wait_until(cond)` (pumps events, never a fixed sleep).
@@ -148,14 +146,12 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
   already queued. Destroy `Jobs` before the dispatcher; its destructor cancels everything, joins
   operations, waits 2 s for I/O jobs and then leaves the stuck ones behind (a dead mount). Work
   functions that post on their own use `Jobs::dispatcher()`, which goes quiet when `Jobs` ends.
-- `core/properties.h` is java.util.Properties. `Session` writes through it like Java's
-  `Session` does: `store(Writer)` text as UTF-8, so non-ASCII stays raw (not `\uXXXX`; the pure
-  ASCII `store(OutputStream)` form is `escape_unicode = true`, tested, unused). The reader is
-  strict UTF-8 like Java's reader.
+- `core/properties.h` reads and writes the `.properties` format. `Session` writes it as UTF-8 text, so non-ASCII
+  stays raw (not `\uXXXX`; the pure ASCII form is `escape_unicode = true`, tested, unused). The reader is strict
+  UTF-8.
 - `core/autosave.h`: `Autosave` over a `Ticker` (Qt's timer later, `ManualTicker` in tests).
-- `tests/data/java_session.properties` was produced by running the real `com.fileem.Session` class
-  from `target/classes` (JDK 28, a small throw-away Java main that calls `Session.put` and `save`),
-  not written by hand. A file written by C++ was loaded back with the same Java class once.
+- `tests/data/sample_session.properties` is a reference session file (not written by `Session`): `session_format_test`
+  loads it and checks that saving it again gives the same entries in the same format.
 - Race tests: `Session::set_before_background_write` holds a background write on its thread.
   TSan has no preset yet; it was run by hand over the M2 and M3 unit tests (`setarch -R` is needed on
   this kernel; configure a build with `-DCMAKE_CXX_FLAGS="-fsanitize=thread -g"` and the matching C flags
@@ -166,7 +162,7 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
 `src/ops` is `fileem_ops` (no Qt; minizip-ng and libarchive are private to it, see `cmake/Minizip.cmake` and
 `cmake/Libarchive.cmake`).
 
-- **7z and RAR (C++ only)**: Extract here / Extract to folder take `.7z` and `.rar` (RAR 4 and 5) besides `.zip`
+- **7z and RAR**: Extract here / Extract to folder take `.7z` and `.rar` (RAR 4 and 5) besides `.zip`
   (`ops/archive_formats`: the format by extension, the volumes, the folder name). They are read by libarchive
   (`v3.8.11`, static, with liblzma from xz `v5.8.4` for 7z's LZMA and LZMA2, zlib `v1.3.1` for Deflate and bzip2
   `1.0.8` for BZip2, all three built from their sources as static libraries with hidden symbols, so Qt's own zlib is
@@ -179,10 +175,9 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
   it. An encrypted archive (data or names) is refused: "This archive is encrypted: fileEm can't extract
   password-protected archives." A RAR split into volumes (`name.part1.rar`, `.part01.rar`, ...) is read from part 1
   to the last one present, whichever part was picked; the folder drops `.partN`. 7z entries may be packed with LZMA, LZMA2, PPMd, Deflate,
-  BZip2 or stored, with the BCJ / ARM64 filters (C++ only). Old-style RAR sets (`name.rar`, `name.r00` … `name.r99`, `name.s00`, …;
-  C++ only) are read from `name.rar` too, whichever volume was picked (`.r00`–`.r99` files offer Extract; the later
+  BZip2 or stored, with the BCJ / ARM64 filters. Old-style RAR sets (`name.rar`, `name.r00` … `name.r99`, `name.s00`, …) are read from `name.rar` too, whichever volume was picked (`.r00`–`.r99` files offer Extract; the later
   letters count only inside a set, since `.z01` is a split ZIP and `.s19` an S-record file). Extracted programs stay
-  runnable (C++ only, ZIP, 7z and RAR): when the entry's Unix mode has an x bit (a ZIP's only when made on Unix or
+  runnable (ZIP, 7z and RAR): when the entry's Unix mode has an x bit (a ZIP's only when made on Unix or
   macOS), the file gets x wherever the umask gave it r; never setuid, setgid or sticky. Tests:
   `archives_7z_rar_test.cpp` (7z archives written by libarchive's 7z writer at test time; RAR and 7-Zip-made files in
   `tests/data/rar` and `tests/data/7z` from libarchive's test suite, see their README.md).
@@ -205,8 +200,8 @@ or of platform skips by tag, and the plan allows ~600 lines for the alternative;
   with the reason texts the errors list shows ("Access denied", "Not found" ...). `trash.h`: `Backend`
   (Linux: `gio trash` with an argument list, batched per 100, freedesktop fallback; macOS:
   `ops/trash_mac.mm`); `names.h`: rename (never replaces, case-only renames), new folder / file.
-- Tests: `tests/unit/file_operation_test.cpp` (all 44 `FileOperationTest` cases under their Java names, plus
-  the C++ additions), `names_test.cpp`, `trash_test.cpp`; `ops_support.h` and `zip_fixtures.h` (hand-built
+- Tests: `tests/unit/file_operation_test.cpp` (the operations' cases, including the
+  integrity ones), `names_test.cpp`, `trash_test.cpp`; `ops_support.h` and `zip_fixtures.h` (hand-built
   ZIPs: odd names, a deflate stream of zeros for the zip bomb). The BDD steps are `tests/bdd/steps/ops_*.cpp`,
   `archives_steps.cpp`, `pause_steps.cpp`, `file_asserts_steps.cpp`. The Trash is never the real one: only
   missing paths, the `FakeTrash` of the tests or `TestTrash` (`ops_state.h`) are ever used.
@@ -237,7 +232,7 @@ pure functions are shared; the OS parts are separate files chosen by CMake (`*_p
   `text/uri-list`, KDE cut marker), `uri.h` for `file://` URIs (byte-exact,
   so non-UTF-8 names survive); `file_clipboard.h`: `FileClipboard` over a `ClipboardBackend` (`MemoryClipboard`
   for tests, `make_qt_clipboard()` for QClipboard). The unit test of the glue runs on Qt's offscreen platform.
-- Tests: `shell_test`, `volumes_test`, `dir_watcher_test`, `clipboard_test` (the Java names kept); BDD steps
+- Tests: `shell_test`, `volumes_test`, `dir_watcher_test`, `clipboard_test`; BDD steps
   `platform_shell_volumes_steps`, `platform_watch_steps`, `platform_clipboard_steps`.
 - Not yet checked by hand: the clipboard against Nautilus/Dolphin and Finder.
 
@@ -269,8 +264,8 @@ move every executable of the project). `fileem_img_qt` is the Qt adapter.
 - Fixtures (`tests/fixtures`): `fileem_fixtures` has no Qt (TIFF/IFD builder, CR2, CR3, RAF, PSD, PackBits, Netpbm,
   `png_claiming`, `bmp_claiming`, `lossless_jpeg`, `fake_jpeg` for fuzz seeds); `fileem_fixtures_qt` adds real
   `jpeg()` and `png()`. The OpenJPEG test files are copied to `tests/data/jpeg2000` (made with Pillow/OpenJPEG).
-- Tests: `psd_reader_test`, `raw_reader_test`, `image_io_reader_test`, `preview_test`, `file_search_test` (the Java
-  names kept) and `image_decode_test`; tests that need Qt call `testing::qt_app()` (one offscreen
+- Tests: `psd_reader_test`, `raw_reader_test`, `image_io_reader_test`, `preview_test`, `file_search_test`
+  and `image_decode_test`; tests that need Qt call `testing::qt_app()` (one offscreen
   `QGuiApplication`) and carry `[qt]`. BDD steps: `steps/images_steps.cpp`, `steps/preview_search_steps.cpp`.
 
 ### Fuzzing
@@ -295,7 +290,7 @@ a document starts where the last one did, or events outnumber the text's size), 
 allow and yaml-cpp took for the end of the text (control characters are now refused, and every formatter reads back
 its final text); then 522,507 runs in 300 s, nothing more. The xz sandbox is off (`XZ_SANDBOX=no`: it is the xz
 tool's, none is built), because xz refuses it under `-fsanitize`, which had broken the preset's configure.
-`fuzz_documents` (C++ only, 2026-12-08; the first byte picks certificates (`core/x509`), a Base64 round trip, a
+`fuzz_documents` (2026-12-08; the first byte picks certificates (`core/x509`), a Base64 round trip, a
 PowerPoint or Excel package (the input split at NUL bytes into the parts the reader asks for) or the archive tree's
 text): it found one bug, fixed with a regression test in `office_docs_test` — a sheet cell closed after its row wrote
 through the row that had ended (a null map); then 1,816,815 runs in 300 s, nothing more.
@@ -308,17 +303,17 @@ once the drag ended; internal drags are accepted as Move, drops from other appli
 sources itself after copying). The data is `text/uri-list`, so file managers accept it. Tests: `QDrag::exec` does
 nothing on the offscreen platform, so `ui::drag::set_executor` replaces it (`Driver::drag` delivers enter, move and
 drop inside the drag); the real drag loop and drags to and from other programs are manual checks (the @manual
-scenario). Tabs are not drop targets (Java's neither); the grid views take drops the same way (M11).
+scenario). Tabs are not drop targets; the grid views take drops the same way (M11).
 
 ## View modes, item sizes and thumbnails (M11)
 
 Each tab has one of Explorer's eight views (Extra large / Large / Medium / Small icons, List, Details, Tiles, Content;
 view button, toolbar View menu, Ctrl+Shift+1..8, Ctrl+wheel). Details is the `FileTable`; the others are one `FileGrid`
 per tab, made on first use, that draws the table's items and uses its selection and focus models (so commands, status
-line, sorting and Space marking are the same everywhere). The filter box (C++ only: left of the view and sort buttons,
-136.5% of a default text field: three times Java's, then 35% narrower) sits between the address bar and the view and sort buttons; the bottom bar has the size controls (- / slider / +, shown for the icon views and Tiles: steps of x1.25 within
+line, sorting and Space marking are the same everywhere). The filter box (left of the view and sort buttons,
+136.5% of a default text field: three times the old 70%, then 35% narrower) sits between the address bar and the view and sort buttons; the bottom bar has the size controls (- / slider / +, shown for the icon views and Tiles: steps of x1.25 within
 16-320 px, the slider's middle is the view's own size, a double-click on it resets). Sizes are kept per view and tab,
-the session keys are Java's (`<side>.tab.<i>.view` = `xl-icons`, `large-icons`, ..., `.size` = `large-icons:2,tiles:-0.5`).
+the session keys are (`<side>.tab.<i>.view` = `xl-icons`, `large-icons`, ..., `.size` = `large-icons:2,tiles:-0.5`).
 Icons of 48 px and up show thumbnails of images (PNG, JPEG, GIF, BMP, Photoshop, camera raw, JPEG 2000, Netpbm) decoded by
 `img::decode` on two threads at load sizes that are multiples of 32, kept in an LRU bounded by 16M pixels; what is no longer
 in view is not decoded (the running decode is stopped), a file that has no picture is not tried again until it changes.
@@ -337,12 +332,12 @@ in view is not decoded (the running decode is stopped), a file that has no pictu
 ## Main window (M6)
 
 `fileem` shows one side: the folder tree, and next to it the tab (address bar, filter box, the Details list, status
-line); the toolbar has Java's icon buttons (Back, Forward, Up, Refresh, New folder, Cut, Copy, Paste, Rename, Delete,
-Properties, New tab, the bookmark toggle, then View, Preview, hidden files, two sides, Tools (C++ only), the palette and
+line); the toolbar has icon buttons (Back, Forward, Up, Refresh, New folder, Cut, Copy, Paste, Rename, Delete,
+Properties, New tab, the bookmark toggle, then View, Preview, hidden files, two sides, Tools, the palette and
 light/dark buttons and About; see "Icons" below) (M8 added tabs, the second side and the F-key bar, M12 the preview, M15 the themes).
-**What the C++ app still lacks**: the release checklist (M16).
+**Still to do**: the release checklist (see "Open items").
 
-- **Tools (C++ only, asked for 2026-12-08)**: the toolbar's `tools` button (`mdi2t-tools`, an instant-popup menu,
+- **Tools (asked for 2026-12-08)**: the toolbar's `tools` button (`mdi2t-tools`, an instant-popup menu,
   `MainWindow::tools_menu()`) holds small helpers in windows of their own. **Base64 encode / decode…**
   (`tools-base64`) opens `ui/base64_window` (one window, `MainWindow::open_base64`; parentless, `WA_QuitOnClose` off,
   `KeepAbove`, deleted on close and closed with the main window): text in, Encode (UTF-8, standard or URL-safe
@@ -350,7 +345,7 @@ light/dark buttons and About; see "Icons" below) (M8 added tabs, the second side
   show as hex; what isn't Base64 says which character at which position), Copy result, Use as input. Tests:
   `ui_icons_test` (`[base64]`), `x509_test` (`core/base64`).
 - **Run it**: `build/linux-gcc-debug/src/app/fileem` starts the window on the session's folder (the home folder the
-  first time); the session (`session.properties`, the Java app's keys) lives in the real config folder
+  first time); the session (`session.properties`) lives in the real config folder
   (`$XDG_CONFIG_HOME/fileem`, `%APPDATA%\fileEm`). `FILEEM_CONFIG_DIR=<folder>` and `HOME=<folder>` point it somewhere
   harmless for experiments. `fileem --snapshot <out.png>` renders the window offscreen to `<out>-light.png` and
   `<out>-dark.png` (run it with `QT_QPA_PLATFORM=offscreen`); look at them after every UI change.
@@ -361,7 +356,7 @@ light/dark buttons and About; see "Icons" below) (M8 added tabs, the second side
   (navigation, history, watching, refresh), `TreeModel` + `FolderTree` (lazy folders, marks, reveal, scroll),
   `AddressBar`, `ExplorerSide`, `MainWindow` (toolbar, the one key filter, session, autosave every 2 s). `Services`
   bundles what a window shares: `QtDispatcher`, `Jobs`, `DirWatcher`, the session, the shell.
-- **Columns fit the list's width** (C++ only; Java's table scrolled sideways): `columns::fit` gives the shown columns
+- **Columns fit the list's width**: `columns::fit` gives the shown columns
   their saved widths when they fit; in a narrower list the Name column gives up width first (down to 120 px), then the
   others shrink in proportion to their width above 50 px, and only past those minimums does the list scroll sideways.
   `FileTable` fits them whenever the list's width changes (not its height: the horizontal scroll bar a wider column
@@ -421,7 +416,7 @@ Done: `ProgressWindow` (one per main window, `ui/progress_window.*`): a row per 
 Cancel), titled "N operations in progress" (the row's own title for one). A 1 s ticker feeds `Eta` (`tick(now_nanos)`;
 tests call `stop_ticker()` and tick with their own clock); paused and asking rows reset it, so no estimate is guessed.
 Escape cancels only with exactly one row; closing the window cancels all; the window hides with the last row.
-The window keeps its width while it works (C++ only): every row is `ProgressWindow::ROW_WIDTH` wide, and paths (the
+The window keeps its width while it works: every row is `ProgressWindow::ROW_WIDTH` wide, and paths (the
 current item, a question's Source and Existing) are `ui/elided_label`s: one line, cut from the left ("…/folder/file.txt")
 when too long, the whole path in the tooltip; the height still follows the rows and questions.
 Name conflicts are asked inside the operation's row (`OperationUi` gives each `run()` a `RowConflictHandler`: it builds
@@ -431,7 +426,7 @@ Closing the main window with operations running asks ("Stop and quit"), cancels 
 `OperationUi::cancel_all` (a 20 ms poll of `await_stopped`, event loop running, 15 s limit), then closes.
 `cancel_all_and_wait` is the blocking variant for tests and shutdown. Properties (`ui/properties_window.*`, Alt+Enter
 in the list, `MainWindow::show_properties(paths)` for M9's menus): a non-modal `QDialog` (type, location, link target,
-size, dates, attributes; several items show a total); folders are counted by `core/measure` (port of Rust `measure`)
+size, dates, attributes; several items show a total); folders are counted by `core/measure`
 on a job that is cancelled when the window closes. Test hooks: `OperationUi::row_id/progress_window/progress_visible`,
 the window's `pause_button/cancel_button/conflict_button/detail_text/current_text/current_shown/is_asking`, `PropertiesWindow::value/measure_job`,
 `Driver::press_in`. M7 is done. Not done: the real app icon on the window (M15). The three @M7 scenarios that needed M8
@@ -448,17 +443,17 @@ the second hidden until F9 (`set_dual`; hiding it while active hands the focus t
 (`active_side()`, an accent line on top of it only in dual mode) follows focus changes and any mouse press in a side,
 Tab and Shift+Tab (from anywhere in the main window but a field being typed into, `editable_text`: the address bar,
 the filter, a rename, the preview while editing keep their Tab; since 2026-12-08 also from the docked preview's text, the
-tab bar and the tool boxes; C++ only: `cycle_focus` goes round the left tree, the left files and the
+tab bar and the tool boxes; `cycle_focus` goes round the left tree, the left files and the
 right files when the second side shows, back with Shift+Tab; a click into the right tree counts as between the left and
-the right files; Java's Tab only switched sides, `switch_side`), F5/F6 (`transfer_to_other`) ask `dialogs::ask_target`
+the right files), F5/F6 (`transfer_to_other`) ask `dialogs::ask_target`
 (prefilled with the other side's folder, all selected) and check the folder in a `Jobs` job before running the
 operation. The F-key bar (`build_function_bar`, buttons named `fkey-F2` ... `fkey-Tab`, text "F2 Rename") sends the
 command and puts the focus in the list first; F5/F6 are disabled without the second side; F3 toggles the preview (M12). `refresh_dirs` and `show_created` refresh every tab and tree on both sides. The window title is
-"<folder> — fileEm" (Java's tabChanged). Session: both sides save `<id>.tabs`, `.selected`, `.tab.<i>` (+ `.view`,
+"<folder> — fileEm". Session: both sides save `<id>.tabs`, `.selected`, `.tab.<i>` (+ `.view`,
 `.size`, parsed since M11), `.treeWidth`; `dual`, `split.sides`;
 tab entries of other keys (theme, ...) are untouched, the preview's keys are written since M12, `remove_prefix("<id>.tab.")` drops the tabs that are
 gone. A tab that is still being opened saves the folder it was asked to open (`FileTab::saved_dir`), never the home
-folder. Window geometry reads the doubles Java writes (`window.w` is "1100.0": `get_int` returned the default, so the
+folder. Window geometry reads numbers written as doubles (`window.w` is "1100.0": `get_int` returned the default, so the
 size never came back before M8). The tree width and the sides' split are pixels only once laid out: they are kept
 as wanted values until the first resize. Ending: `MainWindow::terminate()` (SIGTERM/SIGHUP/SIGINT through
 `ui/termination.*`, a self-pipe + `QSocketNotifier`; `main()` installs it) saves the session, cancels the operations
@@ -466,7 +461,7 @@ as wanted values until the first resize. Ending: `MainWindow::terminate()` (SIGT
 asking. `commitDataRequest` (X11 XSMP when Qt has `xcb-sm`, macOS's log out) only saves
 (`end_session()`), since the end can still be vetoed; the operations are stopped on `QCoreApplication::aboutToQuit`
 (`cancel_all_and_wait`, 3 s). Tests: `ui_tabs_test` (34 cases),
-`steps/ui_tabs_steps.cpp` (tabs and dual-pane, the session scenarios, the Java-shared session), the SIGTERM and refresh
+`steps/ui_tabs_steps.cpp` (tabs and dual-pane, the session scenarios, sessions with unknown keys), the SIGTERM and refresh
 steps at the end of `steps/ui_progress_steps.cpp`.
 
 ## Install and packages (M16)
@@ -480,9 +475,9 @@ desktop's file dialogs). The component `fileem` leaves out what fetched projects
   `cpp/packaging/linux/make-dist.sh && cpp/packaging/linux/install.sh`; `install.sh --uninstall` removes it and keeps
   the settings (`~/.config/fileem`). `make-dist.sh` builds `linux-gcc-release` into `cpp/build/dist`.
 - **Linux, .deb**: `cpp/packaging/linux/make-deb.sh` after `make-dist.sh` writes `cpp/build/fileem-qt_<version>_<arch>.deb`
-  (`/opt/fileem-qt`, `/usr/bin/fileem-qt`, the entry and icons; about 22 MB). It conflicts with the Rust app's `fileem`
-  package: both use the app id `com.fileem.FileEm` for the launcher entry and icons (`install.sh` too: the last one
-  installed owns the entry). The Java app's install is a different id and stays.
+  (`/opt/fileem-qt`, `/usr/bin/fileem-qt`, the entry and icons; about 22 MB). It conflicts with the older `fileem`
+  package, which used the same app id `com.fileem.FileEm` for the launcher entry and icons (`install.sh` replaces an
+  entry with that id too).
 - **CI** (`.github/workflows/cpp.yml`) packages macOS only: it uploads `fileem-qt-macOS` (the dmg and a zip of
   `fileEm.app`, see "macOS"), the files a GitHub release is made from. Linux packages are made locally, as above.
 - Tests: `packaging_test` (install refuses without a build, reinstalling replaces, the .deb's files, owner and
@@ -504,28 +499,28 @@ icon's PNGs and the macOS `.icns` are in `cpp/packaging/icons`, drawn by `cpp/to
 
 ## Icons
 
-The Java app's Material Design Icons, by the same names (`"mdi2f-folder"`): the glyphs the app uses are a subset font
+Material Design Icons, by ikonli's names (`"mdi2f-folder"`): the glyphs the app uses are a subset font
 (`src/ui/icons/materialdesignicons-subset.ttf`, 11 KB, embedded as the resource `:/mdi/...`; licence Apache 2.0 in
 `LICENSE-materialdesignicons.txt`, installed to `share/doc/fileem`). `ui/mdi` draws them: `mdi::icon("mdi2c-content-copy",
 "<colour class>")` gives a `QIcon` whose engine draws the glyph when it is painted, in the colour the current theme gives
-the class (Java's `icon-folder`, `icon-quick`, `icon-volume`, `icon-header`, `icon-bookmark`, `icon-missing`, ...; none =
+the class (`icon-folder`, `icon-quick`, `icon-volume`, `icon-header`, `icon-bookmark`, `icon-missing`, ...; none =
 the text colour, `toolbar` = the toolbar's; disabled, selected and checked (accent) states too), so a theme change
 recolours every icon without setting it again. The font is a `QRawFont` of the embedded bytes, never added to Qt's font
 database (`addApplicationFont`): there a fallback can pick it for text (an offscreen platform once drew every letter
-0 px wide; `ui_icons_test` checks it stays out). Class colours default to Java's `app.css`; a theme retints one with a token
+0 px wide; `ui_icons_test` checks it stays out). Class colours default to `app.qss`'s; a theme retints one with a token
 of the same name in its `.colors` files (Aurora's file types, `toolbar-icon` and `icon-header`, Adwaita's `icon-folder`,
 macOS's `icon-header`, `icon-quick`, `icon-volume`). `mdi::for_category` / `mdi::pixmap` are the file types' icons
 (`core/file_types`). Names written in the code are checked while compiling (`mdi::Name` is consteval over the generated
 table); names from tables (`file_types`, `view_mode`, `places`, `menu::icon_for`) go through `mdi::icon_named` and
 `ui_icons_test` checks every one.
 
-- **Adding an icon**: put its ikonli name (as in the Java code) in `src/ui/icons/mdi-names.txt`, then regenerate the
+- **Adding an icon**: put its ikonli name in `src/ui/icons/mdi-names.txt`, then regenerate the
   font and the table (`mdi_table.inc`) from ikonli's jar (`https://repo1.maven.org/maven2/org/kordamp/ikonli/ikonli-materialdesign2-pack/12.3.1/ikonli-materialdesign2-pack-12.3.1.jar`):
   `python3 -m venv /tmp/venv && /tmp/venv/bin/pip install fonttools && /tmp/venv/bin/python cpp/tools/make-icon-font.py`
   (`--jar <the downloaded jar>`, or a copy in `~/.m2` is found by itself). The script takes the code points from
   ikonli's own enum classes, cross-checks them against the font's glyph names, renames the family ("fileEm MDI") and fixes
   the webfont's left side bearings (all 0, which FreeType trusts); the same input gives the same file.
-- The F-key bar keeps its text, as in Java. Widgets that show an icon carry its name as the `icon-id` property (tests).
+- The F-key bar keeps its text. Widgets that show an icon carry its name as the `icon-id` property (tests).
   The unit tests' `QApplication` is never destroyed: removing the application font at a static destructor's time crashes.
 
 ## The preview (M12)
@@ -538,19 +533,19 @@ divider as a fraction in `split.preview`; the docked pane is the fixed-width sid
 button and F3 again switch it off. A selection change waits 120 ms (arrow keys through a folder load only the last
 item); a new load cancels the one before. Pictures come from `img::decode` at 4096 px (Photoshop, JPEG 2000 and Netpbm
 at 2048), never enlarged and fitted to the pane until the user zooms; Ctrl+wheel and the buttons (Zoom out/in, Fit, 100%)
-zoom, a drag on the picture pans (the C++ app has no pan arrows: removed on request, Java still has them); text (UTF-8 then Latin-1, 256 KB, binary refused) zooms
-by font size. A longer text (C++ only) shows its first 256 KB with "… (reading the rest of the file)", and
+zoom, a drag on the picture pans (no pan arrows: removed on request); text (UTF-8 then Latin-1, 256 KB, binary refused) zooms
+by font size. A longer text shows its first 256 KB with "… (reading the rest of the file)", and
 the rest is read in the background after it, 4 MB at a time (`preview::read_more`: pieces end at a line end and keep the start's encoding), up to 64 MB with a note
 past that; each piece is added where the text ends while the scroll position, the cursor, the line filter and the find
 bar's current match stay; the quick edit is offered once the whole file is in. A new file or a reload drops the pieces
 (generation); tests make the sizes small with `PreviewWindow::set_whole_text_limits_for_tests` and act between
-pieces with `hold_pieces_for_tests`. The scenario "Long text is shown whole" replaced Java's cut at 256 KB on request. Folders, binary files and pictures a decoder cannot show give a message with the name, type and size.
+pieces with `hold_pieces_for_tests`. The scenario "Long text is shown whole" replaced the old cut at 256 KB on request. Folders, binary files and pictures a decoder cannot show give a message with the name, type and size.
 Showing the window hands the activation back to the main window and keys pressed in it go on to the file list.
 - **Layers**: toolkit-free `core/preview_zoom` (limits, steps, fit, decode sides, messages) over `core/preview_text`;
   Qt `ui/preview_pane` (the content: a message, a picture or text, and the buttons), `ui/preview_window` (the window,
   settle timer, generation counter, load job and the docking callbacks), `MainWindow` (the splitter, the actions, the
   session), `FileTab::preview_entry` and `ExplorerSide::tab_selection_changed`.
-- **Turning and image information (C++ only; the Java and Rust apps don't have it yet)**: the tools sit on the left on
+- **Turning and image information **: the tools sit on the left on
   one row: zoom, Rotate left / Rotate right, Save (these three only for pictures, since 2026-12-08), then the information button and a summary
   ("1200 × 800 · PNG · 130 KB") that shrinks first in a narrow pane. Turning only changes the view until Save, which is enabled while the
   picture is turned and the type can be kept turned: JPEG keeps its compressed data and gets a new EXIF orientation
@@ -564,7 +559,7 @@ Showing the window hands the activation back to the main window and keys pressed
   lens, date taken, shutter speed, aperture, ISO, exposure compensation, focal length (and its 35 mm equivalent),
   exposure program, metering, flash, white balance, software; APEX shutter and aperture values stand in when a camera
   wrote only those; every offset bounds-checked, numbers never in the locale's format).
-- **Video (C++ only)**: the extensions of the Video category (`mp4 mkv avi mov wmv webm m4v mpg mpeg flv 3gp ts`) are
+- **Video**: the extensions of the Video category (`mp4 mkv avi mov wmv webm m4v mpg mpeg flv 3gp ts`) are
   `preview::Kind::Video`, played by `ui/video_view`: Qt Multimedia's `QMediaPlayer` (FFmpeg backend, its own threads, no
   load job) decodes into a `QVideoSink`, and each frame goes as a `QImage` to the pane's picture canvas, so fit, zoom and
   drag work as for a picture (no `QVideoWidget`: it needs a native window the offscreen platform lacks). A file opens
@@ -579,7 +574,7 @@ Showing the window hands the activation back to the main window and keys pressed
   needs (it also pulls in Qt Quick and QML: the Linux dist folder grows to about 112 MB); macdeployqt adds them on
   macOS. Tests play a Motion-JPEG AVI that `fixtures::mjpeg_avi` writes (one colour per frame), so no video files and
   no encoder are needed.
-- **Music (C++ only, asked for 2026-12-10)**: the Audio category but MIDI (`mp3 flac ogg oga opus wav m4a aac wma
+- **Music (asked for 2026-12-10)**: the Audio category but MIDI (`mp3 flac ogg oga opus wav m4a aac wma
   aiff`) is `preview::Kind::Audio`, played by `ui/audio_view` (a page of the pane's stack, `PreviewPane::Content::Audio`):
   `QMediaPlayer` as for videos, no load job, opened paused. It shows the cover picture (if the file has one), the title
   (else the file's name) and "artist · album · year", the visualiser, and a bar with Play / Pause, the position slider,
@@ -594,7 +589,7 @@ Showing the window hands the activation back to the main window and keys pressed
   Tests: `spectrum_test`, `preview_pane_test` (`[audio]`), `rotate_test` (`describe_audio`); they play WAVs that
   `fixtures::wav` writes, silently: `AudioView::set_silent_for_tests` (in `qt_app()` and the BDD runner) gives the
   player no audio output, so nothing is heard and no sound device is needed.
-- **Tracker modules (C++ only, asked for 2026-12-10)**: ProTracker MOD, OctaMED (`med`, `mmd0`..`mmd3`), Scream
+- **Tracker modules (asked for 2026-12-10)**: ProTracker MOD, OctaMED (`med`, `mmd0`..`mmd3`), Scream
   Tracker, Fasttracker, Impulse Tracker, Oktalyzer and the other formats in `file_types::is_module` (all in libopenmpt's
   list, tested; left out where the extension usually means something else, like `stp`) are Audio files and
   `preview::Kind::Module`; so is an Amiga-style name, `MOD.name`, `MED.name` or `OKT.name` (`file_types::module_prefix`,
@@ -612,7 +607,7 @@ Showing the window hands the activation back to the main window and keys pressed
   `tracker_test` (`fixtures::protracker_mod` and `fixtures::octamed_mmd0` write tiny modules: a looping square wave;
   facts, length, seek, refusals, cut-short files) and `preview_pane_test` (`[module]`); the sink itself is only
   exercised by the hidden `[.sound]` test, run by hand on a machine with a sound device (it plays muted).
-- **C64 SID tunes (C++ only, asked for 2026-12-10)**: `sid`, `psid` and `rsid` files are Audio and
+- **C64 SID tunes (asked for 2026-12-10)**: `sid`, `psid` and `rsid` files are Audio and
   `preview::Kind::Sid`, played in the same music view by the same `ui/module_player` (which renders any
   `img/music_source`). libsidplayfp 2.9.0 with reSIDfp (GPL 2 or later; fileEm is GPL 3) is fetched as its release
   source and built as our static `fileem_libsidplayfp` (`cmake/Libsidplayfp.cmake`: its configure isn't run; config.h,
@@ -630,7 +625,7 @@ Showing the window hands the activation back to the main window and keys pressed
   measured from the rendered samples; refusals at every cut length) and `preview_pane_test` (`[sid]`). Debug builds
   emulate at about real time, release builds far faster. MrSID pictures share the `.sid` extension: they say "Cannot
   play this SID tune".
-- **Text tools (C++ only)**: a word wrap button (`preview-wrap`, off by default, kept for the next file) and a find
+- **Text tools**: a word wrap button (`preview-wrap`, off by default, kept for the next file) and a find
   bar (`preview-find`: every match marked, Enter / Shift+Enter step round, Escape closes; it stays on for the next text
   file without taking the focus from the list).
   A line filter (`preview-line-filter`: only the lines that match, `*` and `?`, never a regex, case ignored, anywhere in
@@ -653,7 +648,7 @@ Showing the window hands the activation back to the main window and keys pressed
   tooltip naming the language) switches them, on by default and kept. Markdown files show rendered by default
   (`preview-markdown` switches to the text and back, kept; GitHub dialect, links not followed, nothing loaded).
   The text's zoom is kept for the next text file.
-- **Quick edit (C++ only)**: `preview-edit` makes a text file editable (not a truncated one, not one whose lines end
+- **Quick edit**: `preview-edit` makes a text file editable (not a truncated one, not one whose lines end
   in more than one way, not an Outlook message); Save or Ctrl+S saves, Cancel and Escape ask before dropping changes.
   While it is being edited the text has a red border, focused or not (asked for 2026-12-07; the property
   `editing="true"` on `preview-text`: the theme sheets' `@danger`, `app.qss`'s red under Classic, which gets a frame
@@ -668,14 +663,14 @@ Showing the window hands the activation back to the main window and keys pressed
   is used (`toPlainText` would turn non-breaking spaces into spaces). While there are unsaved changes, selecting another
   item asks (once) whether to discard them (Discard shows the selection, Cancel keeps the edited file), and switching
   the preview off, closing its window or quitting asks first.
-  While editing, Tab and Shift+Tab indent instead of moving the focus (C++ only, asked for 2026-12-07; outside an edit
+  While editing, Tab and Shift+Tab indent instead of moving the focus (asked for 2026-12-07; outside an edit
   Tab still moves it): Tab inserts the file's own indentation at the cursor (a tab, or the spaces to the next stop) or
   indents every selected line (empty ones stay empty), Shift+Tab takes a tab or one step of spaces from the start of
   the cursor's line or the selected lines; the lines stay selected, and each press is one undo step. The indentation
   is worked out when editing starts (`preview::edit_indent`: `text_check::indent_of` for JSON, XML, YAML and
   .properties, so YAML gets spaces; any other file its own, or a tab when nothing is indented). Ctrl+Tab stays the
   window's. Tests: `preview_lines_test`, `preview_pane_test` (keys through the window).
-- **Checking and formatting JSON, XML, YAML and .properties (C++ only, asked for 2026-12-07)**: `core/text_check`
+- **Checking and formatting JSON, XML, YAML and .properties (asked for 2026-12-07)**: `core/text_check`
   (toolkit-free; the kind by extension, `text_check::kind_for`). The check bar under the text (`preview-check`) shows
   "✓ Valid JSON" or the first problem, "Line 3, column 9: ..." (columns count characters), whose link puts the cursor
   there; the problem's line is marked (a full-width red background next to the find marks, only while every line
@@ -685,7 +680,7 @@ Showing the window hands the activation back to the main window and keys pressed
   quoted attributes once each, the five entities or any once a DOCTYPE may declare them, no `--` in comments, the
   declaration first); no DTD or schema. YAML: yaml-cpp (every document), plus a quoted string left open to the end,
   which yaml-cpp lets pass; nesting deeper than 100 levels is not handed to it (job threads have small stacks on
-  macOS). Properties: malformed `\uXXXX` escapes and keys given twice (the later value wins in Java).
+  macOS). Properties: malformed `\uXXXX` escapes and keys given twice (the later value wins).
   The format button (`preview-format`, a menu): **Formatted view** shows the file formatted without changing it (the
   check, the find bar and the filters work on it; Edit from there starts with the formatting as the change), **Format
   and save** formats and saves through the quick edit's save (the file's encoding and line ends kept; only where Edit
@@ -709,13 +704,13 @@ Showing the window hands the activation back to the main window and keys pressed
   `fuzz_text_check` (a format that works must check clean). A survey of 3,000 JSON, XML, YAML and .properties files
   on a Linux system (2026-12-07) found only real problems (JSON Lines, empty files, a bare `&`, a missing space
   between attributes) and one bug, fixed: a quote in a comment of a DOCTYPE's internal subset.
-- **BDD for the 2026-12-08 additions (C++ only)**: `spec/features/ui/preview_documents_and_tools.feature` (7
+- **BDD for the 2026-12-08 additions**: `spec/features/ui/preview_documents_and_tools.feature` (7
   scenarios, steps in `tests/bdd/steps/ui_preview_tools_steps.cpp`): the level box's exact levels, rotate buttons only
   for pictures, a presentation and a workbook, an archive's tree, a certificate's details and its PEM, the Tools menu's
   Base64 (picked from the real button's menu) and Tab from the docked preview but not while editing. Writing it found a
   runner bug, fixed with a test in `gherkin_test`: a blank line inside a doc string threw (`substr` past an empty line).
-  `gherkin_test` counts 389 definitions now (376 from Java, 6 + 7 C++ only).
-- **Word documents (C++ only)**: `preview::Kind::Office` (`docx docm dotx dotm`; not the old binary `.doc`).
+  `gherkin_test` counts 389 definitions now (376 + 6 + 7).
+- **Word documents**: `preview::Kind::Office` (`docx docm dotx dotm`; not the old binary `.doc`).
   `core/docx` reads `word/document.xml` through `ops::zip_entries` with a small XML pull reader: paragraphs, bold /
   italic / underline / strikethrough runs, tabs and line breaks, headings by the paragraph styles' names in
   `styles.xml` (localised ids such as "Kop1" work; "Title" and outline levels too), bullet and numbered lists from
@@ -723,7 +718,7 @@ Showing the window hands the activation back to the main window and keys pressed
   gives HTML for the rich text view (`PreviewPane::show_document`, the Markdown view and its rendered / text button,
   with a Word icon) and plain text (cells split by tabs) for the text view, find and the line filter. Read-only;
   bounded (`MAX_PART_BYTES` per part, `MAX_TEXT_BYTES` of text, then truncated).
-- **Certificates (C++ only, asked for 2026-12-08)**: `preview::Kind::Certificate` (chosen by the window:
+- **Certificates (asked for 2026-12-08)**: `preview::Kind::Certificate` (chosen by the window:
   `x509::is_certificate_file`, `pem crt cer der cert ca-bundle`). The load job reads the file (up to 8 MB) and
   `core/x509::decode_file` takes its PEM blocks (`core/base64`, any number: a chain) or one DER certificate and decodes
   them with a small bounded DER reader of its own (no OpenSSL): common name, subject, issuer (self-signed marked),
@@ -735,7 +730,7 @@ Showing the window hands the activation back to the main window and keys pressed
   certificate (a key in a .pem) shows as text, editable as before. Tests: `x509_test` (files in `tests/data/x509`, made
   by OpenSSL, fingerprints checked against `openssl x509 -fingerprint`; every cut and flipped byte of a certificate is
   survived), `preview_pane_test`.
-- **Archives (C++ only, asked for 2026-12-08)**: `preview::Kind::Archive` (chosen by the window from the whole name,
+- **Archives (asked for 2026-12-08)**: `preview::Kind::Archive` (chosen by the window from the whole name,
   `ops::archive_listing::listable`: what Extract takes, `.zip .7z .rar .r00…`, plus `.jar` and tar: `.tar .tgz .tbz
   .tbz2 .txz .tar.gz .tar.bz2 .tar.xz`). `ops::archive_listing::list` reads only the headers (minizip-ng for ZIP,
   libarchive for 7z, RAR with its volumes, and tar with the gzip / bzip2 / xz filters, which only the listing enables),
@@ -745,7 +740,7 @@ Showing the window hands the activation back to the main window and keys pressed
   an unreadable archive gives the reason. Lesson: when libarchive recognises no format its format pointer is left past
   the end of its table, so `read_failure` asks about encryption only once `archive_format()` is set (this crashed
   Extract on a junk file named `.7z`; regression test in `archives_7z_rar_test`).
-- **PowerPoint and Excel (C++ only, asked for 2026-12-08)**: also `preview::Kind::Office` (`pptx pptm ppsx ppsm potx
+- **PowerPoint and Excel (asked for 2026-12-08)**: also `preview::Kind::Office` (`pptx pptm ppsx ppsm potx
   potm`, `xlsx xlsm xltx xltm`; not the old binary formats). `core/office_docs` shares the XML pull reader with
   `core/docx` (`core/office_xml`) and gives the same HTML + plain text: a presentation slide by slide in the order of
   `ppt/presentation.xml` (its `sldId`s through the relationships, `resolve_target` refuses targets outside the
@@ -754,16 +749,16 @@ Showing the window hands the activation back to the main window and keys pressed
   phonetic hints), inline strings, booleans, and numbers as written (no number formats, so dates show as serials).
   Bounded: `MAX_SLIDES`, `MAX_SHEETS`, `MAX_ROWS`, `MAX_COLUMNS`, then `truncated`. The rendered/text button shows the
   type's icon; the edit button's tooltip names the type. Tests: `office_docs_test`, `preview_pane_test`.
-- **PDF (C++ only)**: `preview::Kind::Pdf`; the load job reads the whole file, whatever its size (no "Too large to
+- **PDF**: `preview::Kind::Pdf`; the load job reads the whole file, whatever its size (no "Too large to
   preview."), and the pane
   hands the bytes to a `QPdfDocument` in a `QPdfView` (Qt Pdf: `aqt ... -m qtpdf`; its libraries are deployed like the
   others, it has no plugins): pages one below the other, fitted to the width, the zoom buttons and Ctrl+wheel, the page
   count and the document's facts in the information popup. Tests use `fixtures::pdf`.
-- **Outlook .msg (C++ only)**: `preview::Kind::Mail`, shown as text: `core/cfb` reads the OLE compound file and
+- **Outlook .msg**: `preview::Kind::Mail`, shown as text: `core/cfb` reads the OLE compound file and
   `core/outlook_msg` its MAPI properties (from, to, cc, date, subject, attachments, the plain body or the HTML one as
   text); the file is read whole, whatever its size (attachments make big ones). Both are bounded for hostile files (every chain, size and loop checked against the file); tests build files with
   `fixtures::outlook_msg` and cut and flip them.
-- **3MF (C++ only)**: `preview::Kind::Model3d`; `core/model3mf` reads the package's model parts through
+- **3MF**: `preview::Kind::Model3d`; `core/model3mf` reads the package's model parts through
   `ops::zip_entries` (start part from `_rels/.rels`, components in other parts as Bambu Studio and PrusaSlicer write
   them, build transforms, units); the information popup has objects, triangles, size in mm and the metadata. The model
   shows in an interactive 3D view on the graphics card (`ui/model_view`: Metal on macOS, OpenGL on Linux, its own `QRhi` and swap chain in a native child window, `ModelSurface` in a `createWindowContainer`, that hands
@@ -801,11 +796,11 @@ Showing the window hands the activation back to the main window and keys pressed
 
 Right click (or Menu key / Shift+F10, at the focused row) opens the file menu of the selection, or the folder's menu
 on empty space; the tree has one per item. The rules are `ui/menu_model` (no Qt; unit tests in `ui_menus_test.cpp`):
-a file, a folder, one archive (zip, and C++ only 7z and rar), several items, the empty space, a tree folder, Quick access, a bookmark, a drive. Shortcuts
+a file, a folder, one archive (zip, 7z and rar), several items, the empty space, a tree folder, Quick access, a bookmark, a drive. Shortcuts
 (Quick access, bookmarks, drives) never offer cut, rename, delete or duplicate; drives not even Copy and Compress.
-The search results' menu also has Open in terminal (C++ only: in the result's folder, or in a folder result itself).
+The search results' menu also has Open in terminal (in the result's folder, or in a folder result itself).
 
-**Run command… (C++ only)**: in the file menu, the folder's empty-space menu and the tree's menus, after Open in
+**Run command…**: in the file menu, the folder's empty-space menu and the tree's menus, after Open in
 terminal. `dialogs::ask_command` asks for a line (an editable list of the last 15, newest first: `SearchHistory` under
 the prefix `run.history.`) and has a "Run in terminal" box (session `run.terminal`). `Shell::run_command` runs it with
 `/bin/sh -c <line> fileem <files…>` in the folder: the selected items (absolute paths) are the line's `"$@"`, and
@@ -816,7 +811,7 @@ known terminal's own way, `--`, `-e`, `-x`, tilix one string, `$TERMINAL -e`; ma
 `do script`) the script cds into the folder first and ends with the exit status and a wait for Enter. With
 `FILEEM_NO_LAUNCH` it is recorded as "run <dir>: <line> (<names>) [terminal]".
 
-**Recent files (C++ only)**: the tree's first section, always there (a muted "Files you open appear here" row,
+**Recent files**: the tree's first section, always there (a muted "Files you open appear here" row,
 `TreeNode::Kind::Note`, while it is empty). It merges two lists newest first (`RecentFiles::merged`, at most 15):
 the files opened from fileEm (the list's Open / Enter / double-click, search results, the section itself; the last 10
 with their times, session `recent.files.<i>` / `recent.times.<i>`) and the desktop's own list
@@ -841,7 +836,7 @@ It runs on pushes and pull requests that touch `cpp/**`, `spec/**` or the workfl
 ## macOS
 
 Built like the other systems from `cpp/` (`cmake --preset macos-clang-release`, `cmake --build --preset ...`,
-`ctest --preset ...`), only on Apple Silicon. What differs from Linux, following the Java app's macOS branches:
+`ctest --preset ...`), only on Apple Silicon. What differs from Linux:
 
 - Folder watching: FSEvents (`platform/dir_watcher_mac.cpp`), one stream per watched folder with file events. FSEvents
   reports a whole tree, so only events about the folder or a direct child count (`fsevent_concerns`, tested on every
@@ -893,3 +888,21 @@ rtk wherever possible".
 ## Quitting with a stuck operation
 
 When "Stop and quit" times out (15 s) because an operation ignores the cancel, the window closes and `main()` ends the process with `std::quick_exit` after `MainWindow::prepare_abandon()` (autosave stopped, its write finished). Limitation: the destructors don't run, so on X11/Wayland fileEm's clipboard contents are not handed to the clipboard manager; files cut or copied and not pasted yet vanish from the clipboard. A half-written copy is only a hidden `.fileem-*.part` file next to the untouched original.
+
+## Open items
+
+- **Release checklist** (the `@manual` scenarios plus a smoke test of the packages), on a real Linux desktop and a
+  real Mac, not run yet:
+  1. `ui/drag_drop_and_selection_box` "Drag and drop with other applications" (Nautilus/Dolphin, Finder).
+  2. `ui/bookmarks_and_eject` "Ejecting a real USB stick" (two partitions on Linux; macOS).
+  3. `operations/delete_and_trash` "Trash goes to the desktop's Trash" (freedesktop Trash; the macOS Trash with
+     "Put Back").
+  4. `ui/themes_session_properties` "Each theme looks right": the snapshots were looked at on Linux (offscreen); on a
+     real Linux desktop and on macOS not yet.
+  5. The clipboard against Nautilus/Dolphin and Finder.
+  6. Install the .deb and the per-user install on a real Linux desktop (launcher entry, dock icon on Wayland and X11);
+     on macOS, the dmg from a GitHub release (first start through right-click → Open, Dock icon, sharp text on a
+     Retina screen, folder changes made in Finder show within a second, a USB stick appears under `/Volumes`).
+- **Not done**: the AppImage (it needs linuxdeploy, which isn't on the dev machine or in CI; the .deb and the per-user
+  install cover Linux); a Developer ID signature and notarization for macOS (needs an Apple account); Intel Macs;
+  Finder's own clipboard and drag formats beyond `text/uri-list`.

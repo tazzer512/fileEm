@@ -1,5 +1,5 @@
 #pragma once
-// Drag and drop between the lists, the trees and other applications (port of ui/Dnd). Files travel
+// Drag and drop between the lists, the trees and other applications. Files travel
 // as `text/uri-list` (what every file manager and the other applications read). Which drops are
 // allowed is core/dnd.h's `can_drop`; here is the part that knows Qt: reading and building the
 // mime data, accepting a drag (`accept`, separate from the check `can_drop`), and starting a drag

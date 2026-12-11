@@ -1,5 +1,5 @@
 #pragma once
-// The progress window (port of ui/ProgressWindow): one per main window, a row for every operation
+// The progress window: one per main window, a row for every operation
 // that ran longer than 350 ms, stacked, each with a detail line (percent, amount, speed and time
 // left), Pause/Resume and Cancel. A name conflict is asked inside the operation's row, never in a
 // modal dialog: the operation's thread waits for the answer, the UI thread never blocks.

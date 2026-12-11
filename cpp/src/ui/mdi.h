@@ -1,8 +1,8 @@
 #pragma once
-// The Java app's icons: Material Design Icons (the font ikonli wraps), by the same names ("mdi2f-folder"). The glyphs
+// Material Design Icons (the font ikonli wraps), by ikonli's names ("mdi2f-folder"). The glyphs
 // the app uses are a subset font embedded as a resource (src/ui/icons, made by cpp/tools/make-icon-font.py from the
 // names in mdi-names.txt). An icon is drawn when it is painted, in the colour the current theme gives its colour class
-// (Java's `icon-folder`, `icon-quick`, ... classes; none = the text colour), so a theme change recolours every icon
+// (`icon-folder`, `icon-quick`, ... classes; none = the text colour), so a theme change recolours every icon
 // without setting it again.
 //
 // A name written in the code is checked while compiling (`Name` is consteval); names that come from tables at run
@@ -71,11 +71,11 @@ private:
     char32_t code_;
 };
 
-/// The usual size of an icon in a menu, a tree row or the tab's bar; the toolbar's are 18 (Java's sizes).
+/// The usual size of an icon in a menu, a tree row or the tab's bar; the toolbar's are 18.
 inline constexpr int kSize = 16;
 inline constexpr int kToolbarSize = 18;
 
-/// An icon in the colour of `style_class` (Java's colour classes: "icon-folder", "icon-quick", ...; empty is the
+/// An icon in the colour of `style_class` (colour classes: "icon-folder", "icon-quick", ...; empty is the
 /// text colour, "toolbar" the toolbar's). Disabled icons are drawn in the disabled text colour, selected ones (Qt's
 /// Selected mode) in the selection's text colour when they use the text colour, checked ones (QIcon::On: the current
 /// view in a menu, a toolbar toggle that is on) in the accent colour.
@@ -83,7 +83,7 @@ QIcon icon(Name name, std::string_view style_class = {});
 /// The same for a name known only at run time; a null icon for a name the font lacks (tests check all of them).
 QIcon icon_named(std::string_view name, std::string_view style_class = {});
 
-/// A file type's icon (Java's Icons.apply: a linked folder is "mdi2f-folder-move"), in its type's colour.
+/// A file type's icon (a linked folder is "mdi2f-folder-move"), in its type's colour.
 QIcon for_category(file_types::Category category, bool linked_folder = false);
 /// The same as a pixmap of `px` logical pixels at `dpr` (delegates that draw it themselves); cached.
 QPixmap pixmap(file_types::Category category, bool linked_folder, int px, qreal dpr);

@@ -1,7 +1,7 @@
 #pragma once
-// The Details view's columns and their session state (port of FileTable's column handling): ids,
-// titles, default widths and visibility, the column order, and the sort. The keys are the Java
-// app's: columns.order, columns.<id>.width / .visible, sort.column, sort.ascending.
+// The Details view's columns and their session state: ids,
+// titles, default widths and visibility, the column order, and the sort. The keys:
+// columns.order, columns.<id>.width / .visible, sort.column, sort.ascending.
 
 #include <array>
 #include <optional>
@@ -55,7 +55,7 @@ struct Layout {
 constexpr int kFitMinName = 120;
 constexpr int kFitMinOther = 50;
 
-/// The widths the shown columns get in a list `available` px wide (C++ only; Java's table scrolled sideways). `preferred`
+/// The widths the shown columns get in a list `available` px wide. `preferred`
 /// are the shown columns' saved widths in order, `name_at` the position of the Name column among them (-1: not shown).
 /// When they don't fit, Name gives up its width first, down to kFitMinName, then the others shrink in proportion to
 /// what each has above kFitMinOther; a column already narrower than its minimum stays as it is. They never grow past

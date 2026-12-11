@@ -1,5 +1,5 @@
 #pragma once
-// An archive's entries for the preview (C++ only, asked for 2026-12-08), without unpacking anything: ZIP through
+// An archive's entries for the preview (asked for 2026-12-08), without unpacking anything: ZIP through
 // minizip-ng, 7z and RAR (with their volumes, as Extract reads them) and tar (plain, .tar.gz / .tgz, .tar.bz2,
 // .tar.xz) through libarchive. Only headers are read; names are decoded as Extract decodes them.
 

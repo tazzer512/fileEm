@@ -1,4 +1,4 @@
-// Port of PreviewTest (same test names).
+// What the preview shows for a file.
 #include <catch2/catch_test_macros.hpp>
 
 #include "core/preview_text.h"
@@ -15,7 +15,7 @@ TEST_CASE("PreviewTest.kindsByName", "[preview]") {
     CHECK(preview::kind_of("psd", false) == Kind::Psd);
     CHECK(preview::kind_of("java", false) == Kind::Text);
     CHECK(preview::kind_of("md", false) == Kind::Text);
-    CHECK(preview::is_markdown("md"));  // C++ only: shown rendered
+    CHECK(preview::is_markdown("md"));  // shown rendered
     CHECK(preview::is_markdown("markdown"));
     CHECK(preview::is_markdown("mkdn"));
     CHECK_FALSE(preview::is_markdown("txt"));
@@ -23,29 +23,29 @@ TEST_CASE("PreviewTest.kindsByName", "[preview]") {
     CHECK(preview::kind_of("zip", false) == Kind::Other);
     for (const char* video : {"mp4", "mkv", "avi", "mov", "webm", "m4v", "mpg", "wmv"}) {
         INFO(video);
-        CHECK(preview::kind_of(video, false) == Kind::Video);  // C++ only: the pane plays them
+        CHECK(preview::kind_of(video, false) == Kind::Video);  // the pane plays them
     }
     for (const char* audio : {"mp3", "flac", "ogg", "oga", "opus", "wav", "m4a", "aac", "aiff", "wma"}) {
         INFO(audio);
-        CHECK(preview::kind_of(audio, false) == Kind::Audio);  // C++ only: the pane plays them, with a visualiser
+        CHECK(preview::kind_of(audio, false) == Kind::Audio);  // the pane plays them, with a visualiser
     }
     for (const char* module : {"mod", "med", "mmd0", "xm", "s3m", "it", "okt", "669", "mptm"}) {
         INFO(module);
-        CHECK(preview::kind_of(module, false) == Kind::Module);  // C++ only: played through libopenmpt
+        CHECK(preview::kind_of(module, false) == Kind::Module);  // played through libopenmpt
     }
-    CHECK(preview::kind_of("sid", false) == Kind::Sid);  // C++ only: played through libsidplayfp
+    CHECK(preview::kind_of("sid", false) == Kind::Sid);  // played through libsidplayfp
     CHECK(preview::kind_of("psid", false) == Kind::Sid);
     CHECK(preview::kind_of("mid", false) == Kind::Other);  // the player can't play MIDI
     CHECK(preview::kind_of("midi", false) == Kind::Other);
     CHECK(preview::kind_of("", false) == Kind::Other);
     CHECK(preview::kind_of("cr2", false) == Kind::Raw);
     CHECK(preview::kind_of("jp2", false) == Kind::ImageIo);
-    CHECK(preview::kind_of("pdf", false) == Kind::Pdf);  // C++ only: Qt Pdf draws the pages
-    CHECK(preview::kind_of("msg", false) == Kind::Mail);  // C++ only: an Outlook message as text
-    CHECK(preview::kind_of("docx", false) == Kind::Office);  // C++ only: a Word document as rich text
+    CHECK(preview::kind_of("pdf", false) == Kind::Pdf);  // Qt Pdf draws the pages
+    CHECK(preview::kind_of("msg", false) == Kind::Mail);  // an Outlook message as text
+    CHECK(preview::kind_of("docx", false) == Kind::Office);  // a Word document as rich text
     CHECK(preview::kind_of("dotm", false) == Kind::Office);
     CHECK(preview::kind_of("doc", false) != Kind::Office);   // the old binary format isn't read
-    CHECK(preview::kind_of("3mf", false) == Kind::Model3d);  // C++ only: a shaded view of the model
+    CHECK(preview::kind_of("3mf", false) == Kind::Model3d);  // a shaded view of the model
 }
 
 TEST_CASE("PreviewTest.readsTextAndRefusesBinary", "[preview]") {
@@ -92,7 +92,7 @@ TEST_CASE("text reading never reads more than the limit and reports a longer fil
     CHECK(!preview::read_text(exact, 100)->truncated);
 }
 
-TEST_CASE("the rest of a long text reads on in pieces that end at a line end, as the start was decoded (C++ only)",
+TEST_CASE("the rest of a long text reads on in pieces that end at a line end, as the start was decoded",
           "[preview][whole-text]") {
     TempDir dir;
     std::string utf8;

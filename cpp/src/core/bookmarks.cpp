@@ -23,7 +23,7 @@ std::string clean_name(std::string_view name, const fs::path& path) {
     return text::is_blank(name) ? fs_util::display_name(path) : text::strip(name);
 }
 
-// Java's Path.of throws for these; entries like that in a session file are skipped.
+// Not valid paths: entries like that in a session file are skipped.
 bool valid_path_text(const std::string& s) {
     if (s.find('\0') != std::string::npos) {
         return false;

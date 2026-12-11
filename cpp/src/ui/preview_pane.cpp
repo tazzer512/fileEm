@@ -195,7 +195,7 @@ public:
 QToolButton* PreviewPane::make_button(mdi::Name icon, const QString& tip, const QString& id) {
     auto* b = new QToolButton(this);
     b->setText(tip);
-    b->setIcon(mdi::icon(icon));  // Java's preview tools are icon buttons
+    b->setIcon(mdi::icon(icon));  // the preview's tools are icon buttons
     b->setProperty("icon-id", mdi::id(icon));
     b->setToolTip(tip);
     b->setAccessibleName(tip);
@@ -400,7 +400,7 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
     row->addWidget(text_save_);
     edit_cancel_ = make_button("mdi2c-close", QStringLiteral("Cancel editing"), QStringLiteral("preview-edit-cancel"));
     row->addWidget(edit_cancel_);
-    // formatting JSON, XML, YAML and .properties (C++ only): a menu, built for the state when it opens
+    // formatting JSON, XML, YAML and .properties: a menu, built for the state when it opens
     format_button_ = make_button("mdi2c-code-braces", QStringLiteral("Format"), QStringLiteral("preview-format"));
     format_button_->setPopupMode(QToolButton::InstantPopup);
     format_button_->setMenu(format_menu());
@@ -410,7 +410,7 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
                                       QStringLiteral("preview-line-filter"));
     line_filter_button_->setCheckable(true);
     row->addWidget(line_filter_button_);
-    // the log level box (C++ only): its items' data is the level's index in preview::Severity, -1 for All
+    // the log level box: its items' data is the level's index in preview::Severity, -1 for All
     log_level_box_ = new QComboBox(tools);
     log_level_box_->setObjectName(QStringLiteral("preview-log-level"));
     log_level_box_->setToolTip(QStringLiteral("Show only the lines at this level"));
@@ -516,7 +516,7 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
     find_row->addWidget(close_find);
     find_bar_->hide();
     column->addWidget(find_bar_);
-    // the check bar (C++ only): "Valid JSON", or the first problem with a link to it
+    // the check bar: "Valid JSON", or the first problem with a link to it
     check_bar_ = new QWidget(this);
     check_bar_->setObjectName(QStringLiteral("preview-check-bar"));
     auto* check_row = new QHBoxLayout(check_bar_);
@@ -543,7 +543,7 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
     connect(next, &QToolButton::clicked, this, [this] { find_next(false); });
     connect(close_find, &QToolButton::clicked, this, [this] { set_find_open(false); });
     connect(find_button_, &QToolButton::toggled, this, [this](bool on) { set_find_open(on); });
-    // the 3D model's own controls (C++ only), above the shared row (zoom, fit): turn and tilt, pan, standard views
+    // the 3D model's own controls, above the shared row (zoom, fit): turn and tilt, pan, standard views
     model_tools_ = new QWidget(this);
     model_tools_->setObjectName(QStringLiteral("preview-3d-tools"));
     auto* model_row = new QHBoxLayout(model_tools_);
@@ -1333,7 +1333,7 @@ QString PreviewPane::log_level_count() const {
     return log_level_count_->text();
 }
 
-// ---- checking and formatting (C++ only) ----
+// ---- checking and formatting ----
 
 PreviewPane::~PreviewPane() {
     check_job_.cancel();

@@ -1,4 +1,4 @@
-// libFuzzer target: the preview's checks and formatters (core/text_check, C++ only). The first byte picks the kind;
+// libFuzzer target: the preview's checks and formatters (core/text_check). The first byte picks the kind;
 // beyond not crashing, a text that formatted must check clean (keys given twice aside, which properties allow).
 #include <cstddef>
 #include <cstdint>

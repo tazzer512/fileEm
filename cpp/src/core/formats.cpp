@@ -10,7 +10,7 @@ namespace {
 
 std::atomic<char> g_separator{','};
 
-// Decimal formatting that rounds half up like Java's String.format (printf rounds ties to even).
+// Decimal formatting that rounds half up (printf rounds ties to even).
 std::string fixed(double v, int decimals) {
     double p = 1;
     for (int i = 0; i < decimals; ++i) {

@@ -1,5 +1,5 @@
 #pragma once
-// Previews of camera raw files (port of RawReader). Raw sensor data needs a full raw developer, but
+// Previews of camera raw files. Raw sensor data needs a full raw developer, but
 // cameras embed ready JPEG previews (often full size); this finds them without reading the rest.
 // TIFF based raws (Canon CR2, Nikon NEF, Sony ARW, Adobe DNG, Pentax PEF, Olympus ORF, Panasonic
 // RW2 ...): JPEGs referenced from any IFD, sub-IFD or RW2's JpgFromRaw tag. Canon CR3 (ISO media

@@ -155,8 +155,8 @@ const fileem::bdd::Step remove_and_load("I remove {string} and load the bookmark
                                             s.reload(w);
                                         });
 
-// The feature says "without a path, with an empty path and one valid"; the entries of the Java
-// test (a duplicate of the valid one, a path text Java's Path.of rejects) come along.
+// The feature says "without a path, with an empty path and one valid"; two more entries come
+// along (a duplicate of the valid one, a path text that is not a valid path).
 const fileem::bdd::Step broken_entries(
     "a session with bookmark entries without a path, with an empty path and one valid {string}",
     [](World& w, const StepArgs& a) {

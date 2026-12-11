@@ -1,5 +1,5 @@
 #pragma once
-// A tab's back / forward history (port of FileTab's history list): the visited folders, the
+// A tab's back / forward history: the visited folders, the
 // position in them, at most 100 entries.
 
 #include <cstddef>

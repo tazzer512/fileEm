@@ -1,4 +1,4 @@
-// The Java app's icons in the C++ app (ui/mdi): the name table, the embedded subset font, the glyphs drawn, their
+// The icons (ui/mdi): the name table, the embedded subset font, the glyphs drawn, their
 // colours per theme, and every name that only comes from a table at run time.
 #include <QAbstractItemModel>
 #include <QApplication>
@@ -176,7 +176,7 @@ TEST_CASE("icons take their colour class's theme colour and follow theme changes
     testing::qt_app();
     ui::themes::apply(theme::Family::Classic, false);
     const QIcon folder = ui::mdi::for_category(file_types::Category::Folder);
-    CHECK(near(ink(folder, 24).strongest, QColor(QStringLiteral("#d9a02b"))));  // Java's app.css
+    CHECK(near(ink(folder, 24).strongest, QColor(QStringLiteral("#d9a02b"))));  // the default folder colour
     CHECK(near(ink(ui::mdi::icon("mdi2s-star", "icon-quick"), 24).strongest, QColor(QStringLiteral("#0969da"))));
     const QColor text = QApplication::palette().color(QPalette::Active, QPalette::ButtonText);
     CHECK(near(ink(ui::mdi::icon("mdi2a-arrow-left"), 24).strongest, text));
@@ -241,7 +241,7 @@ struct Window {
     ~Window() { window.reset(); }
 };
 
-/// The Java literal an icon of ours stands for (GlyphEngine::iconName), empty for any other icon.
+/// The name an icon of ours stands for (GlyphEngine::iconName), empty for any other icon.
 std::string name_of(const QIcon& icon) {
     return icon.name().toStdString();
 }
@@ -258,12 +258,12 @@ void flatten(const ui::menu::Items& items, std::vector<const ui::menu::Item*>& o
 
 }  // namespace
 
-TEST_CASE("the toolbar has Java's icon buttons, in Java's order, with their text and tooltips", "[icons][ui]") {
+TEST_CASE("the toolbar has icon buttons, in order, with their text and tooltips", "[icons][ui]") {
     Window f;
     QToolBar* bar = f.window->toolbar();
     CHECK(bar->toolButtonStyle() == Qt::ToolButtonIconOnly);
     CHECK(bar->iconSize() == QSize(18, 18));
-    const std::vector<std::pair<std::string, std::string>> java = {
+    const std::vector<std::pair<std::string, std::string>> expected = {
         {"back", "mdi2a-arrow-left"},
         {"forward", "mdi2a-arrow-right"},
         {"up", "mdi2a-arrow-up"},
@@ -281,7 +281,7 @@ TEST_CASE("the toolbar has Java's icon buttons, in Java's order, with their text
         {"preview", "mdi2f-file-eye-outline"},
         {"hidden", "mdi2e-eye"},
         {"dual", "mdi2v-view-split-vertical"},
-        {"tools", "mdi2t-tools"},  // C++ only (2026-12-08): the Tools menu
+        {"tools", "mdi2t-tools"},  // the Tools menu (2026-12-08)
         {"theme", "mdi2p-palette-outline"},
         {"mode", "mdi2t-theme-light-dark"},
         {"about", "mdi2i-information-variant"},
@@ -293,23 +293,23 @@ TEST_CASE("the toolbar has Java's icon buttons, in Java's order, with their text
         }
     }
     std::vector<std::string> wanted;
-    for (const auto& [name, icon] : java) {
+    for (const auto& [name, icon] : expected) {
         wanted.push_back(name);
     }
     CHECK(order == wanted);
-    for (const auto& [name, icon] : java) {
+    for (const auto& [name, icon] : expected) {
         INFO(name);
         QAction* a = f.window->toolbar_action(QString::fromStdString(name));
         REQUIRE(a != nullptr);
         CHECK(name_of(a->icon()) == icon);
         CHECK(a->property("icon-id").toString().toStdString() == icon);
         CHECK_FALSE(a->text().isEmpty());     // the accessible name; tests find actions by it
-        CHECK_FALSE(a->toolTip().isEmpty());  // what the icon does, as in Java
+        CHECK_FALSE(a->toolTip().isEmpty());  // what the icon does
         CHECK(ink(a->icon(), 18).pixels > 0);
     }
 }
 
-// C++ only (asked for 2026-12-08): the toolbar's Tools menu opens the Base64 tool, a window of its own.
+// Asked for 2026-12-08: the toolbar's Tools menu opens the Base64 tool, a window of its own.
 TEST_CASE("the Tools menu opens the Base64 tool, which encodes and decodes", "[icons][ui][base64]") {
     Window f;
     QAction* tools = f.window->toolbar_action(QStringLiteral("tools"));
@@ -385,7 +385,7 @@ TEST_CASE("the toolbar's bookmark button follows the folder, the file commands a
     CHECK(f.window->properties_windows().size() == 1);
 }
 
-TEST_CASE("the menus carry Java's icons", "[icons][ui]") {
+TEST_CASE("the menus carry their icons", "[icons][ui]") {
     ui::menu::Environment env;
     env.can_paste = true;
     env.dual = true;
@@ -416,7 +416,7 @@ TEST_CASE("the menus carry Java's icons", "[icons][ui]") {
             }
         }
     }
-    // Java leaves these without an icon: the check items and the sort choices
+    // these have no icon: the check items and the sort choices
     CHECK(without == std::set<std::string>{"Show hidden files", "Name", "Size", "Type", "Date modified", "Date created",
                                            "Extension", "Ascending", "Descending"});
     const auto icon_of = [](const ui::menu::Items& items, const char* label) {
@@ -446,7 +446,7 @@ TEST_CASE("the menus carry Java's icons", "[icons][ui]") {
     CHECK(ui::find_action(rendered.get(), "Show hidden files")->icon().isNull());
 }
 
-TEST_CASE("the tree, the list, the tab bar and the tab's buttons show Java's icons", "[icons][ui]") {
+TEST_CASE("the tree, the list, the tab bar and the tab's buttons show their icons", "[icons][ui]") {
     Window f;
     ui::TreeModel& tree = f.window->left().tree().tree_model();
     const auto decoration = [&](const ui::TreeNode* n) {

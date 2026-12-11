@@ -1,6 +1,5 @@
-// Tests of the models behind the file list and the folder tree (the Java FileTab lists and
-// FolderItem.syncChildren). They run on the offscreen Qt application; widgets are covered by the
-// BDD scenarios.
+// Tests of the models behind the file list and the folder tree. They run on the offscreen Qt application; widgets are
+// covered by the BDD scenarios.
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <catch2/catch_test_macros.hpp>

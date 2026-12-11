@@ -66,7 +66,7 @@ int TreeNode::row() const {
 }
 
 namespace {
-/// Java's FolderTree: a USB stick, a network share or a disk.
+/// A USB stick, a network share or a disk.
 std::string volume_icon(platform::VolumeKind kind) {
     switch (kind) {
         case platform::VolumeKind::Removable:
@@ -85,7 +85,7 @@ TreeModel::TreeModel(Services& services, std::function<bool()> show_hidden, QObj
     auto quick = std::make_unique<TreeNode>(TreeNode::Kind::Header, fs::path(), "Quick access");
     auto volumes = std::make_unique<TreeNode>(TreeNode::Kind::Header, fs::path(),
                                               platform::volumes::section_title());
-    // C++ only: Recent files, always first (filled by set_recent; a hint row while empty)
+    // Recent files, always first (filled by set_recent; a hint row while empty)
     auto recent = std::make_unique<TreeNode>(TreeNode::Kind::Header, fs::path(), "Recent files");
     recent->icon = "mdi2h-history";
     recent_header_ = recent.get();
@@ -200,7 +200,7 @@ QVariant TreeModel::data(const QModelIndex& index, int role) const {
             }
             return {};
         case Qt::DecorationRole:
-            // Java's TreeNode icons and colour classes
+            // the nodes' icons and colour classes
             switch (n->kind) {
                 case TreeNode::Kind::Header:
                     return n->icon.empty() ? QVariant() : QVariant(mdi::icon_named(n->icon, "icon-header"));

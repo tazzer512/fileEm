@@ -1,6 +1,6 @@
 @ui @M12 @new
 Feature: Log levels, Office files, archives, certificates, the Tools menu and Tab in the preview
-  C++ only (asked for 2026-12-08). A log file's level box shows the lines at exactly the chosen level. The rotate
+  Asked for 2026-12-08. A log file's level box shows the lines at exactly the chosen level. The rotate
   buttons show only for pictures. PowerPoint and Excel files show as rich text like Word documents, an archive shows
   the folders and files in it, and a certificate shows its details decoded with its text a click away. The toolbar's
   Tools menu opens a Base64 tool. Tab goes round the tree and the files from the docked preview too, but not while

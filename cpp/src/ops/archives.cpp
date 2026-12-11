@@ -1,5 +1,5 @@
-// ZIP compress and extract (minizip-ng); 7z and RAR extract (libarchive, C++ only). Archives are written to a temp file and renamed into place;
-// extraction unpacks into a temp folder and renames it into place; entries that would land outside
+// ZIP compress and extract (minizip-ng); 7z and RAR extract (libarchive). Archives are written to a temp file and
+// renamed into place; extraction unpacks into a temp folder and renames it into place; entries that would land outside
 // the target, have invalid names or grow past their declared size are skipped or stop the archive.
 
 #include <algorithm>
@@ -551,7 +551,7 @@ std::int64_t Impl::write_entry(const fs::path& dest, const std::string& name, st
 
 namespace {
 
-/// Keeps an extracted program runnable (C++ only): when the archive's Unix mode for the entry has an x bit, `dest`
+/// Keeps an extracted program runnable: when the archive's Unix mode for the entry has an x bit, `dest`
 /// gets x wherever it has r (its read bits came from the umask). Never setuid, setgid or sticky, never more than read
 /// allows; a file system without these bits (FAT) just keeps the file as it is.
 void keep_executable(const fs::path& dest, std::uint32_t archived_mode) {
@@ -781,7 +781,7 @@ void Impl::extract(const fs::path& archive) {
     }
 }
 
-// ---- the preview's listing (C++ only) ----
+// ---- the preview's listing ----
 
 namespace archive_listing {
 

@@ -1,6 +1,6 @@
 #pragma once
 // Keeps the session file up to date while the app runs, so settings survive a crash, a kill or a
-// logout (port of Autosave). Every 2 s it collects the current state (on the UI thread) and writes
+// logout. Every 2 s it collects the current state (on the UI thread) and writes
 // it in the background when something changed. The timer is a Ticker: Qt's QTimer in the app,
 // ManualTicker in tests.
 

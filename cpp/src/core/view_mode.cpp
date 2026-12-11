@@ -23,7 +23,7 @@ constexpr std::array<Info, kModeCount> kInfo = {{
     {"content", "Content", "mdi2v-view-stream-outline", 32},
 }};
 
-/// Java's Math.round: halves go up.
+/// Rounds halves up.
 int round_half_up(double v) {
     return static_cast<int>(std::floor(v + 0.5));
 }
@@ -62,7 +62,7 @@ double max_steps(Mode m) {
 }
 
 double clamp_steps(Mode m, double steps) {
-    // NaN stays NaN, as Java's Math.max/min: restore() drops it
+    // NaN stays NaN: restore() drops it
     if (std::isnan(steps)) {
         return steps;
     }
@@ -160,7 +160,7 @@ SizeSteps SizeSteps::restore(std::string_view state) {
         start = comma == std::string_view::npos ? state.size() + 1 : comma + 1;
         const auto colon = part.find(':');
         if (colon == std::string_view::npos || part.find(':', colon + 1) != std::string_view::npos) {
-            continue;  // Java: split(":") must give exactly two parts
+            continue;  // must be exactly two parts
         }
         const std::string id = text::strip(part.substr(0, colon));
         std::string number = text::strip(part.substr(colon + 1));

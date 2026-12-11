@@ -1,7 +1,7 @@
 #pragma once
 // A failed file system call, with the short reason text the errors list shows ("Access denied",
 // "Not found", "Folder is not empty", "Already exists", else the system's message). The std::error_code
-// lets callers branch like Java does on AccessDeniedException / NoSuchFileException.
+// lets callers branch on access denied / no such file.
 
 #include <stdexcept>
 #include <string>

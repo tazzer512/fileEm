@@ -1,4 +1,4 @@
-// The Linux packaging scripts (M16, like the Rust port's tests/packaging.rs): what the install and uninstall scenario
+// The Linux packaging scripts (M16): what the install and uninstall scenario
 // doesn't reach. They run on a stand-in app folder in a temp folder, with XDG_DATA_HOME there: never the real ~/.local.
 #include <catch2/catch_test_macros.hpp>
 #include <cstdio>
@@ -91,7 +91,7 @@ TEST_CASE("installing again replaces the app folder and leaves no temp copy", "[
     CHECK(read(data / "fileem-cpp" / "bin" / "fileem").find("second") != std::string::npos);
     CHECK_FALSE(fs::exists(data / "fileem-cpp" / "lib" / "old.so"));  // a whole new folder, not merged
     CHECK_FALSE(fs::exists(data / "fileem-cpp.new"));
-    // the Rust app's entry has the same name: the last install wins, and says where its app is
+    // an older entry of the same app id is replaced: the last install wins, and says where its app is
     const std::string entry = read(data / "applications" / (std::string(fileem::app_info::app_id()) + ".desktop"));
     CHECK(entry.find("Exec=\"" + (data / "fileem-cpp" / "bin" / "fileem").string() + "\" %f") != std::string::npos);
 }
@@ -113,7 +113,7 @@ TEST_CASE("the .deb holds the app folder, the entry and the icons, owned by root
     CHECK(deb.filename().string().rfind("fileem-qt_" + std::string(fileem::app_info::version()) + "_", 0) == 0);
     CHECK(shell("dpkg-deb -f " + quoted(deb) + " Package").output == "fileem-qt\n");
     CHECK(shell("dpkg-deb -f " + quoted(deb) + " Version").output == std::string(fileem::app_info::version()) + "\n");
-    CHECK(shell("dpkg-deb -f " + quoted(deb) + " Conflicts").output == "fileem\n");  // the Rust app's package
+    CHECK(shell("dpkg-deb -f " + quoted(deb) + " Conflicts").output == "fileem\n");  // the older package of the same app id
     const std::string list = shell("dpkg-deb -c " + quoted(deb)).output;
     const std::string id(fileem::app_info::app_id());
     for (const std::string& path : {std::string("./opt/fileem-qt/bin/fileem"), std::string("./opt/fileem-qt/lib/libQt6Core.so.6"),

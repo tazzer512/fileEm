@@ -1,5 +1,5 @@
 #pragma once
-// The Manage bookmarks window (port of ui/BookmarksDialog): every bookmark with open, rename, remove and reorder.
+// The Manage bookmarks window: every bookmark with open, rename, remove and reorder.
 // Changes apply at once and the list is live (the main window reloads it whenever the bookmarks change). Like the
 // other secondary windows it is parentless and kept above the main window, so dialogs on the main window never
 // block it. Which bookmarked folders still exist is checked in a job: a bookmark on a dead mount must not hang the UI.

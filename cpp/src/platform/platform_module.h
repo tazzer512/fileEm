@@ -4,7 +4,7 @@
 
 namespace fileem::platform {
 
-/// Placeholder until this library gets its first real code (see CPP_MIGRATION.md).
+/// The library's name (left from the build scaffolding).
 QString module_name();
 
 }  // namespace fileem::platform

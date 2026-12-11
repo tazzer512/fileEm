@@ -1,4 +1,4 @@
-// Steps of spec/features/core/background_jobs.feature (port of BgTest).
+// Steps of spec/features/core/background_jobs.feature.
 #include <atomic>
 #include <chrono>
 #include <condition_variable>

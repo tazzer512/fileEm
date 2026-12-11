@@ -158,7 +158,7 @@ std::optional<std::vector<std::string>> Shell::terminal_command(const fs::path& 
                                                                 const Installed& installed, Os os) {
     const std::string d = fs_util::to_utf8(dir);
     if (os == Os::Mac) {
-        return std::vector<std::string>{"open", "-a", "Terminal", d};  // Java's Shell: always Terminal.app
+        return std::vector<std::string>{"open", "-a", "Terminal", d};  // always Terminal.app
     }
     if (!env_terminal.empty() && !text::is_blank(env_terminal) && installed(env_terminal)) {
         return std::vector<std::string>{env_terminal};

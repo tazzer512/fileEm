@@ -1,13 +1,10 @@
 # fileEm behaviour specification (BDD)
 
-Gherkin feature files that describe everything fileEm does, written from the Java app (now on the
-`java` branch: `src/main/java`, its tests in `src/test/java`) *before* the C++ port (`CPP_MIGRATION.md`),
-whose acceptance tests they are. The C++ app is fileEm now (Linux and macOS); these scenarios still
-describe the behaviour it keeps. Never edit them to make the app pass.
+Gherkin feature files that describe everything fileEm does: its acceptance tests. Never edit them to make the app
+pass.
 
-The scenarios describe behaviour, not widgets: no JavaFX, Qt or Slint names. The C++ step
-definitions talk to the app through a test driver (`cpp/tests/bdd/driver`, see the plan), the way
-the Java tests use package-private hooks.
+The scenarios describe behaviour, not widgets: no Qt names. The step definitions talk to the app through a test
+driver (`cpp/tests/bdd/driver`).
 
 ## Layout
 
@@ -24,16 +21,15 @@ spec/features/
 
 | Tag | Meaning |
 | --- | --- |
-| `@java:<Class>.<method>` | The Java test this scenario was written from (one or more), on the `java` branch (whose `spec/check_coverage.py` checked that every Java `@Test` had one). |
-| `@new` | Current behaviour (README, AGENTS.md, the Java sources) that no Java test covers. The port must implement and test it too. |
-| `@M<n>` | The `CPP_MIGRATION.md` milestone whose exit criteria include this scenario. Feature and scenario tags add up; the highest one counts. |
-| `@linux`, `@windows` | Runs only on that platform. The C++ app has no Windows build: `@windows` scenarios are always skipped. |
+| `@new` | Behaviour added after the first set of scenarios was written. |
+| `@M<n>` | The milestone the scenario belongs to (the BDD runner runs those up to `FILEEM_BDD_MILESTONE`, see `CPP.md` → "BDD"). Feature and scenario tags add up; the highest one counts. |
+| `@linux`, `@windows` | Runs only on that platform. fileEm has no Windows build: `@windows` scenarios are always skipped. |
 | `@ui` | Needs the main window (headless: `QT_QPA_PLATFORM=offscreen`). Everything else runs without a window. |
 | `@manual` | Cannot be automated headless (native drag & drop with other apps, a real USB eject, a real Trash). Listed in the release checklist; the runner skips it. |
 | `@slow` | Takes seconds by nature (debounce, timeouts). Still part of every full run. |
 
-macOS was added to the C++ app after the scenarios were written: they state the Linux behaviour,
-and the C++ app's macOS branches follow the Java app's (`CPP.md` → "macOS").
+macOS was added after the scenarios were written: they state the Linux behaviour; what differs on macOS is in
+`CPP.md` → "macOS".
 
 ## World and step conventions
 
@@ -49,7 +45,7 @@ Every scenario runs in a fresh **world**:
   installs (`Given a test trash`). Eject goes to a fake ejector, drives are faked
   (`Given a removable drive "…"`). Time for speed/ETA is a fake clock.
 - Links: `Given a link …` creates a symbolic link. Where the OS refuses the scenario is skipped
-  with that reason, not failed (this was for Windows, which the C++ app no longer builds for).
+  with that reason, not failed (this was for Windows, which fileEm no longer builds for).
 - Waiting: every `Then` about the UI or the disk waits up to 10 s for the condition (never a fixed
   sleep). `Then … stays …` checks a condition is still true after the app went idle.
 
@@ -80,5 +76,5 @@ Names in lists never contain ", ". Sizes are written the way `Formats` prints th
 
 ## Running
 
-The C++ app runs them with its BDD runner (`ctest -L bdd`, see `CPP.md`); `gherkin_test` checks that
+fileEm runs them with its BDD runner (`ctest -L bdd`, see `CPP.md`); `gherkin_test` checks that
 every feature parses.

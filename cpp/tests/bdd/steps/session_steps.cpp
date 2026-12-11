@@ -1,4 +1,4 @@
-// Steps of spec/features/core/session.feature (port of SessionTest). The state lives in
+// Steps of spec/features/core/session.feature. The state lives in
 // session_state.h; bookmarks_history_steps.cpp shares it.
 #include <QString>
 #include <charconv>

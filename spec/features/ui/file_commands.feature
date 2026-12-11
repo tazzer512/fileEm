@@ -3,7 +3,6 @@ Feature: Creating, renaming and deleting from the keyboard
   F7 / Ctrl+Shift+N new folder, F2 rename (only the base name preselected), Del / F8 to Trash,
   Shift+Del delete permanently after confirming. New items are selected.
 
-  @java:MainWindowUiTest.f7CreatesAFolderAndSelectsIt
   Scenario: F7 creates a folder and selects it
     Given fileEm is showing <tmp>
     When I press "F7"
@@ -18,7 +17,6 @@ Feature: Creating, renaming and deleting from the keyboard
     And I answer the dialog with "Other"
     Then the folder "Other" exists
 
-  @java:MainWindowUiTest.f2RenamesKeepingTheExtension
   Scenario: F2 renames; only the base name is preselected
     Given a file "old.txt" containing "x"
     And fileEm is showing <tmp>
@@ -29,7 +27,6 @@ Feature: Creating, renaming and deleting from the keyboard
     And the file "old.txt" does not exist
     And the list shows "new.txt"
 
-  @java:MainWindowUiTest.renameRefusesAnExistingName
   Scenario: Rename refuses an existing name and keeps the dialog open
     Given a file "a.txt" containing "a.txt"
     And a file "b.txt" containing "b.txt"
@@ -57,7 +54,6 @@ Feature: Creating, renaming and deleting from the keyboard
     And I answer the dialog with "a/b"
     Then the dialog is still open, showing an error
 
-  @java:MainWindowUiTest.shiftDeleteDeletesPermanentlyAfterConfirmation
   Scenario: Shift+Del deletes permanently after confirmation
     Given a file "gone.txt" containing "x"
     And a file "sub/inner.txt" containing "x"

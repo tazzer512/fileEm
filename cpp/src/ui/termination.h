@@ -1,5 +1,5 @@
 #pragma once
-// The process being asked to end (port of the Java shutdown hooks): on POSIX SIGTERM, SIGHUP and
+// The process being asked to end: on POSIX SIGTERM, SIGHUP and
 // SIGINT are turned into a call of MainWindow::terminate() on the UI thread (a self-pipe read by a
 // QSocketNotifier: the signal handler itself only writes a byte). On Windows the end of the session is
 // Qt's commitDataRequest, which MainWindow handles itself; this class does nothing there.

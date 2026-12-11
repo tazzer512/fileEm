@@ -1,6 +1,6 @@
-// Tabs, the second side, the F-key bar and the session of the window (M8). The Java app covers these
-// through MainWindowUiTest only; the scenarios in spec/features/ui/tabs_and_dual_pane.feature and
-// themes_session_properties.feature drive the same code, these pin the details.
+// Tabs, the second side, the F-key bar and the session of the window (M8). The scenarios in
+// spec/features/ui/tabs_and_dual_pane.feature and themes_session_properties.feature drive the same code, these pin the
+// details.
 #include <QApplication>
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -152,7 +152,7 @@ TEST_CASE("a new tab opens in the view of the active tab, not with its item size
     f.left().active_tab()->set_size_steps("tiles:-0.5");
     ui::FileTab* fresh = f.left().new_tab(f.folder("a"), true);
     CHECK(fresh->view_id() == "tiles");
-    CHECK(fresh->size_steps().empty());  // Java: ExplorerSide.newTab only passes the view mode on
+    CHECK(fresh->size_steps().empty());  // a new tab only takes the view mode over
 }
 
 TEST_CASE("Ctrl+T opens a tab on the current folder, Ctrl+W closes it, never the last", "[ui][qt][tabs]") {
@@ -336,7 +336,7 @@ TEST_CASE("a tab that did not finish listing is saved with the folder it was ope
     CHECK(Session::load(f.session_file)->get("left.tab.0") == a.string());  // not the home folder
 }
 
-TEST_CASE("the window geometry comes back (Java writes the numbers as doubles)", "[ui][qt][session]") {
+TEST_CASE("the window geometry comes back (the numbers are written as doubles)", "[ui][qt][session]") {
     testing::qt_app();
     Fixture f;
     {
@@ -377,7 +377,7 @@ TEST_CASE("F9 shows the second side, Tab switches sides, F9 again hides it", "[u
     CHECK(&f.window->active_side() == &f.left());  // the hidden side can't stay active
 }
 
-// C++ only (asked for 2026-12-02): Tab goes round the tree and the files; Shift+Tab back.
+// Asked for 2026-12-02: Tab goes round the tree and the files; Shift+Tab back.
 TEST_CASE("without the second side Tab moves between the tree and the files", "[ui][qt][dual]") {
     testing::qt_app();
     Fixture f;

@@ -1,5 +1,5 @@
 # libopenmpt (playing tracker modules in the preview: ProTracker MOD, OctaMED, Scream Tracker, Fasttracker, Impulse
-# Tracker and some 60 more, C++ only), fetched as its release source and built as our own static library: no system
+# Tracker and some 60 more), fetched as its release source and built as our own static library: no system
 # libopenmpt is needed or used. BSD licence. Third-party code: built without our warning flags. Provides the target
 # fileem_libopenmpt.
 #

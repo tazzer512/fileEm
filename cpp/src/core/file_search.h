@@ -1,5 +1,5 @@
 #pragma once
-// Finds files and folders by name in a folder and everything below it (port of FileSearch). Patterns
+// Finds files and folders by name in a folder and everything below it. Patterns
 // use the wildcards `*` (any text) and `?` (one character) and ignore case. Several can be given,
 // separated by spaces or `;` (`*.jpg *.png`); `!` in front excludes (`a*.* !*.mp3`). A pattern
 // without wildcards matches anywhere in the name, like Explorer's search box. Links are not

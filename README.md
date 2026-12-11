@@ -3,10 +3,6 @@
 A file explorer for Linux and macOS (Apple Silicon) in C++20 and Qt 6: an Explorer-style folder tree and detail view,
 with an optional second side for Norton Commander / Directory Opus style copy and move.
 
-fileEm started as a JavaFX app and was ported to Rust and to C++. The C++ app is fileEm now and the only one on `main`;
-the Java app is on the [`java`](../../tree/java) branch and the Rust port on [`rust`](../../tree/rust), both frozen
-(they still build for Windows, which the C++ app dropped).
-
 ## Install
 
 GitHub has macOS packages only: a [release](../../releases), or the `fileem-qt-macOS` artifact of a *C++* workflow run

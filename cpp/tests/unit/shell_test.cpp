@@ -1,4 +1,4 @@
-// Port of ShellTest, plus the launch recording and the argument-list rules.
+// Handing files to the system (open, terminal, reveal), plus the launch recording and the argument-list rules.
 #include "platform/shell.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -108,7 +108,7 @@ TEST_CASE("linuxPassesTheFolderToKnownTerminals", "[platform][shell]") {
 }
 
 TEST_CASE("macAlwaysHasTerminalApp", "[platform][shell]") {
-    // Java's ShellTest.macAndWindowsAlwaysHaveATerminal (its macOS half): Terminal.app through `open`, nothing to look
+    // Terminal.app through `open`, nothing to look
     // up
     CHECK(*Shell::terminal_command(kDir, "foot", only({}), Os::Mac) ==
           std::vector<std::string>{"open", "-a", "Terminal", "/work/dir"});
@@ -186,7 +186,7 @@ TEST_CASE("theRealLauncherDoesNotNeedAShellForOddNames", "[platform][shell]") {
     CHECK(slow.timed_out);
 }
 
-// ---- Run command (C++ only) ----
+// ---- Run command ----
 
 TEST_CASE("a typed command gets the selection as \"$@\" unless it names its arguments itself", "[platform][shell]") {
     CHECK(Shell::run_script("  gimp ", true) == "gimp \"$@\"");

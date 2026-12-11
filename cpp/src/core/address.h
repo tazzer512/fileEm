@@ -1,5 +1,5 @@
 #pragma once
-// The address bar's logic (port of AddressBar's non-widget parts): the breadcrumb segments of a
+// The address bar's logic: the breadcrumb segments of a
 // path and turning typed text into a path. No file system access: whether the path exists is the
 // navigation's business, and it asks in a background job.
 

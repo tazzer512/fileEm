@@ -1,4 +1,4 @@
-// Port of DirWatcherTest (real inotify / ReadDirectoryChangesW on temp folders) plus the dropped
+// The folder watcher (real inotify or FSEvents on temp folders), with the dropped
 // events, reads-are-no-changes and close rules.
 #include "platform/dir_watcher.h"
 #include "platform/dir_watcher_backend.h"

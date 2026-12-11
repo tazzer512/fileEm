@@ -1,5 +1,5 @@
 #pragma once
-// The preview (port of PreviewWindow): previews the active tab's selected file in a window of its own or,
+// The preview: previews the active tab's selected file in a window of its own or,
 // docked, in a pane on the right of the main window. It owns the pane, the settle timer and the background
 // loading: a selection change waits 120 ms (arrow keys through a folder load only the last item), every load
 // bumps a generation and cancels the one before, and what a decoder gives is shown only if it is still wanted.
@@ -56,7 +56,7 @@ public:
     void save(Session& session);
     /// The main window closes: hides the window without switching the preview off (the session says it is on).
     void hide_for_exit();
-    /// A text file is being edited in the preview with changes not saved yet (C++ only). While there are, the
+    /// A text file is being edited in the preview with changes not saved yet. While there are, the
     /// preview keeps showing that file whatever is selected, and switching it off asks first.
     bool has_unsaved_edits() const { return pane_->has_unsaved_edits(); }
 
@@ -98,7 +98,7 @@ private:
     void remember_geometry();
     void load(const std::optional<FileEntry>& entry);
     void stop_loading();
-    /// The rest of a long text (C++ only), read piece by piece after its start shows and added as it comes.
+    /// The rest of a long text, read piece by piece after its start shows and added as it comes.
     void read_next_piece(std::uint64_t gen);
     void show_info(const FileEntry& e, const std::string& reason);
     /// Saves the shown picture turned `quarters` clockwise, in a job; errors in a dialog.
@@ -139,7 +139,7 @@ private:
     JobHandle save_frame_;
     JobHandle save_text_;
     std::string loaded_text_;  // the shown text file's text as read (what a quick edit must find on disk)
-    JobHandle more_;            // the next piece of a long text (C++ only)
+    JobHandle more_;            // the next piece of a long text
     std::uint64_t more_from_ = 0;  // where the file goes on after loaded_text_
     bool more_latin1_ = false;
     bool more_lossy_ = false;      // a piece had bytes that aren't UTF-8

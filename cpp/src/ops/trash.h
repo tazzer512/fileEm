@@ -1,5 +1,5 @@
 #pragma once
-// Moving items to the desktop's Trash / Recycle Bin (port of fs/Trash). The real implementation is
+// Moving items to the desktop's Trash / Recycle Bin. The real implementation is
 // a Backend; tests and the BDD driver install a fake one, so the real Trash is never touched.
 
 #include <filesystem>

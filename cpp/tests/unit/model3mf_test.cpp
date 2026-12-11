@@ -1,4 +1,4 @@
-// 3MF models (C++ only): reading the meshes and the build, drawing them, and reading entries out of the ZIP.
+// 3MF models: reading the meshes and the build, drawing them, and reading entries out of the ZIP.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>

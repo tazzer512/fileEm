@@ -1,8 +1,8 @@
 #pragma once
-// The context menus as plain data (port of MainWindow.fileMenuItems / treeMenuItems / the empty-space
-// menu): which items a menu offers for a selection, a folder, a tree item. No toolkit here, so the rules
-// (shortcuts never offer cut, rename, delete or duplicate; an archive (zip, 7z, rar) offers Extract ...) are unit-tested; the
-// window renders the items into a QMenu when a menu is requested and maps an item's `id` to a command.
+// The context menus as plain data: which items a menu offers for a selection, a folder, a tree item. No toolkit here,
+// so the rules (shortcuts never offer cut, rename, delete or duplicate; an archive (zip, 7z, rar) offers Extract ...)
+// are unit-tested; the window renders the items into a QMenu when a menu is requested and maps an item's `id` to a
+// command.
 
 #include <filesystem>
 #include <optional>
@@ -21,7 +21,7 @@ struct Item {
     std::string label;
     /// The shortcut shown at the right ("F2"), not part of the label.
     std::string hint;
-    /// The Java app's icon of the item ("mdi2c-content-copy", drawn by ui/mdi); empty for none.
+    /// The icon of the item ("mdi2c-content-copy", drawn by ui/mdi); empty for none.
     std::string icon;
     bool separator = false;
     bool enabled = true;
@@ -103,17 +103,17 @@ Items tree_menu(const TreeTarget& target, const Environment& env);
 
 /// The menu of the Bookmarks section's header: Manage bookmarks.
 Items bookmarks_header_menu();
-/// The tree's Recent files header (C++ only): Clear recent files.
+/// The tree's Recent files header: Clear recent files.
 Items recent_header_menu();
-/// A recent file in the tree (C++ only): Open, Open containing folder, Open in terminal, Remove, Clear, Copy path,
+/// A recent file in the tree: Open, Open containing folder, Open in terminal, Remove, Clear, Copy path,
 /// Properties.
 Items recent_file_menu();
 
-/// The icon an item id has in the Java menus ("copy" -> "mdi2c-content-copy"); empty for none. The tree's Open is a
+/// The icon an item id has in the menus ("copy" -> "mdi2c-content-copy"); empty for none. The tree's Open is a
 /// folder ("mdi2f-folder-open-outline"), every other Open "mdi2o-open-in-app".
 std::string_view icon_for(std::string_view id);
 
-/// Whether Extract handles the file: .zip, and (C++ only) .7z and .rar, any case.
+/// Whether Extract handles the file: .zip, .7z and .rar, any case.
 bool is_archive(const std::filesystem::path& p);
 
 /// The item with this label path ("Sort by > Size"), compared without the ellipsis and shortcut hint; null when none.

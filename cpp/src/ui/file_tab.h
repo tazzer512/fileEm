@@ -1,5 +1,5 @@
 #pragma once
-// One tab of a side (port of FileTab): address bar, filter, the file list and the status line for a
+// One tab of a side: address bar, filter, the file list and the status line for a
 // single folder. All file system work of a navigation runs in a job (the listing, the checks
 // whether the path is a file or exists, the watch registration); results that are no longer wanted
 // are dropped by generation. The folder is watched, and changes refresh the list.
@@ -52,8 +52,8 @@ public:
     view::Mode view_mode() const { return mode_; }
     /// Switches how the files are shown; selection, focus and sort carry over.
     void set_view_mode(view::Mode mode);
-    /// The view's id and the item sizes as the session keeps them (`<side>.tab.<i>.view` / `.size`, the Java
-    /// formats: "tiles", "large-icons:2,tiles:-0.5"). Unknown views mean Details.
+    /// The view's id and the item sizes as the session keeps them (`<side>.tab.<i>.view` / `.size`:
+    /// "tiles", "large-icons:2,tiles:-0.5"). Unknown views mean Details.
     std::string view_id() const { return view::info(mode_).id; }
     void set_view_id(const std::string& id) { set_view_mode(view::by_id(id)); }
     std::string size_steps() const { return sizes_.state(); }

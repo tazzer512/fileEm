@@ -94,7 +94,7 @@ TEST_CASE("the preview title's tooltip shows the file name as it is", "[preview]
     CHECK(testing::tooltip_shows(title->toolTip()) == name);
 }
 
-TEST_CASE("pictures are decoded at the Java sizes", "[preview]") {
+TEST_CASE("pictures are decoded at the preview's sizes", "[preview]") {
     CHECK(pv::decode_side(preview::Kind::Image) == 4096);
     CHECK(pv::decode_side(preview::Kind::Raw) == 4096);
     CHECK(pv::decode_side(preview::Kind::Psd) == 2048);
@@ -656,7 +656,7 @@ TEST_CASE("Ctrl+wheel zooms text by the same steps as the buttons", "[ui][qt][pr
     CHECK(f.pane().zoom() == pv::MIN_ZOOM);
 }
 
-// C++ only (asked for 2026-12-02): the size text was read at stays for the next text file; Fit goes back to normal.
+// Asked for 2026-12-02: the size text was read at stays for the next text file; Fit goes back to normal.
 TEST_CASE("the text's zoom is kept for the next text file", "[ui][qt][preview]") {
     Fixture f;
     write(f.dir / "a.txt", "first");
@@ -687,8 +687,8 @@ TEST_CASE("the text's zoom is kept for the next text file", "[ui][qt][preview]")
     CHECK(f.pane().zoom() == 1);
 }
 
-// C++ only (asked for 2026-12-02): Markdown shows rendered by default; the button switches to the text and back.
-// C++ only (asked for 2026-12-02): a Word document shows as rich text, with the button to its plain text; read-only.
+// Asked for 2026-12-02: Markdown shows rendered by default; the button switches to the text and back.
+// Asked for 2026-12-02: a Word document shows as rich text, with the button to its plain text; read-only.
 TEST_CASE("a Word document shows as rich text, with its plain text a click away", "[ui][qt][preview][docx]") {
     Fixture f;
     const std::string ns = R"(xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main")";
@@ -722,7 +722,7 @@ TEST_CASE("a Word document shows as rich text, with its plain text a click away"
     REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Message; }));
 }
 
-// C++ only (asked for 2026-12-08): a certificate file shows its details decoded, its PEM text a click away.
+// Asked for 2026-12-08: a certificate file shows its details decoded, its PEM text a click away.
 TEST_CASE("a certificate shows its details, with its text a click away", "[ui][qt][preview][x509]") {
     Fixture f;
     const fs::path data = fs::path(FILEEM_TEST_DATA) / "x509";
@@ -762,7 +762,7 @@ TEST_CASE("a certificate shows its details, with its text a click away", "[ui][q
     CHECK(f.pane().button(QStringLiteral("preview-edit"))->isEnabled());
 }
 
-// C++ only (asked for 2026-12-08): an archive shows its folders and files, read-only; one that can't be read says why.
+// Asked for 2026-12-08: an archive shows its folders and files, read-only; one that can't be read says why.
 TEST_CASE("an archive shows the folders and files in it", "[ui][qt][preview][listing]") {
     Fixture f;
     write_bytes(f.dir / "pack.zip", fixtures::zip_store({{"docs/readme.txt", fixtures::text("hello")},
@@ -785,7 +785,7 @@ TEST_CASE("an archive shows the folders and files in it", "[ui][qt][preview][lis
     REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Message; }));
 }
 
-// C++ only (asked for 2026-12-08): PowerPoint and Excel files show as rich text too, read-only.
+// Asked for 2026-12-08: PowerPoint and Excel files show as rich text too, read-only.
 TEST_CASE("a presentation and a workbook show as rich text", "[ui][qt][preview][docx]") {
     Fixture f;
     const std::string p = R"(xmlns:p="p" xmlns:a="a" xmlns:r="r")";
@@ -906,7 +906,7 @@ std::string read_all(const fs::path& p) {
 
 }  // namespace
 
-// C++ only (asked for 2026-12-02): the line filter shows only matching lines, wildcards, never a regex.
+// Asked for 2026-12-02: the line filter shows only matching lines, wildcards, never a regex.
 TEST_CASE("the text's line filter shows only the lines that match, with wildcards", "[ui][qt][preview][lines]") {
     Fixture f;
     write(f.dir / "a.txt", "alpha one\nbeta two\nalpha three\ngamma (x)\n");
@@ -947,8 +947,8 @@ TEST_CASE("the text's line filter shows only the lines that match, with wildcard
     CHECK_FALSE(button->isChecked());
 }
 
-// C++ only (asked for 2026-12-02): log files show errors red, warnings yellow, debug green, switchable.
-// C++ only (asked for 2026-12-02): programming languages and formats are coloured; the colours button (shared with
+// Asked for 2026-12-02: log files show errors red, warnings yellow, debug green, switchable.
+// Asked for 2026-12-02: programming languages and formats are coloured; the colours button (shared with
 // log files) switches them, on by default.
 TEST_CASE("code and formats are coloured by syntax, switched with the colours button", "[ui][qt][preview][syntax]") {
     Fixture f;
@@ -1032,7 +1032,7 @@ TEST_CASE("a log file's lines are coloured by level, and the colours switch off 
     CHECK_FALSE(toggle->isVisibleTo(&f.pane()));
 }
 
-// C++ only (asked for 2026-12-02): a quick edit of a text file, saved in its own encoding and line ends.
+// Asked for 2026-12-02: a quick edit of a text file, saved in its own encoding and line ends.
 TEST_CASE("a text file can be edited in the preview and saved in one step, keeping its line ends",
           "[ui][qt][preview][edit]") {
     Fixture f;
@@ -1077,7 +1077,7 @@ TEST_CASE("a text file can be edited in the preview and saved in one step, keepi
     }
 }
 
-// C++ only (asked for 2026-12-02): moving off an edited file asks; Discard shows what is selected now.
+// Asked for 2026-12-02: moving off an edited file asks; Discard shows what is selected now.
 TEST_CASE("moving the selection off an edited file asks, and Discard follows the selection", "[ui][qt][preview][edit]") {
     Fixture f;
     write(f.dir / "a.txt", "mine\n");
@@ -1096,7 +1096,7 @@ TEST_CASE("moving the selection off an edited file asks, and Discard follows the
     CHECK(read_all(f.dir / "a.txt") == "mine\n");
 }
 
-// C++ only (asked for 2026-12-02): editing while the line filter shows some lines; the save writes the whole file,
+// Asked for 2026-12-02: editing while the line filter shows some lines; the save writes the whole file,
 // the hidden lines as they were.
 TEST_CASE("an edit made while lines are filtered saves the whole file", "[ui][qt][preview][edit][lines]") {
     Fixture f;
@@ -1138,7 +1138,7 @@ TEST_CASE("an edit made while lines are filtered saves the whole file", "[ui][qt
     CHECK(f.pane().text() == QStringLiteral("ERROR one fixed\nERROR two"));  // still filtered
 }
 
-// C++ only (asked for 2026-12-07): the text being edited has a red border (the theme's danger colour), not the blue
+// Asked for 2026-12-07: the text being edited has a red border (the theme's danger colour), not the blue
 // focus border.
 TEST_CASE("the text being edited has a red border", "[ui][qt][preview][edit]") {
     Fixture f;
@@ -1193,7 +1193,7 @@ TEST_CASE("the text being edited has a red border", "[ui][qt][preview][edit]") {
     ui::themes::apply(theme::Family::Classic, false);  // the next tests start from the default
 }
 
-// C++ only (asked for 2026-12-07; exactly one level and a box as wide as its text since 2026-12-08)
+// Asked for 2026-12-07 (exactly one level and a box as wide as its text since 2026-12-08).
 TEST_CASE("a log file's level box shows the lines at one level, with the line filter too",
           "[ui][qt][preview][lines]") {
     Fixture f;
@@ -2268,7 +2268,7 @@ TEST_CASE("a PDF shows its pages fitted to the width, zooms, and gives its facts
     CHECK(f.pane().info_summary().isEmpty());
 }
 
-TEST_CASE("a PDF of any size is shown: no size limit (C++ only)", "[ui][qt][preview]") {
+TEST_CASE("a PDF of any size is shown: no size limit", "[ui][qt][preview]") {
     // 260 MB, past the 256 MB the preview once read at most ("Too large to preview."); the padding is a hole in the
     // file (a comment of zero bytes), so the disk isn't filled
     Fixture f;
@@ -2460,7 +2460,7 @@ TEST_CASE("a 3MF model shows in the 3D view: drag turns it, the wheel zooms, rig
     CHECK_FALSE(f.pane().button(QStringLiteral("preview-save"))->isEnabled());
     CHECK_FALSE(f.pane().button(QStringLiteral("preview-actual"))->isEnabled());
 
-    // the 3D controls (C++ only, asked for 2026-12-02): a row of their own, the picture's rotate buttons hidden
+    // the 3D controls (asked for 2026-12-02): a row of their own, the picture's rotate buttons hidden
     REQUIRE(f.pane().model_tools()->isVisibleTo(&f.pane()));
     CHECK_FALSE(f.pane().button(QStringLiteral("preview-rotate-right"))->isVisibleTo(&f.pane()));
     const double deg = std::acos(-1.0) / 180;
@@ -2687,7 +2687,7 @@ TEST_CASE("the preview's 3D view draws in its own child window: the app's window
     CHECK(preview_window.destroyed == 0);
 }
 
-// ---- the rest of a long text, read after its start (C++ only) ----
+// ---- the rest of a long text, read after its start ----
 
 namespace {
 
@@ -2713,7 +2713,7 @@ struct WholeTextLimits {
 
 }  // namespace
 
-TEST_CASE("a long text shows its start, then the rest piece by piece while the view stays put (C++ only)",
+TEST_CASE("a long text shows its start, then the rest piece by piece while the view stays put",
           "[ui][qt][preview][whole-text]") {
     Fixture f;
     const WholeTextLimits limits(100 * 1024, 0);  // several pieces after the first 256 KB
@@ -2764,7 +2764,7 @@ TEST_CASE("a long text shows its start, then the rest piece by piece while the v
     CHECK(read_all(f.dir / "long.txt") == "top\n" + content);
 }
 
-TEST_CASE("another file drops the rest of a long text still being read (C++ only)", "[ui][qt][preview][whole-text]") {
+TEST_CASE("another file drops the rest of a long text still being read", "[ui][qt][preview][whole-text]") {
     Fixture f;
     const WholeTextLimits limits(64 * 1024, 0);
     ui::PreviewWindow::hold_pieces_for_tests(true);
@@ -2784,7 +2784,7 @@ TEST_CASE("another file drops the rest of a long text still being read (C++ only
     CHECK(f.pane().text() == QStringLiteral("short\n"));
 }
 
-TEST_CASE("a long text stops at the whole file's limit and says so; Latin-1 and CRLF read on as they began (C++ only)",
+TEST_CASE("a long text stops at the whole file's limit and says so; Latin-1 and CRLF read on as they began",
           "[ui][qt][preview][whole-text]") {
     Fixture f;
     const WholeTextLimits limits(64 * 1024, 400 * 1024);
@@ -2825,7 +2825,7 @@ TEST_CASE("a long text stops at the whole file's limit and says so; Latin-1 and 
     CHECK(edit->isEnabled());
 }
 
-// C++ only (asked for 2026-12-07): JSON, XML, YAML and .properties are checked as they show and while they are
+// Asked for 2026-12-07: JSON, XML, YAML and .properties are checked as they show and while they are
 // edited; the check bar names the first problem, links to it and marks its line.
 TEST_CASE("JSON, XML, YAML and properties files are checked, live while editing", "[ui][qt][preview][check]") {
     Fixture f;
@@ -2891,7 +2891,7 @@ TEST_CASE("JSON, XML, YAML and properties files are checked, live while editing"
     CHECK_FALSE(f.pane().button(QStringLiteral("preview-format"))->isVisibleTo(&f.pane()));
 }
 
-// C++ only (asked for 2026-12-07): formatting for a look (the file stays), formatting saved to the file, and
+// Asked for 2026-12-07: formatting for a look (the file stays), formatting saved to the file, and
 // formatting the text being edited.
 TEST_CASE("formatting shows a formatted view, saves the formatted file, or formats the edit",
           "[ui][qt][preview][check][edit]") {
@@ -2965,7 +2965,7 @@ TEST_CASE("formatting shows a formatted view, saves the formatted file, or forma
     CHECK_FALSE(f.pane().button(QStringLiteral("preview-format"))->isEnabled());
 }
 
-// C++ only (asked for 2026-12-08): Tab goes round the tree and the files from the docked preview too; an edit keeps
+// Asked for 2026-12-08: Tab goes round the tree and the files from the docked preview too; an edit keeps
 // Tab for indenting, and a field being typed into keeps it.
 TEST_CASE("Tab moves between the tree and the files from the docked preview, not while editing",
           "[ui][qt][preview][edit][dual]") {
@@ -3013,7 +3013,7 @@ TEST_CASE("Tab moves between the tree and the files from the docked preview, not
     f.preview().set_docked(false);
 }
 
-// C++ only (asked for 2026-12-07): while editing, Tab and Shift+Tab indent in the file's own way instead of moving
+// Asked for 2026-12-07: while editing, Tab and Shift+Tab indent in the file's own way instead of moving
 // the focus; outside an edit Tab still moves it.
 TEST_CASE("Tab and Shift+Tab indent the edited text in the file's own indentation", "[ui][qt][preview][edit]") {
     Fixture f;

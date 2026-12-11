@@ -1,5 +1,5 @@
 #pragma once
-// What the preview can show for a file, and the text reading it needs (port of Preview). No Qt;
+// What the preview can show for a file, and the text reading it needs. No Qt;
 // reading the disk is meant for a background thread.
 #include <cstdint>
 #include <filesystem>
@@ -11,16 +11,16 @@
 namespace fileem::preview {
 
 enum class Kind { Image, Psd, Raw, ImageIo, Video, Audio, Module, Sid, Pdf, Mail, Model3d, Office, Archive, Certificate, Text, Folder, Other };
-/// Audio (C++ only): a music file the pane plays (the Audio category but MIDI, which the player can't play).
-/// Module (C++ only): a tracker module (file_types::is_module), played through libopenmpt.
-/// Sid (C++ only): a Commodore 64 SID tune (file_types::is_sid), played through libsidplayfp.
-/// Archive (C++ only): an archive whose entries the preview lists (ops::archive_listing::listable; chosen by the window,
-/// which knows the whole name: .tar.gz). Certificate (C++ only): a .pem, .crt, .cer, .der, .cert or .ca-bundle file,
+/// Audio: a music file the pane plays (the Audio category but MIDI, which the player can't play).
+/// Module: a tracker module (file_types::is_module), played through libopenmpt.
+/// Sid: a Commodore 64 SID tune (file_types::is_sid), played through libsidplayfp.
+/// Archive: an archive whose entries the preview lists (ops::archive_listing::listable; chosen by the window,
+/// which knows the whole name: .tar.gz). Certificate: a .pem, .crt, .cer, .der, .cert or .ca-bundle file,
 /// shown decoded when it holds a certificate (chosen by the window too).
 
 /// Text is shown up to this much; the window says when a file is longer.
 inline constexpr std::size_t MAX_TEXT_BYTES = 256 * 1024;
-/// The rest of a longer text (C++ only) is read after its start in pieces of this size...
+/// The rest of a longer text is read after its start in pieces of this size...
 inline constexpr std::size_t TEXT_PIECE_BYTES = 4 * 1024 * 1024;
 /// ...up to this much in all; the window says when a file is longer still.
 inline constexpr std::size_t MAX_WHOLE_TEXT_BYTES = 64 * 1024 * 1024;
@@ -30,7 +30,7 @@ inline constexpr std::size_t MAX_WHOLE_TEXT_BYTES = 64 * 1024 * 1024;
 Kind kind_of(std::string_view extension, bool directory);
 
 /// Markdown files (`extension` lower case: md, markdown, mdown, mkd, mkdn): the preview shows them rendered, with a
-/// button back to the text (C++ only).
+/// button back to the text.
 bool is_markdown(std::string_view extension);
 
 /// Text read for the preview: the content (UTF-8) and whether the file is longer than what was read.
@@ -43,7 +43,7 @@ struct Text {
     bool latin1 = false;
 };
 
-/// A further piece of a text file (C++ only).
+/// A further piece of a text file.
 struct TextPiece {
     std::string content;
     std::uint64_t next = 0;  // where the file goes on after this piece

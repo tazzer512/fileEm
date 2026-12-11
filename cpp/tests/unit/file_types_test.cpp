@@ -1,4 +1,4 @@
-// Port of FileTypesTest.
+// File types and categories.
 #include "core/file_types.h"
 
 #include <catch2/catch_test_macros.hpp>

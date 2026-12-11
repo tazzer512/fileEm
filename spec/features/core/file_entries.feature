@@ -3,7 +3,6 @@ Feature: File entries and file types
   One row of the list: name, size, type, dates, extension, attributes. Reading a row costs one
   attribute call; the owner name is looked up only when asked for.
 
-  @java:FileTypesTest.extensionIsLowercasedAndIgnoresLeadingAndTrailingDots
   Scenario Outline: Extensions
     Then the extension of <kind> "<name>" is "<ext>"
     Examples:
@@ -15,7 +14,6 @@ Feature: File entries and file types
       | file      | noext         |     |
       | folder    | dir.with.dots |     |
 
-  @java:FileTypesTest.categoriesAndDescriptions
   Scenario: Categories and type descriptions
     Then a folder has category "folder" and type "Folder"
     And "png" has category "image" and type "PNG Image"
@@ -24,7 +22,6 @@ Feature: File entries and file types
     And a file without extension has type "File"
     And "xyz" has type "XYZ File"
 
-  @java:FileEntryTest.readsRegularFile
   Scenario: A regular file
     Given a file "Report.PDF" of 5 bytes modified at 1000000000000 ms since the epoch
     When I read the entry "Report.PDF"
@@ -32,18 +29,16 @@ Feature: File entries and file types
     And its extension is "pdf" and its category "pdf"
     And its modification time is 1000000000000 ms since the epoch
 
-  @java:FileEntryTest.foldersHaveNoSize
   Scenario: A folder has no size
     Given a folder "sub"
     When I read the entry "sub"
     Then it is a folder with size -1, type "Folder" and extension ""
 
-  @java:FileEntryTest.missingPathStillProducesARow
   Scenario: A path that vanished still gives a row
     When I read the entry "gone"
     Then its name is "gone", it has no modification time and its attributes are ""
 
-  @linux @java:FileEntryTest.posixDotFilesAreHiddenAndAttributesShowPermissions
+  @linux
   Scenario: Dot files are hidden; attributes show permissions and owner
     Given a file ".secret" containing "x"
     When I read the entry ".secret"
@@ -57,7 +52,6 @@ Feature: File entries and file types
     When I read the entry "ro.txt"
     Then its attributes contain "R"
 
-  @java:FileEntryTest.symlinksReportTheTargetAndBrokenLinksDoNotFail
   Scenario: Links show their target's details and broken links still read
     Given a file "t.txt" containing "abc"
     And a folder "d"

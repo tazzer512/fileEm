@@ -284,7 +284,7 @@ TEST_CASE("a press on the eject button neither selects nor folds the drive", "[e
     CHECK(selected);
 }
 
-// C++ only (asked for 2026-12-02): a Recent files section always at the top of the tree, from the files opened in
+// Asked for 2026-12-02: a Recent files section always at the top of the tree, from the files opened in
 // fileEm and the desktop's own list.
 TEST_CASE("files opened go to the Recent files section at the top of the tree", "[recent][ui]") {
     Fixture f;

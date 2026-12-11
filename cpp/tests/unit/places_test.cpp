@@ -1,4 +1,4 @@
-// Tests of the Quick access folders (Java FolderTree.xdgUserDirs / quickAccess).
+// Tests of the Quick access folders.
 #include "core/places.h"
 
 #include "core/os.h"

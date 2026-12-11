@@ -1,5 +1,5 @@
 #pragma once
-// Syntax colours for the text preview (C++ only), toolkit-free: which language a file is in (by its name) and the
+// Syntax colours for the text preview, toolkit-free: which language a file is in (by its name) and the
 // coloured spans of a line. Lines are scanned one at a time, as an editor's highlighter asks for them; a state number
 // carries what continues onto the next line (a block comment, a multi-line string, an XML tag). It is a colouring
 // aid, not a parser: comments, strings, numbers, keywords and literals in programming languages; keys and values in

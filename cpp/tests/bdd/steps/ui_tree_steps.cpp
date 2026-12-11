@@ -440,7 +440,7 @@ const fileem::bdd::Step quick_lists("Quick access lists {string} where they exis
         }
     }
     const auto labels = [&] { return child_names(d.tree().tree_model().quick_header()); };
-    // Java's order is Desktop, Documents, Downloads, Pictures, Music, Videos; the scenario names Music first
+    // the order is Desktop, Documents, Downloads, Pictures, Music, Videos; the scenario names Music first
     const auto same = [&] {
         auto got = labels();
         auto exp = want;

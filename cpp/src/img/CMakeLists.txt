@@ -1,7 +1,7 @@
 include("${CMAKE_SOURCE_DIR}/cmake/OpenJPEG.cmake")
-# tracker modules (img/tracker, C++ only)
+# tracker modules (img/tracker)
 include("${CMAKE_SOURCE_DIR}/cmake/Libopenmpt.cmake")
-# C64 SID tunes (img/sid, C++ only)
+# C64 SID tunes (img/sid)
 include("${CMAKE_SOURCE_DIR}/cmake/Libsidplayfp.cmake")
 
 add_library(fileem_img STATIC

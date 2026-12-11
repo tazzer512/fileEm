@@ -1,5 +1,5 @@
 #pragma once
-// The icon, list, tiles and content views of a tab, every view but Details (port of FileGrid). It draws the
+// The icon, list, tiles and content views of a tab, every view but Details. It draws the
 // tab's list items and uses the table's selection and focus models, so commands, the status line and the
 // selection restore work the same in every view. Virtualized: only the items in view are drawn, and the work per
 // layout is O(visible items). Items sit in fixed slots (core/grid_layout); List fills columns and scrolls

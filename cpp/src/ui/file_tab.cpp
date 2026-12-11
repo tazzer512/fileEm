@@ -104,7 +104,7 @@ FileTab::FileTab(Services& services, std::function<bool()> show_hidden, const fs
     filter_->setClearButtonEnabled(true);
     filter_->addAction(mdi::icon("mdi2m-magnify", "icon-text"), QLineEdit::LeadingPosition);
     {
-        // three times the Java app's filter box (70% of a default text field), then 35% narrower: 136.5% (C++ only)
+        // three times 70% of a default text field, then 35% narrower: 136.5%
         QLineEdit probe;
         probe.ensurePolished();
         filter_->setFixedWidth(static_cast<int>(std::lround(probe.sizeHint().width() * 1.365)));
@@ -170,7 +170,7 @@ FileTab::FileTab(Services& services, std::function<bool()> show_hidden, const fs
     top->setContentsMargins(6, 6, 6, 6);
     top->setSpacing(6);
     top->addWidget(address_, 1);
-    top->addWidget(filter_);  // left of the view and sort buttons (C++ only; Java has it last)
+    top->addWidget(filter_);  // left of the view and sort buttons 
     top->addWidget(view_button_);
     top->addWidget(sort_button_);
     auto* bottom = new QHBoxLayout;

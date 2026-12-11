@@ -1,5 +1,5 @@
 #pragma once
-// The desktop's list of recently used files (C++ only), for the tree's Recent files section: on Linux and the BSDs
+// The desktop's list of recently used files, for the tree's Recent files section: on Linux and the BSDs
 // freedesktop's recently-used.xbel ($XDG_DATA_HOME, else ~/.local/share), which GNOME and KDE Plasma apps write.
 // Windows and macOS give none yet. Reads files and checks that each one still exists: call it off the UI thread.
 

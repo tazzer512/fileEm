@@ -1,5 +1,5 @@
 #pragma once
-// The app's dialogs (port of ui/Dialogs). They never block: each one opens window-modal over its
+// The app's dialogs. They never block: each one opens window-modal over its
 // owner with `QDialog::open()` and reports through a callback, so no nested event loop runs inside
 // a key handler or an operation flow (and tests can answer them: every dialog is a QDialog named
 // "dialog", its buttons are named "dialog-ok" / "dialog-cancel", the name field "dialog-editor",
@@ -44,7 +44,7 @@ QDialog* ask_target(QWidget* owner, const std::string& title, const std::string&
 QDialog* ask_text(QWidget* owner, const std::string& title, const std::string& prompt, const std::string& initial,
                   std::function<void(const std::string&)> on_accept);
 
-/// Asks for a command to run (C++ only, "Run command…"): `message` above an editable list of `history` (newest first;
+/// Asks for a command to run ("Run command…"): `message` above an editable list of `history` (newest first;
 /// the field starts empty, named "dialog-editor" like the other dialogs' fields, the list "dialog-command") and a
 /// "Run in terminal" box ("dialog-terminal") set to `in_terminal`. Run ("dialog-ok") calls `on_accept` with the trimmed
 /// command and the box; a blank command only closes the dialog.

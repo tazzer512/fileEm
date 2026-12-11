@@ -1,6 +1,6 @@
-// A session file written by the Java app (Session.save, JDK 28) loads here, and what we write
-// has the same format. tests/data/java_session.properties was produced by running the real
-// com.fileem.Session class (see tests/data/README in CPP.md), not written by hand.
+// A reference session file loads, and what we write has the same format.
+// tests/data/sample_session.properties was written by another writer of the .properties format, not by
+// hand and not by Session: saving it again must give the same bytes after the header.
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
@@ -18,7 +18,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-const fs::path kSample = fs::path(FILEEM_TEST_DATA) / "java_session.properties";
+const fs::path kSample = fs::path(FILEEM_TEST_DATA) / "sample_session.properties";
 
 std::string read_all(const fs::path& p) {
     std::ifstream in(p, std::ios::binary);
@@ -36,7 +36,7 @@ std::string body(const std::string& text) {
 
 }  // namespace
 
-TEST_CASE("a session written by the Java app loads", "[java_compat]") {
+TEST_CASE("a reference session file loads", "[session_format]") {
     REQUIRE(fs::is_regular_file(kSample));
     auto s = Session::load(kSample);
     CHECK(s->get_int("window.x", 0) == 100);
@@ -64,7 +64,7 @@ TEST_CASE("a session written by the Java app loads", "[java_compat]") {
     CHECK(bookmarks.items()[0].path == "/home/user/projects");
 }
 
-TEST_CASE("loading and saving the Java file writes the same entries in the same format", "[java_compat]") {
+TEST_CASE("loading and saving the reference file writes the same entries in the same format", "[session_format]") {
     TempDir dir;
     const auto copy = dir / "session.properties";
     fs::copy_file(kSample, copy);
@@ -73,13 +73,13 @@ TEST_CASE("loading and saving the Java file writes the same entries in the same 
     s->put("touched", "1");
     s->remove_prefix("touched");
     s->save();
-    // nothing changed since the load, but the first save always writes; the body matches the Java
-    // file byte for byte (same escapes, same key order, UTF-8 raw)
+    // nothing changed since the load, but the first save always writes; the body matches the
+    // reference file byte for byte (same escapes, same key order, UTF-8 raw)
     CHECK(body(read_all(copy)) == body(read_all(kSample)));
     CHECK(read_all(copy).rfind("#fileEm session\n#", 0) == 0);
 }
 
-TEST_CASE("a file we write round trips through the parser with every escape", "[java_compat]") {
+TEST_CASE("a file we write round trips through the parser with every escape", "[session_format]") {
     TempDir dir;
     const auto file = dir / "out.properties";
     auto s = Session::load(file);

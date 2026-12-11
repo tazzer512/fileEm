@@ -56,7 +56,7 @@ std::string describe(const fs::path& p) {
     return size + ", modified " + formats::date(e.modified()) + "\n" + fs_util::to_utf8(p);
 }
 
-/// The operation's own thread asks here (port of OperationUi.askInProgressRow): the question appears
+/// The operation's own thread asks here: the question appears
 /// in the operation's row of the progress window (not a modal dialog: the rest of the app and the
 /// other operations stay usable, and several operations can each wait for an answer independently),
 /// and the thread waits, woken by the answer or by the operation being cancelled.

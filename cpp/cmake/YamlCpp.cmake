@@ -1,4 +1,4 @@
-# yaml-cpp (YAML 1.2 reading, for the preview's YAML check, C++ only), fetched and built as a static library.
+# yaml-cpp (YAML 1.2 reading, for the preview's YAML check), fetched and built as a static library.
 # Third-party code: built without our warning flags. Provides the target yaml-cpp::yaml-cpp.
 include_guard(GLOBAL)
 include(FetchContent)

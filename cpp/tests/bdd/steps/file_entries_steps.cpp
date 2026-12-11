@@ -130,7 +130,7 @@ const fileem::bdd::Step hidden_step("it is hidden", [](World& w, const StepArgs&
     expect(entry_of(w).is_hidden(), "it is not hidden");
 });
 
-// The Java app shows "-rw-r--r--  owner": the kind, nine permission characters, two spaces, the
+// The app shows "-rw-r--r--  owner": the kind, nine permission characters, two spaces, the
 // owner. The scenario's "owner group" is a placeholder for the names; the permissions depend on
 // the umask, so only their shape is checked.
 const fileem::bdd::Step attributes_like_step("its attributes look like {string}", [](World& w, const StepArgs&) {

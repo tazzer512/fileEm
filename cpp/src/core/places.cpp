@@ -18,7 +18,7 @@ std::map<std::string, fs::path> parse_user_dirs(std::string_view text, const fs:
     std::string line;
     const std::string home_text = fs_util::to_utf8(home);
     while (std::getline(lines, line)) {
-        // XDG_<NAME>_DIR="<value>" (leading and trailing blanks ignored, like the Java regex)
+        // XDG_<NAME>_DIR="<value>" (leading and trailing blanks ignored)
         const auto b = line.find_first_not_of(" \t\r");
         const auto e = line.find_last_not_of(" \t\r");
         if (b == std::string::npos) {
@@ -76,7 +76,7 @@ std::vector<Place> quick_access(const fs::path& home) {
     };
     for (const Wanted& w : wanted) {
         const auto it = xdg.find(w.key);
-        // macOS calls the videos folder Movies (like Java's FolderTree)
+        // macOS calls the videos folder Movies
         const char* fallback = os::is_mac() && std::string_view(w.key) == "VIDEOS" ? "Movies" : w.fallback;
         const fs::path dir = it != xdg.end() ? it->second : home / fallback;
         std::error_code ec;

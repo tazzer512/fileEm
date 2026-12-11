@@ -61,7 +61,7 @@ ExplorerSide::ExplorerSide(Services& services, std::function<bool()> show_hidden
     tabs_->setTabsClosable(true);
     tabs_->setMovable(true);  // drag to reorder
     tabs_->setUsesScrollButtons(true);
-    tabs_->setIconSize(QSize(14, 14));  // Java's tab graphic: a 14 px folder
+    tabs_->setIconSize(QSize(14, 14));  // the tab's graphic: a 14 px folder
     tabs_->setMinimumWidth(kMinListWidth);
     tabs_->tabBar()->setFocusPolicy(Qt::NoFocus);  // a click on a tab leaves the focus in the list
     tabs_->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -69,7 +69,7 @@ ExplorerSide::ExplorerSide(Services& services, std::function<bool()> show_hidden
     tabs_->tabBar()->installEventFilter(this);
     auto* plus = new QToolButton;
     plus->setObjectName(QStringLiteral("new-tab"));
-    plus->setText(QStringLiteral("+"));  // the accessible name; the button shows Java's plus icon
+    plus->setText(QStringLiteral("+"));  // the accessible name; the button shows a plus icon
     plus->setIcon(mdi::icon("mdi2p-plus"));
     plus->setIconSize(QSize(14, 14));
     plus->setProperty("icon-id", mdi::id("mdi2p-plus"));
@@ -140,7 +140,7 @@ FileTab* ExplorerSide::new_tab(const fs::path& dir, bool select) {
     const FileTab* from = active_tab();
     auto* tab = new FileTab(services_, show_hidden_, dir);
     if (from != nullptr) {
-        tab->set_view_mode(from->view_mode());  // new tabs open in the view you're using (not its sizes: Java)
+        tab->set_view_mode(from->view_mode());  // new tabs open in the view you're using (not its sizes)
     }
     const int index = tabs_->addTab(tab, mdi::for_category(file_types::Category::Folder), QString());
     update_title(tab);
@@ -334,7 +334,7 @@ void ExplorerSide::restore(const Session& s) {
             continue;
         }
         FileTab* t = new_tab(fs_util::from_utf8(*saved), false);
-        // what the session says, not what new_tab inherited from the tab before (Java: ViewMode.byId(null) = Details)
+        // what the session says, not what new_tab inherited from the tab before (none means Details)
         t->set_size_steps(s.get(id_ + ".tab." + std::to_string(i) + ".size", ""));
         const std::string view = s.get(id_ + ".tab." + std::to_string(i) + ".view", "");
         t->set_view_id(view.empty() ? "details" : view);

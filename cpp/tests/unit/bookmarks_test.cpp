@@ -1,4 +1,4 @@
-// Port of BookmarksTest.
+// Bookmarks.
 #include "core/bookmarks.h"
 
 #include <catch2/catch_test_macros.hpp>

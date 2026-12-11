@@ -1,5 +1,5 @@
 #pragma once
-// PowerPoint (.pptx) and Excel (.xlsx) files for the preview (C++ only, asked for 2026-12-08): their text as HTML
+// PowerPoint (.pptx) and Excel (.xlsx) files for the preview (asked for 2026-12-08): their text as HTML
 // for the rich text view and as plain text, like core/docx for Word. A presentation shows slide by slide in the
 // presentation's order (ppt/presentation.xml and its relationships), each slide's title as a heading and its other
 // text as paragraphs, tables as tables; a workbook shows sheet by sheet (xl/workbook.xml), each as a table with the

@@ -1,4 +1,4 @@
-// Tracker modules (img/tracker through libopenmpt, and the module extensions of core/file_types; C++ only).
+// Tracker modules (img/tracker through libopenmpt, and the module extensions of core/file_types).
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>

@@ -1,5 +1,5 @@
 #pragma once
-// java.util.Properties compatible reader and writer. Text is UTF-8 (std::string); the reader
+// Reader and writer of the .properties format. Text is UTF-8 (std::string); the reader
 // follows Properties.load(Reader): `#`/`!` comment lines, `=` / `:` / whitespace separators,
 // backslash line continuations, \t \n \r \f and \uXXXX escapes (surrogate pairs included).
 // The writer follows Properties.store: sorted keys, `\`, `=`, `:`, `#`, `!`, control characters and
@@ -16,7 +16,7 @@ using Entries = std::map<std::string, std::string>;
 
 struct Parsed {
     Entries entries;
-    /// Empty when the whole text was read; else why reading stopped (like Java's exception).
+    /// Empty when the whole text was read; else why reading stopped.
     /// `entries` then holds the complete lines before the problem.
     std::string error;
     bool ok() const { return error.empty(); }
@@ -26,11 +26,11 @@ struct Parsed {
 Parsed parse(std::string_view utf8);
 
 /// Writes `#comments`, `#date`, then one `key=value` line per entry. `date` is the second header
-/// line as Java prints it ("Mon Nov 16 10:11:12 UTC 2026"; see java_date). With `escape_unicode`
-/// the output is pure ASCII.
+/// line as the format's writers print it ("Mon Nov 16 10:11:12 UTC 2026"; see properties_date_now). With
+/// `escape_unicode` the output is pure ASCII.
 std::string store(const Entries& entries, std::string_view comments, bool escape_unicode, std::string_view date);
 
 /// `Date.toString()` of the current time in UTC.
-std::string java_date_now();
+std::string properties_date_now();
 
 }  // namespace fileem::properties

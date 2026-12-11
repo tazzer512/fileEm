@@ -4,7 +4,6 @@ Feature: Drag and drop, and the selection box
   asks Move (default) / Copy / Cancel, after the drag has completely ended. Drops onto the
   dragged items themselves, or where they already are, are refused.
 
-  @java:MainWindowUiTest.dragAFileOntoAFolderRow
   Scenario: Drag a file onto a folder row and move it
     Given a file "drag.txt" containing "d"
     And a folder "into"
@@ -14,7 +13,6 @@ Feature: Drag and drop, and the selection box
     Then the file "into/drag.txt" exists
     And the file "drag.txt" does not exist
 
-  @java:MainWindowUiTest.choosingCopyAfterADropKeepsTheOriginal
   Scenario: Copy keeps the original
     Given a file "keep.txt" containing "k"
     And a folder "into"
@@ -24,7 +22,6 @@ Feature: Drag and drop, and the selection box
     Then the file "into/keep.txt" exists
     And the file "keep.txt" exists
 
-  @java:MainWindowUiTest.cancellingTheDropQuestionLeavesEverythingAlone
   Scenario: Cancel leaves everything alone
     Given a file "stay.txt" containing "s"
     And a folder "into"
@@ -35,7 +32,6 @@ Feature: Drag and drop, and the selection box
     And the file "stay.txt" exists
     And the file "into/stay.txt" does not exist
 
-  @java:MainWindowUiTest.theDropQuestionWaitsUntilOurOwnDragHasCompletelyEnded
   Scenario: The drop question waits until our own drag has completely ended
     Given an internal drop whose drag has not reported its end yet
     Then the drop question is not asked yet
@@ -80,7 +76,6 @@ Feature: Drag and drop, and the selection box
     When I drag a file from fileEm onto the file manager
     Then the file manager receives it
 
-  @java:MainWindowUiTest.draggingFromTheSizeColumnDrawsABoxThatSelectsRows
   Scenario: Dragging from outside a name draws a selection box
     Given the files "a.txt, b.txt, c.txt, d.txt"
     And fileEm is showing <tmp>
@@ -92,7 +87,6 @@ Feature: Drag and drop, and the selection box
     And "a.txt, b.txt, c.txt" is selected
     And no file was moved
 
-  @java:MainWindowUiTest.boxFromEmptySpaceSelectsUpwardsAndShiftAddsToTheSelection
   Scenario: A box from empty space selects upwards; Shift adds
     Given the files "a.txt, b.txt, c.txt, d.txt"
     And fileEm is showing <tmp>

@@ -11,7 +11,7 @@
 
 namespace fileem::img {
 
-/// The most a decoded picture may take (the same limit as the Rust app's `image` crate default).
+/// The most a decoded picture may take (512 MB).
 /// A header can promise any size; allocating what it says could end the app.
 inline constexpr std::uint64_t MAX_DECODE_BYTES = 512ull << 20;
 /// JPEG 2000 decodes at about 27 bytes per pixel, so this is some 650 MB.

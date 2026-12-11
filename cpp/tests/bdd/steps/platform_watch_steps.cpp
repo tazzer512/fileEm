@@ -87,7 +87,7 @@ const fileem::bdd::Step s_reported("a change of {string} is reported within {int
 const fileem::bdd::Step s_close_create("I close the watch and create {string}", [](World& w, const StepArgs& a) {
     auto& s = st(w);
     auto& watched = *s.watches.at(s.last);
-    s.pump(800ms);  // a report already on its way arrives first, as the Java test lets it
+    s.pump(800ms);  // a report already on its way arrives first
     watched.handle.close();
     s.snapshot = watched.changes;
     write(w.path(a.str(0)));

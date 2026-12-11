@@ -1,5 +1,5 @@
 #pragma once
-// Tracker modules (C++ only): ProTracker MOD, OctaMED MED, Scream Tracker S3M, Fasttracker XM, Impulse Tracker IT and
+// Tracker modules: ProTracker MOD, OctaMED MED, Scream Tracker S3M, Fasttracker XM, Impulse Tracker IT and
 // the other formats libopenmpt reads, decoded to sound by libopenmpt (built with the app, cmake/Libopenmpt.cmake). A
 // module is read from bytes (the preview's load job reads the file and parses it there, never on the UI thread) and
 // then renders 32-bit float stereo at any rate. Toolkit-free; not thread-safe: one thread renders at a time.

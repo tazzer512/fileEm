@@ -1,5 +1,5 @@
 #pragma once
-// The rows of a tab's Details list (port of FileTab's master / filtered / sorted lists): the entries
+// The rows of a tab's Details list: the entries
 // read from the folder, the ones that pass the hidden-files switch and the name filter, in the
 // order of the chosen sort (folders first, then the column, then the natural name order).
 

@@ -84,7 +84,7 @@ TEST_CASE("a file's menu offers the file commands, extraction only for one zip",
     CHECK_FALSE(offers(folder_named_zip, "Extract here"));
 }
 
-TEST_CASE("7z and rar archives offer extraction too (C++ only)", "[menu]") {
+TEST_CASE("7z and rar archives offer extraction too", "[menu]") {
     for (const char* name : {"Photos.7z", "film.RAR", "film.part2.rar", "film.r00"}) {  // .r00: an old-style volume
         INFO(name);
         const auto menu = menu::file_menu({{kDir / name, false}}, kDir, env());
@@ -113,7 +113,7 @@ TEST_CASE("a folder's menu opens tabs and takes a paste, the second side switche
     folder = menu::file_menu({{kDir / "sub", true}}, kDir, e);
     CHECK(enabled(folder, "Copy to other side"));
     CHECK(enabled(folder, "Move to other side"));
-    CHECK_FALSE(offers(folder, "Paste into folder"));  // nothing to paste: Java leaves the item out
+    CHECK_FALSE(offers(folder, "Paste into folder"));  // nothing to paste: the item is left out
     CHECK_FALSE(offers(menu::file_menu({{kDir / "a.txt", false}}, kDir, e), "Paste"));
     CHECK(offers(folder, "Remove from bookmarks"));
     CHECK_FALSE(offers(folder, "Add to bookmarks"));
@@ -203,7 +203,7 @@ TEST_CASE("the empty-space menu: Sort by marks the sort, labels compare without 
     CHECK_FALSE(offers(none, "Copy path"));
 }
 
-TEST_CASE("Run command is offered for a selection, a folder's empty space and the tree (C++ only)", "[menu]") {
+TEST_CASE("Run command is offered for a selection, a folder's empty space and the tree", "[menu]") {
     CHECK(offers(menu::file_menu({{kDir / "a.txt", false}, {kDir / "b", true}}, kDir, env()), "Run command…"));
     CHECK(offers(menu::background_menu(kDir, {}, env()), "Run command…"));
     CHECK_FALSE(offers(menu::background_menu({}, {}, env()), "Run command…"));  // no folder shown yet
@@ -476,7 +476,7 @@ TEST_CASE("Copy path puts the paths on the clipboard as text; Ctrl+D toggles the
     REQUIRE(formats.count(platform::clipboard::kText) == 1);
     CHECK(formats.at(platform::clipboard::kText) == (f.tmp.path() / "sub").string());
 
-    f.window->left().tree().setFocus();  // Ctrl+D works wherever the focus is, as in Java
+    f.window->left().tree().setFocus();  // Ctrl+D works wherever the focus is
     QTest::keyClick(f.window->windowHandle(), Qt::Key_D, Qt::ControlModifier);
     QCoreApplication::processEvents();
     CHECK(f.window->bookmarks().contains(f.tmp.path()));
@@ -605,7 +605,7 @@ TEST_CASE("New folder and Rename look up, check and change names in jobs, not on
     CHECK(Fixture::dialog() == nullptr);
 }
 
-TEST_CASE("Run command runs the typed line with the selection; the history and the terminal box are remembered (C++ only)",
+TEST_CASE("Run command runs the typed line with the selection; the history and the terminal box are remembered",
           "[menu][ui]") {
     testing::qt_app();
     platform::Shell::set_no_launch(std::nullopt);  // FILEEM_NO_LAUNCH=1: requests are only recorded

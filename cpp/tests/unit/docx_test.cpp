@@ -1,4 +1,4 @@
-// C++ only (asked for 2026-12-02): Word documents in the preview, core/docx.
+// Asked for 2026-12-02: Word documents in the preview, core/docx.
 #include "core/docx.h"
 
 #include <catch2/catch_test_macros.hpp>

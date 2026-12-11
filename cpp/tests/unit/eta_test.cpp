@@ -1,4 +1,4 @@
-// Port of EtaTest.
+// Time-left estimates.
 #include "core/eta.h"
 
 #include <catch2/catch_approx.hpp>

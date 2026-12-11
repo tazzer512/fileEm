@@ -468,9 +468,9 @@ const fileem::bdd::Step same_again("all of those are the same", [](World& w, con
     expect(extension_shown(), "the Extension column is off");
 });
 
-// ---- the session file is shared with the Java app ----
+// ---- unknown keys in the session file ----
 
-const fileem::bdd::Step java_keys("a session written by the Java app with keys fileEm doesn't know",
+const fileem::bdd::Step unknown_keys("a session with keys fileEm doesn't know",
                                   [](World& w, const StepArgs&) {
                                       make_folder(w, "a");
                                       Driver::edit_session(w.config_dir(), [&](fileem::Session& s) {
@@ -501,8 +501,8 @@ const fileem::bdd::Step unknown_kept("the unknown keys are still in the file", [
            "a tab's view or size was lost");
 });
 
-const fileem::bdd::Step java_names("every key it writes uses the Java app's names and formats", [](World& w,
-                                                                                                   const StepArgs&) {
+const fileem::bdd::Step known_names("every key it writes uses the session's names and formats", [](World& w,
+                                                                                                    const StepArgs&) {
     std::ifstream in(w.config_dir() / "session.properties", std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(in)), {});
     const auto parsed = fileem::properties::parse(text);
@@ -522,9 +522,9 @@ const fileem::bdd::Step java_names("every key it writes uses the Java app's name
             expect(std::regex_match(value, boolean), key + " = \"" + value + "\" is not a boolean");
         } else if (key == "window.x" || key == "window.y" || key == "window.w" || key == "window.h" ||
                    key == "split.sides" || key == "split.preview") {
-            expect(std::regex_match(value, real), key + " = \"" + value + "\" is not a Java double");
+            expect(std::regex_match(value, real), key + " = \"" + value + "\" is not a double");
         } else if (key == "preview.width" || key == "preview.height" || key == "preview.x" || key == "preview.y") {
-            expect(std::regex_match(value, integer), key + " = \"" + value + "\" is not an integer");  // Java rounds to a long
+            expect(std::regex_match(value, integer), key + " = \"" + value + "\" is not an integer");  // rounded to a whole number
         } else if (std::regex_match(key, side_key) && key.find(".view") == std::string::npos &&
                    key.find(".size") == std::string::npos && key.find(".tab.") == std::string::npos) {
             expect(std::regex_match(value, integer), key + " = \"" + value + "\" is not an integer");

@@ -1,4 +1,4 @@
-// Port of BgTest (the threading guarantees the UI relies on: parallel, never blocked behind other
+// Background jobs (the threading guarantees the UI relies on: parallel, never blocked behind other
 // work, cancellable), plus the generation helper and the error path.
 #include "core/jobs.h"
 

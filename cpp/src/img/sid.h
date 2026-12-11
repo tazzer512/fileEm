@@ -1,5 +1,5 @@
 #pragma once
-// Commodore 64 SID tunes (C++ only): PSID and RSID files, emulated by libsidplayfp with reSIDfp (built with the app,
+// Commodore 64 SID tunes: PSID and RSID files, emulated by libsidplayfp with reSIDfp (built with the app,
 // cmake/Libsidplayfp.cmake). A tune is read from bytes (the preview's load job reads the file and parses it there) and
 // then renders 32-bit float stereo (the C64 is mono: both sides the same). SID tunes have no end of their own: a tune
 // plays until it is stopped, so there is no length and no seeking; a file holds one or more songs (subtunes). No C64

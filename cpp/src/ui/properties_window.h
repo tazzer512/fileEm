@@ -1,5 +1,5 @@
 #pragma once
-// The Properties window (port of ui/PropertiesDialog): non-modal; type, location, link target,
+// The Properties window: non-modal; type, location, link target,
 // size, dates and attributes of one item, or the total of several. Nothing is read on the UI
 // thread: the facts come from the listed entries, the rest (the entries when the caller has none,
 // the link target, the owner, the folder walk `measure::totals`) from one job that stops when the

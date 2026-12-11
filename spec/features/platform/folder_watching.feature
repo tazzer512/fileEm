@@ -3,7 +3,6 @@ Feature: Watching folders for changes
   Folders are keyed by real path: a folder opened through a link and directly shares one OS
   watch. Bursts are debounced. Reads never count as changes.
 
-  @java:DirWatcherTest.notifiesOnChangesAndStopsAfterClose
   Scenario: Changes are reported until the watch is closed
     Given I watch the folder "w"
     When a file "w/new.txt" is created
@@ -11,14 +10,12 @@ Feature: Watching folders for changes
     When I close the watch and create "w/later.txt"
     Then no further change is reported
 
-  @java:DirWatcherTest.aFolderDeletedAndCreatedAgainIsWatchedAgain
   Scenario: A folder deleted and created again is watched again
     Given I watch the folder "w"
     When "w" is deleted and created again
     And a file "w/x.txt" is created
     Then a change of "w" is reported for the new folder
 
-  @java:DirWatcherTest.aFolderWatchedThroughALinkAndDirectlyReportsToBoth
   Scenario: A folder watched through a link and directly reports to both
     Given a link "l" to "w"
     And I watch "l" and "w"
@@ -27,7 +24,6 @@ Feature: Watching folders for changes
     When I close the watch through "l" and create "w/b.txt"
     Then the direct watch still reports a change
 
-  @java:DirWatcherTest.burstsOfChangesAreDebounced
   Scenario: Bursts are debounced
     Given I watch the folder "w"
     When 200 files are written into "w" quickly

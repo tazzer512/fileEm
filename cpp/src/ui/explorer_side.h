@@ -1,5 +1,5 @@
 #pragma once
-// One side of the window (port of ExplorerSide): the folder tree and a strip of tabs next to it,
+// One side of the window: the folder tree and a strip of tabs next to it,
 // each tab a FileTab. The window has two of them (the second is the Commander-style side, shown with
 // F9); the active side carries an accent line and receives the commands. A side keeps its own part of
 // the session: `<id>.tabs`, `<id>.selected`, `<id>.tab.<i>` (+ `.view`, `.size`) and `<id>.treeWidth`.

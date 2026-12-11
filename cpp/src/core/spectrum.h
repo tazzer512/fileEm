@@ -1,5 +1,5 @@
 #pragma once
-// The preview's music visualiser (C++ only): an equaliser-style spectrum of what plays. The samples the player hands
+// The preview's music visualiser: an equaliser-style spectrum of what plays. The samples the player hands
 // over are mixed to mono into a window of the newest WINDOW frames; update() analyses that window (Hann window, FFT)
 // into bands spaced evenly on a log scale and moves the bars on: a bar jumps up at once and falls back slowly, and a
 // peak cap holds a moment above it before it falls too. No Qt, no allocation per update.

@@ -67,7 +67,7 @@ BookmarksWindow::BookmarksWindow(MainWindow& main, Services& services, Bookmarks
     up_ = action_button(QStringLiteral("Move up"), this);
     down_ = action_button(QStringLiteral("Move down"), this);
     auto* close = action_button(QStringLiteral("Close"), this);
-    // Java's BookmarksDialog buttons: icon and text (Close has none)
+    // the buttons: icon and text (Close has none)
     const auto with_icon = [](QPushButton* b, mdi::Name icon) {
         b->setIcon(mdi::icon(icon));
         b->setProperty("icon-id", mdi::id(icon));

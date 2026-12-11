@@ -31,8 +31,7 @@ std::string first_group(const std::string& text, const char* pattern, const std:
 }
 
 const fileem::bdd::Step version_step(
-    "the C++ app's version equals \"app.version\" in pom.xml and the workspace version in Cargo.toml",
-    // The Java and Rust apps live on their own branches now: the one version number is cpp/VERSION.
+    "the app's version is the one in cpp/VERSION",
     [](fileem::bdd::World&, const fileem::bdd::StepArgs&) {
         const std::filesystem::path root = FILEEM_REPO_ROOT;
         const std::string ours(fileem::app_info::version());

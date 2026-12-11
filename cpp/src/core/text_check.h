@@ -1,5 +1,5 @@
 #pragma once
-// Checking and formatting JSON, XML, YAML and .properties files in the preview (C++ only, asked for 2026-12-07),
+// Checking and formatting JSON, XML, YAML and .properties files in the preview (asked for 2026-12-07),
 // toolkit-free. A check finds the first problem (its line and column); formatting re-indents with the file's own
 // indentation and never changes what the file means: every formatter reads its result back and compares it with the
 // original (JSON's tokens, XML's structure and text, YAML's documents through yaml-cpp, the properties' entries), and
@@ -38,7 +38,7 @@ inline constexpr std::size_t kMaxFormatDepth = 500;
 /// The first problem in `text`, or nullopt when it is valid. JSON: RFC 8259, strict (no comments, no trailing
 /// commas). XML: well-formed (one root, tags closed in order, quoted attributes once each, known entities, no "--" in
 /// comments); not checked against a DTD or schema. YAML: what yaml-cpp reads (YAML 1.2; every document). Properties:
-/// what java.util.Properties reads (malformed \uXXXX escapes), plus keys given twice (the later value wins there).
+/// what a .properties reader refuses (malformed \uXXXX escapes), plus keys given twice (the later value wins there).
 std::optional<Problem> check(Kind kind, std::string_view text);
 
 struct Formatted {

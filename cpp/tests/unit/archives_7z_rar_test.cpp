@@ -1,4 +1,4 @@
-// Extract of 7z and RAR archives (C++ only): libarchive behind the same checks as ZIP extraction (names that leave
+// Extract of 7z and RAR archives: libarchive behind the same checks as ZIP extraction (names that leave
 // the target, duplicates, the declared size, temp folder then rename). 7z archives are written here through
 // libarchive's 7z writer; the RAR files and a few 7-Zip-made 7z files are in tests/data (see their README.md).
 #include <archive.h>
@@ -150,7 +150,7 @@ TEST_CASE("a RAR volume reads the whole set from part 1; the folder drops the ex
     CHECK(af::base_name("/x/a.zip") == "a");
 }
 
-TEST_CASE("an old-style RAR set is name.rar, name.r00, name.r01 ...: read from name.rar whichever was picked (C++ only)",
+TEST_CASE("an old-style RAR set is name.rar, name.r00, name.r01 ...: read from name.rar whichever was picked",
           "[ops][archives][7z-rar]") {
     std::set<fs::path> present = {"/x/film.rar", "/x/film.r00", "/x/film.r01", "/x/film.r02", "/x/LOUD.RAR",
                                   "/x/LOUD.R00", "/x/lone.r03", "/x/single.rar", "/x/single.r01"};
@@ -417,7 +417,7 @@ TEST_CASE("RAR 5: symbolic links are left out, a hard link becomes a copy of its
     f.check_no_temp_files();
 }
 
-TEST_CASE("an old-style RAR 4 set is extracted from name.rar, whichever volume was picked (C++ only)",
+TEST_CASE("an old-style RAR 4 set is extracted from name.rar, whichever volume was picked",
           "[ops][archives][7z-rar]") {
     OpFixture f;
     for (const char* name : {"old.rar", "old.r00", "old.r01"}) {
@@ -483,7 +483,7 @@ TEST_CASE("a RAR archive in volumes is extracted from part 1, whichever part was
     f.check_no_temp_files();
 }
 
-// ---- the executable flag (C++ only) ----
+// ---- the executable flag ----
 
 namespace {
 
@@ -507,7 +507,7 @@ void check_not_runnable(const fs::path& p) {
 
 }  // namespace
 
-TEST_CASE("extracted programs stay runnable: x where the archive had it, never setuid (C++ only)",
+TEST_CASE("extracted programs stay runnable: x where the archive had it, never setuid",
           "[ops][archives][7z-rar][exec]") {
     OpFixture f;
     using fileem::testing::ZipEntrySpec;
@@ -552,7 +552,7 @@ TEST_CASE("extracted programs stay runnable: x where the archive had it, never s
     f.check_no_temp_files();
 }
 
-TEST_CASE("a program zipped by Compress is runnable again after Extract (C++ only)", "[ops][archives][exec]") {
+TEST_CASE("a program zipped by Compress is runnable again after Extract", "[ops][archives][exec]") {
     OpFixture f;
     fs::create_directories(f.src / "app");
     write_file(f.src / "app" / "start.sh", "#!/bin/sh\n");
@@ -570,7 +570,7 @@ TEST_CASE("a program zipped by Compress is runnable again after Extract (C++ onl
     check_not_runnable(out / "app" / "notes.txt");
 }
 
-// ---- the preview's listing (C++ only, asked for 2026-12-08) ----
+// ---- the preview's listing (asked for 2026-12-08) ----
 
 namespace {
 

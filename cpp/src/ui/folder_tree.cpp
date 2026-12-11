@@ -109,7 +109,7 @@ public:
     }
 
 private:
-    /// Java's eject button: the "mdi2e-eject" icon (14 px), disabled while the drive is being ejected.
+    /// The eject button: the "mdi2e-eject" icon (14 px), disabled while the drive is being ejected.
     static void paint_eject(QPainter* painter, const QRect& r, bool selected, bool disabled) {
         const QRect icon(r.center().x() - 6, r.center().y() - 6, 14, 14);
         mdi::icon("mdi2e-eject").paint(painter, icon, Qt::AlignCenter,
@@ -123,8 +123,8 @@ FolderTree::FolderTree(Services& services, std::function<bool()> show_hidden, QW
     : QTreeView(parent), services_(services) {
     setObjectName(QStringLiteral("folder-tree"));
     model_ = std::make_unique<TreeModel>(services, std::move(show_hidden), this);
-    // Before setModel, so it runs before the view's own handler, which moves the selection off a removed row (Java's
-    // syncChildren is programmatic: the tab's folder was deleted, and the tab goes to the parent by itself).
+    // Before setModel, so it runs before the view's own handler, which moves the selection off a removed row (the
+    // tab's folder was deleted, and the tab goes to the parent by itself).
     connect(model_.get(), &QAbstractItemModel::rowsAboutToBeRemoved, this,
             [this](const QModelIndex& p, int a, int b) {
                 if (removing_++ == 0) {

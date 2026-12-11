@@ -1,4 +1,4 @@
-/* macOS (Sonoma Finder), dark: the colours of themes/macos.qss (the Java app's themes/macos-dark.css). */
+/* macOS (Sonoma Finder), dark: the colours of themes/macos.qss. */
 window: #2b2b2d;
 toolbar: #2d2d2f;
 tabbar: #1f1f21;
@@ -22,7 +22,7 @@ selection-focused: #0a64d8;
 selection-text: #ffffff;
 tree-current: rgba(255, 255, 255, 0.1);
 danger: #ff6961;
-/* icons (ui/mdi): the tree's section headers grey, Quick access and drives in the accent (Java's -fe-section) */
+/* icons (ui/mdi): the tree's section headers grey, Quick access and drives in the accent */
 icon-header: #8d8d93;
 icon-quick: #0a64d8;
 icon-volume: #0a64d8;

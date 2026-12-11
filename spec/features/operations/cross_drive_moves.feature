@@ -10,7 +10,7 @@ Feature: Moves between drives
   Background:
     Given moves are forced to copy as between drives
 
-  @linux @java:FileOperationTest.aMoveBetweenDrivesFlushesInBatchesAndDeletesSourcesOnlyAfterEachFlush
+  @linux
   Scenario: Sources are deleted only after the flush of their batch
     Given 2500 small files in "src"
     And a stand-in flush that records which sources still existed when it ran
@@ -19,7 +19,7 @@ Feature: Moves between drives
     And at each flush every source of that batch still existed
     And afterwards "src" does not exist and "dst/src" holds 2500 files
 
-  @linux @java:FileOperationTest.whenTheBatchFlushFailsEveryCopyIsFsyncedBeforeItsSourceGoes
+  @linux
   Scenario: A failing batch flush falls back to one flush per file
     Given 10 small files in "src"
     And a stand-in flush that fails
@@ -27,7 +27,6 @@ Feature: Moves between drives
     Then every copy was fsynced before its source was deleted
     And "src" does not exist
 
-  @java:FileOperationTest.withoutBatchingEachMovedFileIsFsyncedAndMovedAsBefore
   Scenario: Without batching every moved file is flushed alone
     Given batching is unavailable
     And 5 small files in "src"
@@ -35,7 +34,7 @@ Feature: Moves between drives
     Then each copy was flushed before its source was deleted
     And "dst/src" holds 5 files
 
-  @linux @java:FileOperationTest.cancellingABatchedMoveLosesNothingAndRemovesOnlyFlushedSources
+  @linux
   Scenario: Cancelling a batched move loses nothing
     Given 50 small files in "src"
     When I move "src" into "dst" and cancel it after 20 files

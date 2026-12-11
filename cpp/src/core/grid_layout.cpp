@@ -11,7 +11,7 @@ namespace {
 
 /// Average width of a character of the UI font, to pick the names to measure.
 constexpr double kCharWidth = 7.0;
-/// List's room around a name: icon (6 + 16), the gap, the right inset (16 + 6 + 16 as Java adds up).
+/// List's room around a name: icon (6 + 16), the gap, the right inset (16 + 6 + 16).
 constexpr double kListExtra = 38.0;
 
 }  // namespace

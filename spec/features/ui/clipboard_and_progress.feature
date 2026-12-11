@@ -4,7 +4,6 @@ Feature: Clipboard, operations and the progress window
   one progress window per main window stacks a row per operation still running after 350 ms,
   each with Pause/Resume and Cancel. Conflicts are asked inside the row, never in a modal dialog.
 
-  @java:MainWindowUiTest.copyAndPasteThroughTheClipboard
   Scenario: Copy and paste
     Given a file "from/c.txt" containing "c"
     And a folder "to"
@@ -16,7 +15,6 @@ Feature: Clipboard, operations and the progress window
     Then the file "to/c.txt" exists
     And the file "from/c.txt" exists
 
-  @java:MainWindowUiTest.cutAndPasteMoves
   Scenario: Cut and paste moves, once
     Given a file "from/m.txt" containing "m"
     And a folder "to"
@@ -29,7 +27,6 @@ Feature: Clipboard, operations and the progress window
     And the file "from/m.txt" does not exist
     And the clipboard is empty
 
-  @java:MainWindowUiTest.conflictDialogKeepBoth
   Scenario: A conflict answered "Keep both" in the progress row
     Given a file "from/a.txt" containing "new"
     And a file "to/a.txt" containing "existing"
@@ -41,7 +38,6 @@ Feature: Clipboard, operations and the progress window
     Then the file "to/a (2).txt" contains "new"
     And the file "to/a.txt" contains "existing"
 
-  @java:MainWindowUiTest.conflictQuestionsOfConcurrentOperationsAreAnsweredIndependentlyWithoutBlockingTheApp
   Scenario: Two operations ask at once; each is answered on its own and the app stays usable
     Given two copies that both conflict with an existing file
     When both are started
@@ -55,7 +51,6 @@ Feature: Clipboard, operations and the progress window
     Then the second operation finishes and its target holds the new content
     And the progress window closes
 
-  @java:MainWindowUiTest.cancellingAnOperationThatAsksAboutAConflictKeepsTheExistingFile
   Scenario: Cancelling an operation that asks keeps the existing file
     Given a copy that asks about "a.txt" which exists with "existing"
     Then its Pause button is disabled while it asks
@@ -64,7 +59,6 @@ Feature: Clipboard, operations and the progress window
     And the progress window closes
     And the target "a.txt" contains "existing"
 
-  @java:MainWindowUiTest.concurrentOperationsStackInOneProgressWindowAndCancelIndependently
   Scenario: Operations stack in one window and cancel independently
     Given two long-running copies "first.txt" and "second.txt"
     Then one progress window lists both, titled "2 operations in progress", with the app icon
@@ -72,7 +66,6 @@ Feature: Clipboard, operations and the progress window
     Then the second keeps running
     And the window is titled "Copying \"second.txt\"…"
 
-  @java:MainWindowUiTest.pauseButtonPausesAndResumesAnOperation
   Scenario: Pause and resume
     Given a long-running copy with a step left
     Then its row's button says "Pause"
@@ -83,14 +76,12 @@ Feature: Clipboard, operations and the progress window
     Then it finishes
     And the progress window closes
 
-  @java:MainWindowUiTest.cancellingAPausedOperationStopsIt
   Scenario: Cancelling a paused operation
     Given a long-running copy that I paused
     When I click its Cancel button
     Then the operation is cancelled
     And the progress window closes
 
-  @java:MainWindowUiTest.noTimeLeftIsGuessedForAStalledOrPausedOperation
   Scenario: No time left is guessed for a stalled or paused operation
     Given a running copy whose progress has stalled, on a fake clock
     When 5 s pass
@@ -113,7 +104,6 @@ Feature: Clipboard, operations and the progress window
     When I close the progress window
     Then both are cancelled
 
-  @java:MainWindowUiTest.cancelAllAndWaitStopsEveryRunningOperationAndItsCleanup
   Scenario: Quitting stops every operation and waits for its cleanup
     Given two long-running copies "quit1" and "quit2"
     When all operations are cancelled and waited for, up to 10 s

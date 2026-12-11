@@ -1,5 +1,5 @@
 #pragma once
-// The numbers of the preview's zoom and pan (port of PreviewWindow's arithmetic). No Qt.
+// The numbers of the preview's zoom and pan. No Qt.
 #include <string>
 
 #include "core/preview_text.h"
@@ -36,9 +36,9 @@ std::string info_message(const std::string& name, const std::string& type, long 
 /// The reason for a kind of file whose decoder gave nothing ("This raw file has no embedded preview to show.").
 std::string no_picture_reason(preview::Kind kind);
 /// The text of a truncated file's note: "… (only the first 256 KB is shown)"; with `shown`, that many bytes (the
-/// whole file's limit, C++ only: "… (only the first 64 MB is shown)").
+/// whole file's limit, "… (only the first 64 MB is shown)").
 std::string truncated_note(std::size_t shown = preview::MAX_TEXT_BYTES);
-/// The note at the end of a long text while the rest is read (C++ only): "… (reading the rest of the file)".
+/// The note at the end of a long text while the rest is read: "… (reading the rest of the file)".
 std::string reading_note();
 
 }  // namespace fileem::preview_view

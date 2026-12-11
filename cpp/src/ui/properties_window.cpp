@@ -147,7 +147,7 @@ void PropertiesWindow::build(const std::vector<FileEntry>& entries) {
     if (paths_.size() == 1) {
         const fs::path& p = paths_[0];
         const FileEntry& e = entries[0];
-        // Java's header: the item's 32 px type icon, then its name
+        // the header: the item's 32 px type icon, then its name
         auto* icon = new QToolButton(this);
         icon->setObjectName(QStringLiteral("props-icon"));
         icon->setAutoRaise(true);

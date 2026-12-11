@@ -1,5 +1,5 @@
 #pragma once
-// The C++ counterpart of the Java tests' package-private hooks: step definitions talk to the app
+// The test hooks into the app: step definitions talk to the app
 // only through this class (it may know widgets). It starts the real main window, sends input the
 // way a user does (keys through the window system, so the application's key filter sees them),
 // reads what the widgets show, and owns the fakes the scenarios need (listing gates, ...).

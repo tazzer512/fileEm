@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds a .deb of the C++ app from the folder of make-dist.sh: the app with its Qt in /opt/fileem-qt, /usr/bin/fileem-qt,
-# the launcher entry and the icons. Written to cpp/build/fileem-qt_<version>_<arch>.deb. It conflicts with the Rust
-# app's package, which installs a launcher entry and icons of the same app id.
+# the launcher entry and the icons. Written to cpp/build/fileem-qt_<version>_<arch>.deb. It conflicts with the older
+# `fileem` package, which installs a launcher entry and icons of the same app id.
 #
 #   cpp/packaging/linux/make-dist.sh && cpp/packaging/linux/make-deb.sh
 #

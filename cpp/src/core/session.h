@@ -1,8 +1,8 @@
 #pragma once
-// The persisted settings: window layout, tabs, theme ... in one java.util.Properties file
-// (`session.properties` in the config folder), shared with the Java and Rust apps. Writes go to a
+// The persisted settings: window layout, tabs, theme ... in one .properties file
+// (`session.properties` in the config folder). Writes go to a
 // temp file renamed into place, unchanged contents are not written again, and an older background
-// write never replaces a newer save (port of Session). Unknown keys are kept as they are.
+// write never replaces a newer save. Unknown keys are kept as they are.
 
 #include <condition_variable>
 #include <deque>
@@ -49,7 +49,7 @@ public:
 
     void put(std::string_view key, std::string_view value);
     void put_int(std::string_view key, long long value);
-    /// Written the way Java's String.valueOf(double) does ("0.25", "1.0", "1.0E10").
+    /// Written as "0.25", "1.0", "1.0E10" (see session_double_string).
     void put_double(std::string_view key, double value);
     void put_bool(std::string_view key, bool value);
     void remove_prefix(std::string_view prefix);
@@ -87,7 +87,8 @@ private:
     std::jthread writer_;  // declared last: stopped and joined first
 };
 
-/// Java's String.valueOf(double).
-std::string java_double_string(double value);
+/// A double as the session writes it: the shortest digits that read back the same, always with a fraction
+/// ("1.0"), scientific ("1.0E7", "1.0E-4") outside 10^-3 .. 10^7.
+std::string session_double_string(double value);
 
 }  // namespace fileem

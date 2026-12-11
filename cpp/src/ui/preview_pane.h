@@ -1,5 +1,5 @@
 #pragma once
-// The preview's content (port of the node tree PreviewWindow builds): a header with the file name, the dock
+// The preview's content: a header with the file name, the dock
 // and close buttons, the shown thing (a message, a picture in a scroll area, or text, or a video's
 // frames with its player bar) and the tools row
 // (zoom, turning, saving, the image information; dragging the picture pans it). It knows nothing about loading: PreviewWindow shows what it loaded here. The same widget lives in
@@ -69,7 +69,7 @@ class PreviewPane : public QWidget {
 
 public:
     /// Markdown: a Markdown file shown rendered (its text is still text(); the button switches to Text).
-    /// Audio (C++ only): a music file playing, with its tags and the visualiser.
+    /// Audio: a music file playing, with its tags and the visualiser.
     enum class Content { Message, Image, Video, Audio, Pdf, Text, Model3d, Markdown };
 
     explicit PreviewPane(QWidget* parent = nullptr);
@@ -86,16 +86,16 @@ public:
     void show_image(const QImage& image);
     /// Shows text at the size the last text was read at.
     void show_text(const QString& text);
-    /// A Markdown file's text: rendered (the default), or as text after the button (C++ only). The choice is kept
+    /// A Markdown file's text: rendered (the default), or as text after the button. The choice is kept
     /// for the next Markdown file.
     void show_markdown(const QString& source);
-    /// A document shown as rich text (C++ only: a Word, PowerPoint or Excel document's HTML, a certificate's details),
+    /// A document shown as rich text (a Word, PowerPoint or Excel document's HTML, a certificate's details),
     /// with the same button to its plain text. `icon`: the button's icon (a category's, or an mdi name when not
     /// empty); `rendered_tip`: the button's tip while the text shows.
     void show_document(const QString& html, const QString& plain,
                        file_types::Category icon = file_types::Category::Word, const char* icon_name = nullptr,
                        const QString& rendered_tip = QStringLiteral("Show rendered"));
-    // ---- the rest of a long text (C++ only): its start shows first, the rest is added as it is read ----
+    // ---- the rest of a long text: its start shows first, the rest is added as it is read ----
     /// The next piece of the shown text, after dropping its last `drop` characters (the note that it was cut). What
     /// the reader sees stays where it is: the scroll position, the cursor, the find bar's current match.
     void append_text(const QString& more, qsizetype drop);
@@ -109,7 +109,7 @@ public:
     /// The rendered Markdown (also for tests).
     QTextBrowser* markdown_view() const { return markdown_view_; }
 
-    // ---- the line filter (C++ only): only the lines that match, wildcards (* ?), no regex, case ignored ----
+    // ---- the line filter: only the lines that match, wildcards (* ?), no regex, case ignored ----
     /// Opens the filter bar with its field focused (closing it shows every line again; the term is kept).
     void set_line_filter_open(bool open);
     bool line_filter_open() const;
@@ -121,7 +121,7 @@ public:
     /// Whether the shown text is filtered (the bar is open with a term).
     bool line_filtered() const;
 
-    // ---- checking and formatting (C++ only, asked for 2026-12-07): JSON, XML, YAML and .properties ----
+    // ---- checking and formatting (asked for 2026-12-07): JSON, XML, YAML and .properties ----
     /// The jobs the checks and formatting run in (the window's); without them nothing is checked.
     void set_jobs(Jobs* jobs) { jobs_ = jobs; }
     /// The shown text's kind (nullopt: not checked), set after show_text: it is checked at once, again shortly after
@@ -146,7 +146,7 @@ public:
     /// The format button's menu, built for the state now (also for tests).
     QMenu* format_menu();
 
-    // ---- the log level box (C++ only): a log file shows only the lines at one level ----
+    // ---- the log level box: a log file shows only the lines at one level ----
     /// nullopt: All. Kept for the next log file; works together with the line filter.
     void set_log_level(std::optional<preview::Severity> level);
     std::optional<preview::Severity> log_level() const { return log_level_; }
@@ -155,7 +155,7 @@ public:
     /// "12 of 340 lines" while the box hides lines, else empty.
     QString log_level_count() const;
 
-    // ---- colours (C++ only): log files' levels (errors red, warnings yellow, debug green) and the syntax of
+    // ---- colours: log files' levels (errors red, warnings yellow, debug green) and the syntax of
     // programming languages and formats (core/syntax), with one switch ----
     /// The shown text is a log file's: its lines are coloured by level while colours() is on.
     void set_log_file(bool log);
@@ -171,7 +171,7 @@ public:
     /// The colour of the character at `column` of `line` (invalid: the normal text colour). For tests.
     QColor colour_at(int line, int column) const;
 
-    // ---- the quick edit (C++ only) ----
+    // ---- the quick edit ----
     /// Whether the shown text file can be edited; `why_not` is the edit button's tooltip when it can't.
     void set_editable(bool editable, const QString& why_not = {});
     /// The text becomes editable (the edit button); Ctrl+S or Save saves, Cancel puts the file's text back.
@@ -191,13 +191,13 @@ public:
     void finish_edit(const QString& saved);
     /// Plays a video file on the picture canvas (its first frame shows, paused), with the player's bar under it.
     void show_video(const QUrl& file);
-    /// Plays a music file (C++ only): its tags, the visualiser and the player's bar; it opens paused. `name` heads it
+    /// Plays a music file: its tags, the visualiser and the player's bar; it opens paused. `name` heads it
     /// until the file's title is known.
     void show_audio(const QUrl& file, const QString& name);
-    /// Plays a tracker module (C++ only; read and parsed by the load job) the same way: `name` heads it when the
+    /// Plays a tracker module (read and parsed by the load job) the same way: `name` heads it when the
     /// module has no title.
     void show_module(std::unique_ptr<tracker::Module> module, const QString& name);
-    /// A C64 SID tune (C++ only; read and parsed by the load job), played the same way.
+    /// A C64 SID tune (read and parsed by the load job), played the same way.
     void show_sid(std::unique_ptr<sid::Tune> tune, const QString& name);
     /// The music player (also for tests).
     AudioView* audio() const { return audio_; }
@@ -205,7 +205,7 @@ public:
     void show_pdf(const QByteArray& bytes);
     /// The player (also for tests).
     VideoView* video() const { return video_; }
-    /// A 3D model to turn, zoom and pan, drawn on the graphics card (C++ only). The view is made on first use.
+    /// A 3D model to turn, zoom and pan, drawn on the graphics card. The view is made on first use.
     void show_model(std::shared_ptr<const model3mf::Scene> scene);
     /// The 3D view (null until a model was shown; also for tests).
     ModelView* model_view() const { return model_view_; }
@@ -270,7 +270,7 @@ public:
     QString title() const { return title_->text(); }
     /// The header and zoom buttons by object name ("preview-zoom-in", "preview-dock", ...).
     QToolButton* button(const QString& id) const;
-    /// The 3D model's controls (C++ only): turn, tilt, pan, the standard views; shown only for a model.
+    /// The 3D model's controls: turn, tilt, pan, the standard views; shown only for a model.
     QWidget* model_tools() const { return model_tools_; }
     /// The scroll bars of what shows (the picture's or the text's).
     QScrollBar* h_bar() const;
@@ -306,7 +306,7 @@ signals:
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     /// Tab while editing: indents the selected lines, or inserts the indentation at the cursor; Shift+Tab (`back`)
-    /// takes one step from the start of the current or selected lines. One step to undo (C++ only).
+    /// takes one step from the start of the current or selected lines. One step to undo.
     void indent_edit(bool back);
     void hideEvent(QHideEvent* event) override;
 
@@ -366,7 +366,7 @@ private:
     bool markdown_rendered_ = true;   // the choice for Markdown files, kept for the next one
     QString full_text_;               // the text file's text as on disk (the baseline of an edit)
     QString working_;                 // the whole text the view was made from (with edits made before a refilter)
-    std::string edit_indent_;         // what Tab indents by while editing: the file's own indentation (C++ only)
+    std::string edit_indent_;         // what Tab indents by while editing: the file's own indentation
     std::vector<std::string> view_lines_;   // working_'s lines while the view is filtered
     std::vector<std::size_t> view_shown_;   // which of them the view shows
     bool view_filtered_ = false;
@@ -441,7 +441,7 @@ private:
     Content content_ = Content::Message;
     QImage image_;
     double zoom_ = 1;
-    double text_zoom_ = 1;  // the text's zoom, kept for the next text file (C++ only)
+    double text_zoom_ = 1;  // the text's zoom, kept for the next text file
     bool fitting_ = true;
     bool docked_ = false;
     bool dragging_ = false;

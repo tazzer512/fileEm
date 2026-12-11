@@ -137,7 +137,7 @@ TEST_CASE("Enter where the typing goes (the pattern box) starts the search", "[s
     w->stop();
 }
 
-// C++ only (asked for 2026-12-02): Open in terminal on a result, in its folder (recorded, never launched in tests).
+// Asked for 2026-12-02: Open in terminal on a result, in its folder (recorded, never launched in tests).
 TEST_CASE("Open in terminal on a search result opens it in the result's folder", "[search][ui]") {
     Fixture f;
     fs::create_directories(f.tmp.path() / "sub" / "deeper");

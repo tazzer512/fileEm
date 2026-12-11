@@ -1,6 +1,6 @@
 # C++ app review (2026-11-30): bugs, security, memory, performance
 
-Six reviewers each read one area of `cpp/src` (28k lines) against the Java app and the rules in `AGENTS.md`;
+Six reviewers each read one area of `cpp/src` (28k lines) against the rules in `AGENTS.md`;
 the most serious findings were checked again against the code before this plan. 36 findings; IDs name the area
 (CORE, IMG, OPS, PLAT, UIA = main window / tabs / tree, UIB = views / preview / search / other windows).
 Status per finding is at the end: each fix lands with a regression test that fails without it, where a test on
@@ -15,9 +15,9 @@ to code that was removed then. They are kept as the record of the review.
 | ID | Class | Where | Problem | Fix |
 |---|---|---|---|---|
 | OPS-1 | data loss | `ops/trash.cpp` (Windows) | Trash on a drive without a Recycle Bin (USB stick, network share, item too big for the bin) deletes permanently: `FOF_NOCONFIRMATION` answers the shell's "delete permanently?" with yes, and the app reports success. | Progress sink: `PreDeleteItem` cancels when the item would not be recycled; report "Trash is not available on this drive"; check the drive type first too. |
-| IMG-1 | crash | `img/jpeg2000.cpp` | A one-component JPEG 2000 whose component is marked alpha (`cdef`) leaves no colour component: `colors[0]` on an empty vector kills the app on the thumbnail thread. | Alpha only when there is more than one component (Java); refuse an image without colour components. |
+| IMG-1 | crash | `img/jpeg2000.cpp` | A one-component JPEG 2000 whose component is marked alpha (`cdef`) leaves no colour component: `colors[0]` on an empty vector kills the app on the thumbnail thread. | Alpha only when there is more than one component; refuse an image without colour components. |
 | IMG-2 | memory / DoS | `img/jpeg2000.cpp` | The pixel cap ignores the components and OpenJPEG's palette expansion: a few-KB `.jp2` with a 255-column palette allocates ~16 GB. | Read the palette's column count from the `pclr` box first; budget pixels × channels × 4 bytes against `MAX_DECODE_BYTES`. |
-| UIA-1 | bug | `ui/folder_tree.cpp`, `ui/tree_model.cpp` | When a reload removes the selected tree row (the tab's folder was trashed), Qt moves the selection to a sibling and the tab navigates there; Java goes to the parent. | Treat selection changes during row removal as programmatic. |
+| UIA-1 | bug | `ui/folder_tree.cpp`, `ui/tree_model.cpp` | When a reload removes the selected tree row (the tab's folder was trashed), Qt moves the selection to a sibling and the tab navigates there instead of going to the parent. | Treat selection changes during row removal as programmatic. |
 | CORE-1 | hang | `core/jobs.cpp` | `~Jobs` joins every I/O job: one stuck on a dead mount keeps the process alive forever after the window closed. | Bounded wait for I/O jobs at exit, then detach them (they hold only shared state). |
 | PLAT-2 | use after free | `ui/file_tab.cpp`, `ui/tree_model.cpp`, `platform/dir_watcher` | Jobs call the watcher through a raw pointer; at exit the watcher is destroyed before `~Jobs` waits for a job still in a slow stat, which then calls into it. | A weak registrar (like `releaser()`): jobs get an inactive handle once the watcher is gone. |
 

@@ -1,4 +1,4 @@
-// Outlook .msg files (C++ only): the compound file reader and the message's properties, also on damaged files.
+// Outlook .msg files: the compound file reader and the message's properties, also on damaged files.
 #include <catch2/catch_test_macros.hpp>
 
 #include "core/cfb.h"

@@ -1,5 +1,5 @@
 #pragma once
-// Netpbm images (port of NetpbmReader): PBM (P1 text, P4 binary bitmap), PGM (P2/P5 grey) and PPM
+// Netpbm images: PBM (P1 text, P4 binary bitmap), PGM (P2/P5 grey) and PPM
 // (P3/P6 colour), 8 or 16 bits per sample. Big images are read with whole-pixel steps (skipped rows
 // are only read past), then shrunk to the limit.
 #include <filesystem>

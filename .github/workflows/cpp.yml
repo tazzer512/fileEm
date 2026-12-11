@@ -2,7 +2,7 @@ name: C++
 
 # fileEm (cpp/, see CPP.md). Qt comes from install-qt-action (the official binaries, 6.8.3), not from vcpkg:
 # building qtbase there takes far too long without a binary cache. Catch2 is fetched by CMake (pinned tag). Linux and
-# macOS only (Windows was dropped on 2026-12-04). The Java and Rust apps live on the `java` and `rust` branches.
+# macOS only (Windows was dropped on 2026-12-04).
 # Only macOS is packaged here (the release's dmg and zip); Linux is built and tested, and packaged locally
 # (cpp/packaging/linux, see CPP.md "Install").
 on:

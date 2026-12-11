@@ -1,4 +1,4 @@
-// Port of ImageIoReaderTest (same test names): JPEG 2000 through OpenJPEG, Netpbm, the shrink.
+// Image readers: JPEG 2000 through OpenJPEG, Netpbm, the shrink.
 #include <catch2/catch_test_macros.hpp>
 
 #include "core/file_types.h"
@@ -307,7 +307,7 @@ TEST_CASE("a JPEG 2000 whose only component is marked alpha decodes as grey inst
     REQUIRE(p.has_value());
     CHECK(p->width == 64);
     CHECK(p->height == 48);
-    CHECK(p->pixel(10, 10) == Rgba{128, 128, 128, 255});  // alpha only next to another component (Java)
+    CHECK(p->pixel(10, 10) == Rgba{128, 128, 128, 255});  // alpha only next to another component
 }
 
 TEST_CASE("a JPEG 2000 palette is budgeted before decoding: a tiny file can't make it allocate gigabytes",

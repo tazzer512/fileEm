@@ -131,7 +131,7 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
     recent_ = std::make_unique<RecentFiles>(s);
 
     show_hidden_ = s.get_bool("showHidden", false);
-    // the theme the session remembers (Java's FileEmApp does this); every window and dialog gets the app icon
+    // the theme the session remembers; every window and dialog gets the app icon
     themes::apply(theme::by_id(s.get("theme.name", "classic")), s.get_bool("theme.dark", false));
     themes::set_application_icon();
     setWindowIcon(themes::app_icon());
@@ -164,7 +164,7 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
     auto* column = new QVBoxLayout(central);
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(0);
-    // the sides, and the preview on their right while it is docked (Java's `outer` SplitPane)
+    // the sides, and the preview on their right while it is docked
     outer_ = new QSplitter(Qt::Horizontal);
     outer_->setObjectName(QStringLiteral("outer-split"));
     outer_->setChildrenCollapsible(false);
@@ -256,7 +256,7 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
         }
     });
     update_toolbar();
-    // Explorer's Ctrl+Shift+1...8 (works from any focus, text fields too, like Java's scene filter). Shortcuts cover the
+    // Explorer's Ctrl+Shift+1...8 (works from any focus, text fields too). Shortcuts cover the
     // layouts with symbols on the Shift level (German Shift+2 is a quote); handle_key covers digits on the Shift level.
     for (view::Mode m : view::kAll) {
         auto* a = new QAction(this);
@@ -327,7 +327,7 @@ MainWindow::~MainWindow() {
 // ---- toolbar ----
 
 QAction* MainWindow::add_action(const QString& name, const QString& text, const QIcon& icon, const QString& tip) {
-    // icon-only like Java's toolbar; the text stays the action's (its accessible name, and tests find it by it)
+    // icon-only; the text stays the action's (its accessible name, and tests find it by it)
     QAction* a = toolbar_->addAction(icon, text);
     a->setObjectName(name);
     a->setToolTip(tip);
@@ -336,12 +336,12 @@ QAction* MainWindow::add_action(const QString& name, const QString& text, const 
 
 namespace {
 
-/// A toolbar icon (Java's 18 px Icons.icon on a flat button), in the toolbar's icon colour.
+/// A toolbar icon (18 px on a flat button), in the toolbar's icon colour.
 QIcon tool_icon(mdi::Name name) {
     return mdi::icon(name, "toolbar");
 }
 
-/// Marks a toolbar button with the Java icon literal it shows (tests tell the icons apart by it).
+/// Marks a toolbar button with the icon name it shows (tests tell the icons apart by it).
 void mark_icon(QToolBar* bar, QAction* a, mdi::Name name) {
     a->setProperty("icon-id", mdi::id(name));
     if (QWidget* w = bar->widgetForAction(a)) {
@@ -358,7 +358,7 @@ void MainWindow::build_toolbar() {
     toolbar_->setFloatable(false);
     toolbar_->setToolButtonStyle(Qt::ToolButtonIconOnly);
     toolbar_->setIconSize(QSize(mdi::kToolbarSize, mdi::kToolbarSize));
-    // Java's buildToolbar: back, forward, up, refresh | new folder, cut, copy, paste, rename, delete, properties |
+    // back, forward, up, refresh | new folder, cut, copy, paste, rename, delete, properties |
     // new tab, bookmark, then on the right view, preview, hidden, dual, palette, light/dark, about
     const auto button = [this](const QString& name, const QString& text, mdi::Name icon, const QString& tip) {
         QAction* a = add_action(name, text, tool_icon(icon), tip);
@@ -437,7 +437,7 @@ void MainWindow::build_toolbar() {
     dual->setCheckable(true);
     dual->setChecked(dual_);
     connect(dual, &QAction::triggered, this, [this](bool on) { set_dual(on); });
-    // Tools (C++ only, asked for 2026-12-08): small helpers in windows of their own
+    // Tools (asked for 2026-12-08): small helpers in windows of their own
     QAction* tools_action = button(QStringLiteral("tools"), QStringLiteral("Tools"), "mdi2t-tools", QStringLiteral("Tools"));
     tools_menu_ = new QMenu(this);
     tools_menu_->setObjectName(QStringLiteral("tools-menu"));
@@ -1019,7 +1019,7 @@ void MainWindow::save_session() {
 
 void MainWindow::closeEvent(QCloseEvent* event) {
     if (!discard_edits_confirmed_ && preview_->has_unsaved_edits()) {
-        // the quick edit in the preview (C++ only) is never dropped without asking
+        // the quick edit in the preview is never dropped without asking
         event->ignore();
         dialogs::confirm(this, "Unsaved changes",
                          "Your changes to " + (preview_->shown() ? preview_->shown()->name() : std::string("a file")) +
@@ -1104,7 +1104,7 @@ void MainWindow::show_properties(const std::vector<fs::path>& paths, QWidget* ow
 }
 
 void MainWindow::properties_selection() {
-    // nothing selected: the folder itself (Java's properties())
+    // nothing selected: the folder itself 
     std::vector<FileEntry> entries = tab()->selected_entries();  // the listed facts: nothing to read here
     std::vector<fs::path> paths;
     for (const FileEntry& e : entries) {
@@ -1292,8 +1292,8 @@ void MainWindow::switch_side() {
 }
 
 void MainWindow::cycle_focus(bool back) {
-    // the stops in screen order: the tree, the files, and the second side's files when it shows (C++ only, asked for
-    // 2026-12-02; Java's Tab only switched sides). Tab goes forward round them, Shift+Tab back.
+    // the stops in screen order: the tree, the files, and the second side's files when it shows (asked for
+    // 2026-12-02). Tab goes forward round them, Shift+Tab back.
     struct Stop {
         ExplorerSide* side;
         bool tree;
@@ -1508,11 +1508,11 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
     const bool shortcut = mods & Qt::ControlModifier;
     const bool alt = mods & Qt::AltModifier;
     const bool shift = mods & Qt::ShiftModifier;
-    const bool mac = mac_keys();  // Java's MainWindow.onKey: Finder's keys too
+    const bool mac = mac_keys();  // Finder's keys too
 
     std::function<void()> action;
     if (key == Qt::Key_F3 && !shortcut && !alt) {
-        action = [this] { toggle_preview(); };  // also from a text field, like Java's scene filter
+        action = [this] { toggle_preview(); };  // also from a text field
     } else if (shortcut && !alt && key == Qt::Key_T) {
         action = [this] { new_tab(); };
     } else if (shortcut && !alt && key == Qt::Key_W) {
@@ -1537,9 +1537,9 @@ bool MainWindow::handle_key(QKeyEvent* e, QWidget* focus) {
     } else if (shortcut && !alt && key == Qt::Key_R) {
         action = [this] { refresh_active(); };
     } else if (shortcut && !alt && !shift && key == Qt::Key_D) {
-        action = [this] { toggle_bookmark(tab()->current_dir()); };  // from the tree or the address bar too, as in Java
+        action = [this] { toggle_bookmark(tab()->current_dir()); };  // from the tree or the address bar too
     } else if ((key == Qt::Key_Tab || key == Qt::Key_Backtab) && !shortcut && !alt && !editable_text(focus)) {
-        // C++ only: tree, files, the other side's files; from anywhere in the window (the docked preview's text, the
+        // tree, files, the other side's files; from anywhere in the window (the docked preview's text, the
         // tab bar, a tool box) but a field being typed into, which keeps Tab (asked for 2026-12-08)
         const bool back = key == Qt::Key_Backtab || shift;
         action = [this, back] { cycle_focus(back); };

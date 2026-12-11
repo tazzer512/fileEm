@@ -336,7 +336,7 @@ private:
     std::chrono::milliseconds timeout_;
 };
 
-/// macOS: diskutil ejects the whole disk the volume is on (Java's Volumes.eject).
+/// macOS: diskutil ejects the whole disk the volume is on.
 class MacEjector final : public Ejector {
 public:
     MacEjector(Launcher& launcher, std::chrono::milliseconds timeout) : launcher_(launcher), timeout_(timeout) {}

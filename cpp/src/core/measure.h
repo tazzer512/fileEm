@@ -1,6 +1,5 @@
 #pragma once
-// Total size and item counts of files and folders (the Properties window's background walk; port of
-// fileem-core's fs::measure).
+// Total size and item counts of files and folders (the Properties window's background walk).
 
 #include <cstdint>
 #include <filesystem>

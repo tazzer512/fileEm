@@ -422,7 +422,7 @@ void FileGrid::wheelEvent(QWheelEvent* event) {
     }
     const QPoint pixels = event->pixelDelta();
     const QPoint angle = event->angleDelta();
-    // a notch (120) scrolls 40 px, like a JavaFX wheel; a touchpad gives pixels; List scrolls sideways
+    // a notch (120) scrolls 40 px, like a list's wheel; a touchpad gives pixels; List scrolls sideways
     int delta;
     if (!pixels.isNull()) {
         delta = columns() && pixels.x() == 0 ? pixels.y() : columns() ? pixels.x() : pixels.y();

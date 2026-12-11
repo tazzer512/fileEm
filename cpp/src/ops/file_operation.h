@@ -1,6 +1,6 @@
 #pragma once
 // Copy / move / delete / trash / compress / extract of a list of paths, run on a worker thread
-// (port of ops/FileOperation). No Qt: the UI polls a Handle or sets a progress listener.
+//. No Qt: the UI polls a Handle or sets a progress listener.
 //
 // Progress is in "work units": bytes plus one unit per entry.
 //

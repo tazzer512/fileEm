@@ -1,5 +1,5 @@
 #pragma once
-// Word documents (.docx, .docm, .dotx, .dotm) for the preview (C++ only): the text of word/document.xml with its
+// Word documents (.docx, .docm, .dotx, .dotm) for the preview: the text of word/document.xml with its
 // structure (headings, bold / italic / underline / strikethrough, bullet and numbered lists, tables, line breaks),
 // as HTML for a rich text view and as plain text. Toolkit-free: the caller reads the package's parts (a ZIP) through
 // `ReadPart`. Headings come from the paragraph styles' names in styles.xml ("heading 1", "Title"; the style ids are

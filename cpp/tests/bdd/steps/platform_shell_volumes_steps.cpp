@@ -275,8 +275,8 @@ const fileem::bdd::Step s_ejecting("ejecting runs {}", [](World& w, const StepAr
 });
 
 const fileem::bdd::Step s_no_device("a drive without a device gives no commands", [](World& w, const StepArgs&) {
-    // Without a device there is nothing to unmount through udisks: no udisksctl command (the Java
-    // test shows that gio's eject of the mount point takes over).
+    // Without a device there is nothing to unmount through udisks: no udisksctl command (gio's
+    // eject of the mount point takes over).
     auto& s = st(w);
     const auto cmds = linux_eject_commands(s.eject_root, {}, "", installed_fn({"udisksctl", "gio", "umount"}));
     for (const auto& c : cmds) {
@@ -290,7 +290,7 @@ const fileem::bdd::Step s_no_device("a drive without a device gives no commands"
 const fileem::bdd::Step s_mounts("mounts {string} and {string} on disk {string} and {string} on disk {string}",
                                  [](World& w, const StepArgs& a) {
                                      auto& s = st(w);
-                                     // photos and other first, storage last, like the Java test's table; partition
+                                     // photos and other first, storage last, as in the table; partition
                                      // numbers tell them apart
                                      s.mount_lines = {"/dev/nvme0n1p2 / ext4 rw 0 0",
                                                       "/dev/" + a.str(2) + "1 " + a.str(1) + " exfat rw 0 0",

@@ -1,4 +1,4 @@
-// Port of VolumesTest, plus the poller, the size lookup with its timeout and the ejector.
+// Drives and mount points, plus the poller, the size lookup with its timeout and the ejector.
 #include "platform/volumes.h"
 
 #include <algorithm>
@@ -102,7 +102,7 @@ TEST_CASE("linuxEjectUnmountsEveryPartitionThenPowersOffTheDisk", "[platform][vo
 }
 
 TEST_CASE("macVolumesNameTheSystemVolumeAfterTheBootEntryAndListTheOthersByName", "[platform][volumes]") {
-    // Java's Volumes.mac(): /Volumes' entries, the one that is "/" names the system volume
+    // /Volumes' entries, the one that is "/" names the system volume
     std::vector<fs::path> asked;
     const auto info = [&](const fs::path& root) -> std::optional<StoreInfo> {
         asked.push_back(root);

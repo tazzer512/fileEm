@@ -1,4 +1,4 @@
-# libsidplayfp with reSIDfp (playing Commodore 64 SID tunes in the preview, C++ only), fetched as its release source and
+# libsidplayfp with reSIDfp (playing Commodore 64 SID tunes in the preview), fetched as its release source and
 # built as our own static library: no system libsidplayfp is needed or used. GPL 2 or later (fileEm is GPL 3).
 # Third-party code: built without our warning flags. Provides the target fileem_libsidplayfp.
 #

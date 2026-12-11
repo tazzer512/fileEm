@@ -1,7 +1,7 @@
 #pragma once
-// The last 15 search patterns, newest first, shared by every search window (port of
-// SearchHistory). Each change goes into the session (`search.history.<i>`); Autosave writes it.
-// The same list under another key prefix keeps the Run command history (`run.history.<i>`, C++ only).
+// The last 15 search patterns, newest first, shared by every search window. Each change goes into the session
+// (`search.history.<i>`); Autosave writes it. The same list under another key prefix keeps the Run command history
+// (`run.history.<i>`).
 
 #include <string>
 #include <string_view>

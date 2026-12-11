@@ -1,4 +1,4 @@
-// C++ only (asked for 2026-12-02): recent files for the tree's Recent files section, fileEm's own and the desktop's.
+// Asked for 2026-12-02: recent files for the tree's Recent files section, fileEm's own and the desktop's.
 #include "core/recent_files.h"
 
 #include <catch2/catch_test_macros.hpp>

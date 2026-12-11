@@ -61,7 +61,7 @@ Feature: Columns, list keyboard and selection keys
     When I press "Ctrl+A"
     Then "a.txt, b.txt, c.txt" is selected
 
-  @M11 @java:MainWindowUiTest.spaceMarksItemsThatStayWhileArrowsMove
+  @M11
   Scenario: Space marks items that stay while the arrows move the cursor
     Given the files "a.txt, b.txt, c.txt, my file.txt, z.txt"
     And fileEm is showing <tmp>

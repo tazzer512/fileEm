@@ -19,7 +19,7 @@ add_executable(fileem_unit_tests
     fs_util_test.cpp
     image_decode_test.cpp
     image_io_reader_test.cpp
-    java_compat_test.cpp
+    session_format_test.cpp
     jobs_test.cpp
     list_status_test.cpp
     measure_test.cpp

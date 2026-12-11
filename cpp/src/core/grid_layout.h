@@ -1,5 +1,5 @@
 #pragma once
-// The layout of the grid views, every view but Details (the geometry of Java's FileGrid): items sit in
+// The layout of the grid views, every view but Details: items sit in
 // fixed slots of cell_w x cell_h; List fills columns top to bottom and scrolls sideways, the other views
 // fill rows. Coordinates are content coordinates (0,0 is the content's top left, scrolling not
 // subtracted). Toolkit-free; the widget draws what this says and asks it for keys, clicks and the box.

@@ -1,4 +1,4 @@
-// libFuzzer target (C++ only, 2026-12-08): certificates (core/x509 with core/base64), Base64 round trips, and the
+// libFuzzer target (2026-12-08): certificates (core/x509 with core/base64), Base64 round trips, and the
 // PowerPoint / Excel readers (core/office_docs, the input split into package parts), the archive tree's text. The
 // first byte picks what is fed.
 #include <cstddef>

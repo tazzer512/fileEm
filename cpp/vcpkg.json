@@ -1,7 +1,7 @@
 {
   "name": "fileem",
   "version-string": "0.1.0",
-  "description": "Dependencies of the C++/Qt port of fileEm. Not needed for a build with an installed Qt (FILEEM_SYSTEM_QT); the unit-test and BDD libraries come from FetchContent.",
+  "description": "Dependencies of fileEm. Not needed for a build with an installed Qt (FILEEM_SYSTEM_QT); the unit-test and BDD libraries come from FetchContent.",
   "dependencies": [
     { "name": "qtbase", "default-features": false, "features": ["gui", "widgets", "png", "jpeg", "gif"] },
     { "name": "qtmultimedia", "default-features": false, "features": ["ffmpeg"] },

@@ -176,7 +176,7 @@ Info describe_audio(const FileEntry& entry, const AudioFacts& facts) {
                     : facts.channels == 2 ? std::string("Stereo")
                     : facts.channels > 2  ? std::to_string(facts.channels) + " channels"
                                           : std::string());
-    // a tracker module (C++ only)
+    // a tracker module
     const auto count = [](int n) { return n > 0 ? std::to_string(n) : std::string(); };
     add("Format", facts.format);
     add("Tracker", facts.tracker);
@@ -184,7 +184,7 @@ Info describe_audio(const FileEntry& entry, const AudioFacts& facts) {
     add("Patterns", count(facts.patterns));
     add("Instruments", count(facts.instruments));
     add("Samples", count(facts.samples));
-    // a SID tune (C++ only)
+    // a SID tune
     add("Released", facts.released);
     add("SID chip", facts.chip);
     add("Clock", facts.clock);

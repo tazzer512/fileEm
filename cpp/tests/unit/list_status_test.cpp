@@ -1,4 +1,4 @@
-// Tests of the status line and the type-ahead (Java FileTab.updateStatus / typeAhead).
+// Tests of the status line and the type-ahead.
 #include "core/list_status.h"
 
 #include <catch2/catch_test_macros.hpp>

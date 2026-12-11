@@ -1,5 +1,5 @@
 #pragma once
-// Java's owned stages stay above their owner. Qt's way to say that (a transient parent) also makes a window-modal
+// Secondary windows stay above their owner. Qt's way to say that (a transient parent) also makes a window-modal
 // dialog on the owner block the window, and the progress, Properties and preview windows must stay usable under such
 // dialogs; so these windows are parentless and are raised whenever the owner is activated (Windows and most X11 window
 // managers raise a window when it is activated, which would bury them).

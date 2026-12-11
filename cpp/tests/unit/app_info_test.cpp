@@ -1,4 +1,4 @@
-// Port of AppInfoTest (the About text is M15).
+// The version, the build date and the About text (M15).
 #include "core/app_info.h"
 
 #include <catch2/catch_test_macros.hpp>

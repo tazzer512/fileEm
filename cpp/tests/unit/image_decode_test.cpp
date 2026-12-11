@@ -1,5 +1,5 @@
 // img::decode end to end: the Qt adapter, the formats' glue, limits, orientation, stop and the
-// "a decoder crash costs one picture" rule (tests of the Rust images/mod.rs and psd/raw glue).
+// "a decoder crash costs one picture" rule.
 #include <QImage>
 #include <catch2/catch_test_macros.hpp>
 

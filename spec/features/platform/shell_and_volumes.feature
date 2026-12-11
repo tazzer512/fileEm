@@ -3,16 +3,16 @@ Feature: Launching programs, drives and eject commands
   Programs are started with argument lists, never through a shell. Drives come from the OS's
   mount table with free space; removable ones can be ejected as a whole drive.
 
-  @linux @java:ShellTest.showInFileManagerQuotesApostrophesInTheItemUri
+  @linux
   Scenario: "Show in file manager" escapes the item's URI for D-Bus
     Then the FileManager1 ShowItems argument for "/home/u/it's here.txt" is "['file:///home/u/it%27s%20here.txt']"
 
-  @linux @java:ShellTest.linuxPrefersTheTerminalEnvironmentVariable
+  @linux
   Scenario: $TERMINAL wins
     Given $TERMINAL is "foot" and "foot" and "xterm" are installed
     Then the terminal command for "/home/u/dir" is "foot"
 
-  @linux @java:ShellTest.linuxPassesTheFolderToKnownTerminals
+  @linux
   Scenario Outline: Known terminals get the folder in their own way
     Given only "<terminal>" is installed
     Then the terminal command for "/home/u/dir" is "<command>"
@@ -21,17 +21,17 @@ Feature: Launching programs, drives and eject commands
       | konsole        | konsole --workdir /home/u/dir                   |
       | gnome-terminal | gnome-terminal --working-directory=/home/u/dir  |
 
-  @linux @java:ShellTest.linuxPassesTheFolderToKnownTerminals
+  @linux
   Scenario: No terminal installed
     Given no known terminal is installed and $TERMINAL is unset
     Then there is no terminal command
 
-  @windows @java:ShellTest.semicolonsInAFolderForWindowsTerminalAreEscaped
+  @windows
   Scenario: Windows Terminal's ";" is escaped
     Then the Windows Terminal folder for "C:\a;calc" is "C:\a\;calc"
     And the Windows Terminal folder for "C:\Users\me" is "C:\Users\me"
 
-  @windows @java:ShellTest.macAndWindowsAlwaysHaveATerminal
+  @windows
   Scenario: Windows always has a terminal
     Then the terminal command on Windows is Windows Terminal when installed, else "cmd.exe"
 
@@ -40,14 +40,13 @@ Feature: Launching programs, drives and eject commands
     When fileEm opens "a b&c.txt" for real
     Then it calls ShellExecuteW with the path as one argument
 
-  @java:VolumesTest.listsAtLeastTheSystemVolumeWithUniqueExistingRoots
   Scenario: The system drive is listed first, with space
     When the drives are listed
     Then there is at least one drive and no root appears twice
     And every drive has an absolute root and a non-blank label
     And the first is "/" on Linux or the system drive on Windows, an existing folder with a total size above 0
 
-  @linux @java:VolumesTest.linuxEjectUnmountsEveryPartitionThenPowersOffTheDisk
+  @linux
   Scenario: Linux eject commands
     Given the drive "/media/me/stick" is "/dev/sdb1" on disk "/dev/sdb" with a second partition "/dev/sdb2" at "/media/me/two"
     When udisksctl is installed
@@ -58,21 +57,20 @@ Feature: Launching programs, drives and eject commands
     Then ejecting runs "umount /media/me/stick"
     And a drive without a device gives no commands
 
-  @linux @java:VolumesTest.sameDriveFindsTheOtherMountedPartitionsOfTheDisk
+  @linux
   Scenario: The whole drive: other mounted partitions of the same disk
     Given mounts "/media/me/storage" and "/media/me/photos" on disk "sdb" and "/media/me/other" on disk "sdc"
     Then the drive of "/media/me/storage" is "/media/me/storage, /media/me/photos"
     And the drive of "/media/me/other" is "/media/me/other"
     And the drive of an unknown mount "/media/me/gone" is just "/media/me/gone"
 
-  @linux @java:VolumesTest.deviceForReadsEscapedMountPointsAndTakesTheTopMount
+  @linux
   Scenario: Mount table parsing
     Given a mount table with "/dev/sdb1" on "/media/me/MY\040STICK" and "/dev/sdc1" then "/dev/sdd1" on "/mnt/x"
     Then the device of "/media/me/MY STICK" is "/dev/sdb1"
     And the device of "/mnt/x" is "/dev/sdd1"
     And "/media/me/OTHER" has no device
 
-  @java:VolumesTest.ejectErrorsAreExplainedForPeople
   Scenario Outline: Eject errors in plain words
     Then the eject error "<raw>" is explained as containing "<text>"
     Examples:
@@ -81,11 +79,9 @@ Feature: Launching programs, drives and eject commands
       | Not authorized to perform operation              | not allowed   |
       |   something odd                                  | something odd |
 
-  @java:VolumesTest.ejectErrorsAreExplainedForPeople
   Scenario: An empty eject error still explains something
     Then an empty eject error gives a non-blank explanation
 
-  @java:VolumesTest.onlyRemovableVolumesAreEjectableByDefault
   Scenario: Only removable drives are ejectable
     Then a removable drive is ejectable
     And the system drive is not ejectable

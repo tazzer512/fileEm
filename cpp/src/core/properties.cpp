@@ -27,7 +27,7 @@ int hex_value(char32_t c) {
     return -1;
 }
 
-// Splits `text` into UTF-16 units like Java's reader would see them... but as code points: the
+// Splits `text` into UTF-16 units like a UTF-16 reader would see them... but as code points: the
 // only place where the difference shows is \uXXXX, handled in convert().
 using Chars = std::vector<char32_t>;
 
@@ -36,7 +36,7 @@ bool convert(const Chars& in, std::size_t from, std::size_t to, std::string& out
     char32_t pending_high = 0;  // a \uD8xx waiting for its low half
     const auto flush_lone = [&] {
         if (pending_high != 0) {
-            out += '?';  // Java would hold a lone surrogate and print '?' when encoding it
+            out += '?';  // a lone surrogate is written as '?'
             pending_high = 0;
         }
     };
@@ -345,7 +345,7 @@ std::string store(const Entries& entries, std::string_view comments, bool escape
     return out;
 }
 
-std::string java_date_now() {
+std::string properties_date_now() {
     const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
     std::tm utc{};
     gmtime_r(&now, &utc);

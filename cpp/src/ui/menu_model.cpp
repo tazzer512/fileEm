@@ -66,7 +66,7 @@ std::string_view icon_for(std::string_view id) {
         std::string_view id;
         std::string_view icon;
     };
-    // MainWindow.fileMenuItems / folderBackgroundItems / treeMenuItems / SearchWindow's menu in the Java app
+    // the file menu, the folder background's, the tree's and the search window's
     static constexpr Pair kIcons[] = {
         {"open", "mdi2o-open-in-app"},
         {"recent-open", "mdi2o-open-in-app"},
@@ -173,7 +173,7 @@ Items file_menu(const std::vector<Target>& selection, const std::filesystem::pat
         out.push_back(action("open-other-side", "Open in other side"));
     }
     out.push_back(action("terminal", "Open in terminal"));
-    out.push_back(action("run-command", "Run command…"));  // C++ only: the selection as its arguments
+    out.push_back(action("run-command", "Run command…"));  // the selection as its arguments
     if (single_dir) {
         out.push_back(search_item());
     }
@@ -183,7 +183,7 @@ Items file_menu(const std::vector<Target>& selection, const std::filesystem::pat
     separator(out);
     out.push_back(action("cut", "Cut"));
     out.push_back(action("copy", "Copy"));
-    // like Java: left out while nothing is on the clipboard (the empty-space and tree menus keep a disabled item)
+    // left out while nothing is on the clipboard (the empty-space and tree menus keep a disabled item)
     if (env.can_paste) {
         out.push_back(single_dir ? action("paste-into", "Paste into folder") : action("paste", "Paste"));
     }
@@ -222,7 +222,7 @@ Items search_result_menu(std::size_t selected, const Environment& env) {
     open.is_default = true;
     out.push_back(open);
     out.push_back(action("open-containing", "Open containing folder"));
-    out.push_back(action("terminal", "Open in terminal"));  // C++ only: in the result's folder (a folder: in it)
+    out.push_back(action("terminal", "Open in terminal"));  // in the result's folder (a folder: in it)
     separator(out);
     out.push_back(action("cut", "Cut", "Ctrl+X"));
     out.push_back(action("copy", "Copy", "Ctrl+C"));
@@ -254,7 +254,7 @@ Items background_menu(const std::filesystem::path& dir, const BackgroundState& s
     if (!dir.empty()) {
         out.push_back(search_item());
         out.push_back(action("terminal", "Open in terminal"));
-        out.push_back(action("run-command", "Run command…"));  // C++ only
+        out.push_back(action("run-command", "Run command…"));
         out.push_back(action("open-folder", "Open in " + env.file_manager));
         separator(out);
         out.push_back(bookmark_toggle(env));
@@ -269,13 +269,13 @@ Items tree_menu(const TreeTarget& t, const Environment& env) {
     const bool volume = t.kind == TreeKind::Volume;
     Items out;
     Item open = action("open", "Open");
-    open.icon = "mdi2f-folder-open-outline";  // Java's tree menu: a folder
+    open.icon = "mdi2f-folder-open-outline";  // the tree menu: a folder
     open.is_default = true;
     out.push_back(open);
     out.push_back(action("open-new-tab", "Open in new tab"));
     out.push_back(action("open-other-side", "Open in other side"));
     out.push_back(action("terminal", "Open in terminal"));
-    out.push_back(action("run-command", "Run command…"));  // C++ only
+    out.push_back(action("run-command", "Run command…"));
     out.push_back(action("reveal", "Show in " + env.file_manager));
     out.push_back(search_item());
     separator(out);

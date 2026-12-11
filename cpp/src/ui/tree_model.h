@@ -1,5 +1,5 @@
 #pragma once
-// The folder tree's model (port of FolderTree's FolderItem and TreeNode): the Quick access, Bookmarks
+// The folder tree's model: the Quick access, Bookmarks
 // (only while there are bookmarks) and Computer sections and the folders below them. Folders load their subfolders lazily in a job (a
 // "Loading..." row stands in until they are there), are updated with minimal changes so expansion
 // and selection survive, and are watched while loaded and expanded.
@@ -33,7 +33,7 @@ enum TreeRole {
 };
 
 struct TreeNode {
-    enum class Kind { Header, Quick, Volume, Folder, Loading, Bookmark, Recent, Note };  // C++ only: Recent (a file), Note (a hint row)
+    enum class Kind { Header, Quick, Volume, Folder, Loading, Bookmark, Recent, Note };  // Recent (a file), Note (a hint row)
 
     TreeNode(Kind k, std::filesystem::path p, std::string l) : kind(k), path(std::move(p)), label(std::move(l)) {}
     ~TreeNode();
@@ -49,7 +49,7 @@ struct TreeNode {
     std::filesystem::path path;
     std::string label;
     std::string extra;
-    /// Headers, Quick access and drives: the Java icon literal (folders and bookmarks have theirs by kind).
+    /// Headers, Quick access and drives: the icon's name (folders and bookmarks have theirs by kind).
     std::string icon;
     bool ejectable = false;
     TreeNode* parent = nullptr;
@@ -93,7 +93,7 @@ public:
     /// The Bookmarks header: in the tree (row 1) only while there are bookmarks.
     TreeNode* bookmarks_header() const { return bookmarks_header_; }
     bool bookmarks_shown() const { return bookmarks_header_->parent != nullptr; }
-    /// The Recent files header (C++ only): always first in the tree; while it has no files, a hint row.
+    /// The Recent files header: always first in the tree; while it has no files, a hint row.
     TreeNode* recent_header() const { return recent_header_; }
     /// The first loaded folder item showing `dir` (Quick access items too), or null. Items in the Bookmarks section
     /// count only when no other item shows it: a bookmark is a shortcut to a folder, not the folder's own item.

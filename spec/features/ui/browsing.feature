@@ -4,14 +4,12 @@ Feature: Browsing folders in the file list
   first, in natural order; navigation has history; the address bar shows breadcrumbs and takes a
   typed path; the filter box narrows the list.
 
-  @java:MainWindowUiTest.startsWithTreeHeadersAndAHomeTab
   Scenario: The window starts on the home folder
     Given fileEm is started with an empty session
     Then the tab shows the home folder
     And the tree's sections are "Quick access, Computer" on Linux or "Quick access, This PC" on Windows
     And the second side is hidden
 
-  @java:MainWindowUiTest.listsFoldersFirstInNaturalOrder
   Scenario: Folders first, then files, in natural order
     Given the files:
       | path     | content |
@@ -23,7 +21,6 @@ Feature: Browsing folders in the file list
     And fileEm is showing <tmp>
     Then the list shows "adir, zdir, A.txt, b2.txt, b10.txt"
 
-  @java:MainWindowUiTest.sortingByAnyColumnKeepsFoldersOnTop
   Scenario: Sorting by any column keeps folders on top
     Given a folder "dir"
     And a file "small" of 1 bytes
@@ -36,7 +33,6 @@ Feature: Browsing folders in the file list
     Then the list shows "dir, big, mid, small"
     And the session has "sort.column" = "size"
 
-  @java:MainWindowUiTest.hiddenFilesToggleWithCtrlH
   Scenario: Ctrl+H shows and hides hidden files without reloading
     Given a file "visible" containing "x"
     And a hidden file ".hidden"
@@ -47,7 +43,6 @@ Feature: Browsing folders in the file list
     When I press "Ctrl+H"
     Then the list shows "visible"
 
-  @java:MainWindowUiTest.filterBoxNarrowsTheListAndEscapeClearsIt
   Scenario: The filter box narrows the list; Escape clears it
     Given the files "apple.txt, banana.txt, cherry.txt"
     And fileEm is showing <tmp>
@@ -70,7 +65,6 @@ Feature: Browsing folders in the file list
     When I open another folder
     Then the filter box is empty
 
-  @java:MainWindowUiTest.enterOpensAFolderAndBackspaceReturnsWithItSelected
   Scenario: Enter opens, Backspace goes up selecting where we came from, Alt+Left/Right go through history
     Given a file "dir/inner/child.txt" containing "x"
     And fileEm is showing "dir"
@@ -93,7 +87,6 @@ Feature: Browsing folders in the file list
     When I press "Alt+Up"
     Then the tab shows "dir"
 
-  @java:MainWindowUiTest.openingAFileInTestsIsRecordedInsteadOfLaunchingARealProgram
   Scenario: Enter on a file opens it with its program
     Given a file "note.txt" containing "x"
     And fileEm is showing <tmp>
@@ -101,7 +94,6 @@ Feature: Browsing folders in the file list
     And I press "Enter"
     Then the app asked to open "note.txt"
 
-  @java:MainWindowUiTest.typedAddressNavigatesAndAFilePathSelectsTheFile
   Scenario: A typed address navigates; a file path selects the file
     Given a file "dir/target.txt" containing "x"
     And fileEm is showing <tmp>
@@ -110,7 +102,6 @@ Feature: Browsing folders in the file list
     Then the tab shows "dir"
     And "target.txt" is selected
 
-  @java:MainWindowUiTest.navigatingToAFileOpensItsFolderWithTheFileSelected
   Scenario: Navigating to a file opens its folder with the file selected
     Given a file "dir/target.txt" containing "x"
     And fileEm is showing <tmp>
@@ -138,7 +129,6 @@ Feature: Browsing folders in the file list
     Then the status line says the folder can't be opened
     And the tab shows <tmp>
 
-  @java:MainWindowUiTest.underscoresInFolderNamesShowInTheAddressBar
   Scenario: Underscores in names are shown as they are
     Given a folder "2019_09_08"
     And fileEm is showing "2019_09_08"
@@ -184,7 +174,6 @@ Feature: Browsing folders in the file list
     Then the tab shows "other"
     And the listing of "slow" was cancelled and never shown
 
-  @java:MainWindowUiTest.aRefreshRestoresALargeSelectionInOneChange
   Scenario: A refresh restores a big selection in one change
     Given 2000 files in "many"
     And fileEm is showing "many"

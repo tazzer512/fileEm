@@ -1,5 +1,5 @@
 Material Design Icons webfont 5.8.55 (Pictogrammers, https://pictogrammers.com/library/mdi/), as packaged in
-ikonli-materialdesign2-pack 12.3.1 (the Java app's icons). materialdesignicons-subset.ttf is a subset of that
+ikonli-materialdesign2-pack 12.3.1. materialdesignicons-subset.ttf is a subset of that
 font, made by cpp/tools/make-icon-font.py.
 
 From the upstream licence (https://github.com/Templarian/MaterialDesign-Webfont/blob/v5.8.55/LICENSE):

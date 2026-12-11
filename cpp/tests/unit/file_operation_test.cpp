@@ -1,4 +1,4 @@
-// Port of FileOperationTest (42 tests, the same names) plus the cases the C++ engine adds: the
+// File operations: copy, move, delete, trash, archives, conflicts and integrity, plus the
 // seams, progress, the root guard, links resolved on both sides, restore of a displaced folder.
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
@@ -910,7 +910,7 @@ TEST_CASE("anOperationCancelledBeforeItStartedCountsAsStopped", "[ops][pause]") 
     CHECK(names(f.dst).empty());
 }
 
-// ---- beyond the Java tests ----
+// ---- more cases ----
 
 TEST_CASE("progressIsReportedInChunksForBigFiles", "[ops][copy]") {
     OpFixture f;

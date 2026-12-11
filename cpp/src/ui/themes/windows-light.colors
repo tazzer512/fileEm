@@ -1,4 +1,4 @@
-/* Windows 11 (Fluent), light: the colours of themes/windows.qss (the Java app's themes/windows-light.css). */
+/* Windows 11 (Fluent), light: the colours of themes/windows.qss. */
 window: #eeeeee;
 toolbar: #f9f9f9;
 tabbar: #eeeeee;

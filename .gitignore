@@ -1,7 +1,5 @@
-target/
-*.iml
 .idea/
 .vscode/
 
-# C++ port build directories
+# build directories
 cpp/build/

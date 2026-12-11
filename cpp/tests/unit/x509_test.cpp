@@ -1,4 +1,4 @@
-// C++ only (asked for 2026-12-08): certificate details in the preview (core/x509), with core/base64 and core/sha.
+// Asked for 2026-12-08: certificate details in the preview (core/x509), with core/base64 and core/sha.
 #include "core/base64.h"
 #include "core/sha.h"
 #include "core/x509.h"

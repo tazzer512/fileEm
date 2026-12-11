@@ -1,4 +1,4 @@
-// libFuzzer target: tracker modules (img/tracker over libopenmpt, C++ only): load, render a little, seek, render again.
+// libFuzzer target: tracker modules (img/tracker over libopenmpt): load, render a little, seek, render again.
 #include <cstddef>
 #include <cstdint>
 #include <string>

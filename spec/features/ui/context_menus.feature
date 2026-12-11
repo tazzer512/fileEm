@@ -3,7 +3,6 @@ Feature: Right-click menus
   Menus on files, folders, empty space and the tree, built when they open. Quick access,
   bookmarks and drives in the tree are shortcuts: no cut, rename, delete or duplicate.
 
-  @java:MainWindowUiTest.fileListContextMenuOpensOnItemsAndOnEmptySpace
   Scenario: The list's menu opens on items and on empty space
     Given a file "a.txt" containing "a"
     And fileEm is showing <tmp>
@@ -12,7 +11,6 @@ Feature: Right-click menus
     When I right-click empty space in the list
     Then the menu is shown and offers "Sort by"
 
-  @java:MainWindowUiTest.fileAndFolderMenusOfferTheUsualActions
   Scenario: File and folder menus
     Given a file "a.txt", a zip "z.zip" and a folder "sub"
     And fileEm is showing <tmp>
@@ -27,7 +25,6 @@ Feature: Right-click menus
     When I select "a.txt, sub"
     Then "Rename" is disabled
 
-  @java:MainWindowUiTest.emptySpaceMenuOffersNewSortAndHiddenFiles
   Scenario: The empty-space menu: New, Sort by, hidden files
     Given a file "a.txt" of 10 bytes
     And a file "b.txt" of 1 bytes
@@ -39,7 +36,6 @@ Feature: Right-click menus
     When I choose "Sort by > Descending" in the menu of empty space
     Then the list shows "a.txt, b.txt"
 
-  @java:MainWindowUiTest.newTextFileFromTheMenu
   Scenario: New text file
     Given fileEm is showing <tmp>
     When I choose "New > Text file" in the menu of empty space
@@ -47,7 +43,6 @@ Feature: Right-click menus
     Then the file "notes.txt" exists
     And "notes.txt" is selected
 
-  @java:MainWindowUiTest.duplicateCompressAndExtractFromTheMenu
   Scenario: Duplicate, compress and extract
     Given a file "a.txt" containing "a.txt"
     And fileEm is showing <tmp>
@@ -60,7 +55,6 @@ Feature: Right-click menus
     Then "Archive" is selected
     And the file "Archive/a.txt" contains "a.txt"
 
-  @java:MainWindowUiTest.extractToFolderNestsASingleItemInAFolderNamedAfterTheArchive
   Scenario: Extract to folder nests a single item in a folder named after the archive
     Given a file "a.txt" containing "a.txt"
     And fileEm is showing <tmp>
@@ -71,7 +65,6 @@ Feature: Right-click menus
     Then "a" is selected
     And the file "a/a.txt" contains "a.txt"
 
-  @java:MainWindowUiTest.pasteIntoAFolderFromItsMenu
   Scenario: Paste into a folder from its menu
     Given a file "f.txt" containing "f"
     And a folder "target"
@@ -81,7 +74,6 @@ Feature: Right-click menus
     And I choose "Paste into folder" in the menu of "target"
     Then the file "target/f.txt" exists
 
-  @java:MainWindowUiTest.treeMenusProtectShortcutsAndVolumes
   Scenario: Tree menus protect shortcuts and drives
     Given a folder "dir"
     And fileEm is showing <tmp>
@@ -90,7 +82,6 @@ Feature: Right-click menus
     But it offers none of "Cut, Rename, Move to Trash, Delete permanently, Duplicate"
     And the menu of the system drive offers none of "Cut, Rename, Move to Trash, Delete permanently, Duplicate, Copy, Compress to ZIP"
 
-  @java:MainWindowUiTest.renamingAFolderFromTheTreeMovesOpenTabsAndBookmarks
   Scenario: Renaming a folder in the tree moves open tabs and bookmarks along
     Given a folder "orig/inner"
     And "orig" is bookmarked
@@ -101,7 +92,6 @@ Feature: Right-click menus
     And the tab shows "renamed/inner"
     And "renamed" is bookmarked with the name "renamed"
 
-  @java:MainWindowUiTest.deletingAFolderFromTheTree
   Scenario: Deleting a folder from the tree
     Given a folder "doomed"
     And fileEm is showing <tmp>

@@ -1,5 +1,5 @@
 #pragma once
-// A search window (port of ui/SearchWindow): finds files and folders by name (file_search patterns) in a folder and
+// A search window: finds files and folders by name (file_search patterns) in a folder and
 // everything below it. One window per search, parentless and kept above the main window like the Properties window
 // (a dialog over the main window must not block it). The walk is a job; results queue up and reach the table in
 // batches, with at most one update posted at a time. Starting again, Stop, Escape and closing cancel it. The result

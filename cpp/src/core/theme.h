@@ -1,9 +1,9 @@
 #pragma once
-// The look of the app (port of ui/Theme), toolkit-free: the five theme families, each in a light and a dark mode.
+// The look of the app, toolkit-free: the five theme families, each in a light and a dark mode.
 // A family other than Classic is a shape sheet (a Qt style sheet template, `themes/<id>.qss`) whose colours are
 // `@token`s, and a colour sheet per mode (`themes/<id>-light.colors`, `-dark.colors`: `token: colour` lines) that
-// defines them. Classic adds no sheets: it follows the system's palette. The colours are the Java themes' (the Rust
-// port's `theme.rs` tables). Everything here works on text, so it is tested without Qt.
+// defines them. Classic adds no sheets: it follows the system's palette. Everything here works on text, so it is tested
+// without Qt.
 
 #include <array>
 #include <map>
@@ -20,7 +20,7 @@ enum class Family { Classic, Windows, MacOs, Adwaita, Aurora };
 inline constexpr std::array<Family, 5> kFamilies{Family::Classic, Family::Windows, Family::MacOs, Family::Adwaita,
                                                  Family::Aurora};
 
-/// The session's `theme.name` ("classic", "windows", "macos", "adwaita", "aurora"), shared with the Java app.
+/// The session's `theme.name` ("classic", "windows", "macos", "adwaita", "aurora").
 std::string_view id(Family f);
 /// The menu label ("Windows 11", "Adwaita (GNOME)" ...).
 std::string_view label(Family f);

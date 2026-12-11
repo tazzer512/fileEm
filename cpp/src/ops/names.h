@@ -1,6 +1,6 @@
 #pragma once
 // Renaming and creating single items (F2, F7 ...): quick enough for the UI thread, and never
-// replacing anything that exists (port of the rename / createIn code of MainWindow).
+// replacing anything that exists.
 
 #include <filesystem>
 #include <optional>

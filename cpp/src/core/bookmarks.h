@@ -1,5 +1,5 @@
 #pragma once
-// Ordered, named folder bookmarks shared by both sides (port of Bookmarks). Every change is
+// Ordered, named folder bookmarks shared by both sides. Every change is
 // written to the session file at once, in the background (never a file write on the UI thread),
 // so bookmarks survive a crash. Used from the UI thread.
 

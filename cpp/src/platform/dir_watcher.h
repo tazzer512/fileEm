@@ -1,5 +1,5 @@
 #pragma once
-// Watches folders for changes (port of fs/DirWatcher). Listeners run on the UI thread through the
+// Watches folders for changes. Listeners run on the UI thread through the
 // dispatcher, debounced per folder: a burst of changes is one call. Folders are keyed by real path
 // (a folder opened through a link and directly shares one OS watch). Reads (opening a folder or a
 // file in it) are never changes, or every listing and thumbnail read would refresh the folder

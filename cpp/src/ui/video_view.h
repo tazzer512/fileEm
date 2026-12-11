@@ -1,5 +1,5 @@
 #pragma once
-// The preview's video player (C++ only): Qt Multimedia's player decodes the file (FFmpeg) into a video sink, and each
+// The preview's video player: Qt Multimedia's player decodes the file (FFmpeg) into a video sink, and each
 // frame goes to the pane as a QImage, so the pane draws it on its picture canvas (fit, zoom and drag work as for a
 // picture; no QVideoWidget, which needs a native window the offscreen platform lacks). This widget is the bar under
 // the picture: play / pause, the position slider, the time, mute and (while paused) saving the frame as a picture.

@@ -24,7 +24,7 @@ inline QGuiApplication& qt_app() {
         return true;
     }();
     (void)no_desktop_recent;
-    // the preview's music player makes no sound and needs no sound device (C++ only)
+    // the preview's music player makes no sound and needs no sound device
     ui::AudioView::set_silent_for_tests(true);
     return *app;
 }

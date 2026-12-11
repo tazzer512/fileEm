@@ -1,4 +1,4 @@
-// C64 SID tunes (img/sid through libsidplayfp with reSIDfp, and core/file_types' SID extensions; C++ only).
+// C64 SID tunes (img/sid through libsidplayfp with reSIDfp, and core/file_types' SID extensions).
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>

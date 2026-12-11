@@ -1,6 +1,6 @@
 #pragma once
 // Plays music that is rendered here (img/music_source: tracker modules through libopenmpt, C64 SID tunes through
-// libsidplayfp) for the preview's music view (C++ only). A thread of its own renders
+// libsidplayfp) for the preview's music view. A thread of its own renders
 // the module a little ahead (never on the UI thread: a module with many channels can take a while), and a timer on the
 // UI thread hands what is rendered to a QAudioSink (push mode). What the sink has played is the position, and the
 // samples heard are handed to the visualiser (take_heard) when they are heard, not when they are rendered.

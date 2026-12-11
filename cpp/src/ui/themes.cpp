@@ -37,7 +37,7 @@ theme::Rgba token(const std::map<std::string, std::string>& colors, const std::s
     return c ? theme::over(*c, under) : under;
 }
 
-/// Classic's dark mode: the Java app's Primer Dark colours.
+/// Classic's dark mode: Primer Dark's colours.
 std::map<std::string, std::string> classic_dark() {
     return {{"window", "#0d1117"},     {"base", "#0d1117"},       {"toolbar", "#161b22"},
             {"field", "#0d1117"},      {"text", "#c9d1d9"},       {"muted", "#8b949e"},

@@ -1,6 +1,6 @@
 #pragma once
-// Hands files to the operating system (port of fs/Shell): open, terminal, show in file manager, and
-// (C++ only) a command the user typed, run by /bin/sh. Programs are started with argument lists only; file
+// Hands files to the operating system: open, terminal, show in file manager, and
+// a command the user typed, run by /bin/sh. Programs are started with argument lists only; file
 // names reach a command only as arguments ("$@"), never as part of a script. With FILEEM_NO_LAUNCH=1 (every test) or
 // Shell::set_no_launch(true) nothing is started: the request is only recorded in launched().
 
@@ -35,7 +35,7 @@ public:
     void open_terminal(const std::filesystem::path& dir, ErrorCallback on_error);
     /// Shows the item selected in the OS file manager (falls back to opening its folder).
     void reveal(const std::filesystem::path& p, ErrorCallback on_error);
-    /// Runs `command` (a line for /bin/sh, C++ only) in `dir` with `files` as its arguments: in the background, or in a
+    /// Runs `command` (a line for /bin/sh) in `dir` with `files` as its arguments: in the background, or in a
     /// terminal window that waits for Enter when the command ends. With launching off it is recorded as
     /// "run <dir>: <command> (<file names>) [terminal]" (the parts in brackets only when there are files / a terminal).
     void run_command(const std::filesystem::path& dir, const std::string& command,

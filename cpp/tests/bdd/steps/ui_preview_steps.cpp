@@ -79,7 +79,7 @@ QToolButton* button_labelled(World& w, const std::string& text) {
     if (!w.app_running() || !preview(w).enabled()) {
         return nullptr;
     }
-    // the buttons are icons (Java's), found by what a user reads in their tooltip: all of it ("Zoom in"), its
+    // the buttons are icons, found by what a user reads in their tooltip: all of it ("Zoom in"), its
     // first word ("Fit" for "Fit to window") or what it has in brackets ("100%" for "Actual size (100%)")
     for (QToolButton* b : pane(w).findChildren<QToolButton*>()) {
         if (!b->objectName().startsWith(QStringLiteral("preview-"))) {
@@ -523,7 +523,7 @@ const fileem::bdd::Step select_and_press("I select {string} and press {string}",
     d.wait_idle();
 });
 
-// ---- checking and formatting (C++ only, spec/features/ui/preview_text_check.feature) ----
+// ---- checking and formatting (spec/features/ui/preview_text_check.feature) ----
 
 const fileem::bdd::Step file_doc("a file {string} containing:", [](World& w, const StepArgs& a) {
     expect(a.doc_string != nullptr, "the step needs the text below it");

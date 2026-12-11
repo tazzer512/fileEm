@@ -85,9 +85,9 @@ struct Loaded {
     std::string why_not;   // a 3D model that can't be shown: why
     std::shared_ptr<const model3mf::Scene> scene;  // a 3D model for the graphics card's view
     std::string html;      // a Word, PowerPoint or Excel document's rich text (its plain text is `text`)
-    bool certificate = false;  // `html` is a certificate's details (C++ only)
-    std::unique_ptr<tracker::Module> module;  // a tracker module, parsed (C++ only); why_not says why not
-    std::unique_ptr<sid::Tune> tune;          // a C64 SID tune, parsed (C++ only); why_not says why not
+    bool certificate = false;  // `html` is a certificate's details
+    std::unique_ptr<tracker::Module> module;  // a tracker module, parsed; why_not says why not
+    std::unique_ptr<sid::Tune> tune;          // a C64 SID tune, parsed; why_not says why not
 };
 
 /// What an Office document is called in messages: "A Word document", "A PowerPoint presentation", "An Excel workbook".
@@ -207,7 +207,7 @@ void load_model3d(const fs::path& path, bool gpu, const std::stop_token& stop, L
                 const QImage view(pic.rgba.data(), pic.width, pic.height, pic.width * 4, QImage::Format_RGBA8888);
                 out.image = view.convertToFormat(QImage::Format_ARGB32_Premultiplied);
                 out.info = model_info(*model);
-                // says why it can't be turned: no 3D view without a usable graphics card (C++ only)
+                // says why it can't be turned: no 3D view without a usable graphics card
                 out.info.summary += " · picture only (no 3D graphics)";
                 out.info.rows.push_back({"View", "A still picture: the graphics card can't be used for the 3D view"});
                 return;
@@ -287,7 +287,7 @@ PreviewWindow::PreviewWindow(Services& services, QWidget* owner, DockHost host)
         setWindowIcon(owner->windowIcon());
     }
     setMinimumSize(260, 200);
-    new KeepAbove(owner, this);  // Java's owned stage stays above its owner
+    new KeepAbove(owner, this);  // stays above its owner
     Session& s = *services.session;
     resize(std::max(260, static_cast<int>(s.get_double("preview.width", 560))),
            std::max(200, static_cast<int>(s.get_double("preview.height", 480))));
@@ -300,7 +300,7 @@ PreviewWindow::PreviewWindow(Services& services, QWidget* owner, DockHost host)
     layout_ = new QVBoxLayout(this);
     layout_->setContentsMargins(0, 0, 0, 0);
     pane_ = new PreviewPane(this);
-    pane_->set_jobs(&services_.jobs);  // the text checks and formatting (C++ only)
+    pane_->set_jobs(&services_.jobs);  // the text checks and formatting
     layout_->addWidget(pane_);
     pane_->hide();
 
@@ -313,7 +313,7 @@ PreviewWindow::PreviewWindow(Services& services, QWidget* owner, DockHost host)
     connect(pane_, &PreviewPane::save_clicked, this, &PreviewWindow::save_rotation);
     connect(pane_, &PreviewPane::video_facts_changed, this, &PreviewWindow::show_video_info);
     connect(pane_, &PreviewPane::audio_facts_changed, this, &PreviewWindow::show_audio_info);
-    // the music visualiser (C++ only): on or off for every file, and the next time the app starts
+    // the music visualiser: on or off for every file, and the next time the app starts
     pane_->audio()->set_visualiser(s.get_bool("preview.visualiser", true));
     connect(pane_, &PreviewPane::visualiser_changed, this,
             [this](bool on) { services_.session->put_bool("preview.visualiser", on); });
@@ -638,13 +638,13 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
     setWindowTitle(qstr(e.name()) + QStringLiteral(" — Preview"));
     preview::Kind kind = preview::kind_of(e.extension(), e.is_directory());
     if (!e.is_directory() && ops::archive_listing::listable(e.name())) {
-        kind = preview::Kind::Archive;  // its folders and files (C++ only)
+        kind = preview::Kind::Archive;  // its folders and files
     }
     if (!e.is_directory() && x509::is_certificate_file(e.extension())) {
-        kind = preview::Kind::Certificate;  // decoded when it holds a certificate (C++ only)
+        kind = preview::Kind::Certificate;  // decoded when it holds a certificate
     }
     if (kind == preview::Kind::Other && !e.is_directory() && !file_types::module_prefix(e.name()).empty()) {
-        kind = preview::Kind::Module;  // an Amiga-style name: "MOD.Klisje" (C++ only)
+        kind = preview::Kind::Module;  // an Amiga-style name: "MOD.Klisje"
     }
     kind_ = kind;
     if (kind == preview::Kind::Folder) {
@@ -658,7 +658,7 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
         return;
     }
     if (kind == preview::Kind::Audio) {
-        // like a video: the player reads the file on its own threads (C++ only)
+        // like a video: the player reads the file on its own threads
         pane_->show_audio(QUrl::fromLocalFile(qstr(fs_util::to_utf8(e.path()))), qstr(e.name()));
         show_audio_info();
         return;
@@ -691,7 +691,7 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
             }
             Loaded out;
             if (module) {
-                // read and parsed here, never on the UI thread (C++ only); the pane's player renders it on a thread
+                // read and parsed here, never on the UI thread; the pane's player renders it on a thread
                 const auto file = read_whole(path, tracker::MAX_MODULE_BYTES, stop);
                 if (!file) {
                     out.why_not = "the file is too big for a module";
@@ -703,7 +703,7 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                 return out;
             }
             if (c64_tune) {
-                // like a module: read and parsed here (C++ only); the C64 is emulated on the player's own thread
+                // like a module: read and parsed here; the C64 is emulated on the player's own thread
                 const auto file = read_whole(path, sid::MAX_SID_BYTES, stop);
                 if (!file) {
                     out.why_not = "the file is too big for a SID tune";
@@ -759,7 +759,7 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                     }
                 }
             } else if (pdf) {
-                auto file = read_whole(path, NO_LIMIT, stop);  // any size (C++ only): PDFium reads it from memory
+                auto file = read_whole(path, NO_LIMIT, stop);  // any size: PDFium reads it from memory
                 if (file) {
                     out.pdf = std::move(*file);
                 }
@@ -825,7 +825,7 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                 kind_ = preview::Kind::Text;
                 loaded_text_ = loaded.text->content;
                 std::string content = loaded.text->content;
-                // a long text file: its start shows now, the rest is read after it (C++ only)
+                // a long text file: its start shows now, the rest is read after it
                 const bool more = loaded.text->truncated && loaded.html.empty() && !mail && !archive;
                 if (more) {
                     content += pv::reading_note();
@@ -837,15 +837,15 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                                          "mdi2c-certificate-outline", QStringLiteral("Show the certificate's details"));
                 } else if (!loaded.html.empty()) {
                     pane_->show_document(qstr(loaded.html), qstr(content),
-                                         file_types::category(e.extension(), false));  // Word, PowerPoint, Excel (C++ only)
+                                         file_types::category(e.extension(), false));  // Word, PowerPoint, Excel
                 } else if (preview::is_markdown(e.extension())) {
-                    pane_->show_markdown(qstr(content));  // rendered, with a button back to the text (C++ only)
+                    pane_->show_markdown(qstr(content));  // rendered, with a button back to the text
                 } else {
                     pane_->show_text(qstr(content));
                 }
                 pane_->set_log_file(preview::is_log(e.name()));
-                pane_->set_language(syntax::language_for(e.name()));  // C++ only: syntax colours
-                // C++ only: JSON, XML, YAML and .properties are checked (an Office document or a message isn't)
+                pane_->set_language(syntax::language_for(e.name()));  // syntax colours
+                // JSON, XML, YAML and .properties are checked (an Office document or a message isn't)
                 pane_->set_check_kind(loaded.html.empty() && !mail && !archive ? text_check::kind_for(e.name())
                                                                                   : std::nullopt);
                 // the quick edit: only a whole text file whose lines all end the same way; never an Outlook message
@@ -924,7 +924,7 @@ void PreviewWindow::save_rotation(int quarters) {
         });
 }
 
-// ---- the quick edit of a text file (C++ only) ----
+// ---- the quick edit of a text file ----
 
 void PreviewWindow::save_text(const QString& edited) {
     if (!shown_ || kind_ != preview::Kind::Text || !pane_->editing()) {

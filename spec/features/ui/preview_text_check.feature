@@ -1,6 +1,6 @@
 @ui @M12 @new
 Feature: Checking and formatting JSON, XML, YAML and properties files in the preview
-  C++ only (asked for 2026-12-07). The preview checks a JSON, XML, YAML or .properties file as it shows and while
+  Asked for 2026-12-07. The preview checks a JSON, XML, YAML or .properties file as it shows and while
   it is edited, and names the first problem with its line and column. Its format button shows the file formatted
   without changing it, formats and saves it, or formats the text being edited. Formatting keeps the file's own
   indentation and never changes what the file means.

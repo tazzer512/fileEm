@@ -3,7 +3,6 @@ Feature: The search window
   "Search in folder…" (folder, tree and empty-space menus) or Ctrl+Shift+F opens a window per
   search. Results stream in; they can be opened, shown in their folder and handled in place.
 
-  @java:MainWindowUiTest.searchFromTheRightClickMenuFindsFilesInAllSubfolders
   Scenario: Search from the menu finds files in every folder below
     Given the files:
       | path                | content |
@@ -32,7 +31,6 @@ Feature: The search window
     And I double-click the result "top.jpg"
     Then the app asked to open "top.jpg"
 
-  @java:MainWindowUiTest.theLastSearchPatternsAreOfferedInEveryWindowAndRemembered
   Scenario: The last patterns are offered in every window and remembered
     Given fileEm is showing <tmp>
     When I search for "*.jpg" and then "*.png" in one search window
@@ -49,7 +47,6 @@ Feature: The search window
     When I press "Alt+Down" in the pattern field
     Then the pattern list is open
 
-  @java:MainWindowUiTest.searchResultsCanBeRenamedAndDeletedInPlace
   Scenario: Results can be renamed, deleted and copied in place
     Given the files "box/inner.txt, gone.txt, keep.txt, old.txt"
     And a search window for <tmp> showing all of them for "*"
@@ -67,7 +64,6 @@ Feature: The search window
     When I select "keep.txt" and press "Ctrl+C"
     Then the file clipboard holds "keep.txt"
 
-  @java:MainWindowUiTest.ctrlShiftFSearchesTheCurrentFolderAndHiddenFilesFollowTheToggle
   Scenario: Ctrl+Shift+F searches the current folder; Hidden files follows the list's setting
     Given the files ".hidden/y.log, sub/.z.log, x.log"
     And fileEm is showing <tmp>

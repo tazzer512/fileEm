@@ -1,5 +1,5 @@
-// Tests of the view modes and the item size arithmetic (Java ViewMode, FileTab.sizeStepsState /
-// restoreSizeSteps) and of the grid geometry (the Rust grid.rs tests, FileGrid's numbers).
+// Tests of the view modes and the item size arithmetic
+// and of the grid geometry.
 #include "core/grid_layout.h"
 #include "core/view_mode.h"
 
@@ -87,7 +87,7 @@ TEST_CASE("the slider's middle is the view's own size and each half runs to its 
     CHECK(view::slider_for_steps(Mode::LargeIcons, 1000) == Approx(1.0));
 }
 
-TEST_CASE("a tab's sizes are saved in the Java format", "[view]") {
+TEST_CASE("a tab's sizes are saved in the session format", "[view]") {
     view::SizeSteps s;
     CHECK(s.empty());
     CHECK(s.state() == "");

@@ -351,7 +351,7 @@ SearchWindow::SearchWindow(MainWindow& main, Services& services, SearchHistory& 
     auto* top = new QVBoxLayout;
     top->setContentsMargins(10, 10, 10, 10);
     top->setSpacing(6);
-    // Java: the folder-search icon, then the folder
+    // the folder-search icon, then the folder
     auto* where_row = new QHBoxLayout;
     where_row->setSpacing(6);
     // a flat button that ignores the mouse: unlike a label's pixmap, its icon is drawn in the theme of the moment
@@ -560,7 +560,7 @@ void SearchWindow::open(const FileEntry& e) {
     } else {
         QPointer<SearchWindow> self(this);
         const std::string name = e.name();
-        main_.open_file(e.path(), [self, name](const std::string& message) {  // a recent file too (C++ only)
+        main_.open_file(e.path(), [self, name](const std::string& message) {  // a recent file too
             if (self) {
                 dialogs::error(self, "Open", "Cannot open " + name + ":\n" + message);
             }

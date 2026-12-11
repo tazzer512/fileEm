@@ -1,4 +1,4 @@
-// Tests of the UTF-8 and case helpers (no Java counterpart: Java strings are UTF-16).
+// Tests of the UTF-8 and case helpers.
 #include "core/text.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -27,7 +27,7 @@ TEST_CASE("case mapping covers Latin, Greek and Cyrillic", "[text]") {
     CHECK(text::fold(0xD7) == 0xD7);                // the multiplication sign has no case
 }
 
-TEST_CASE("whitespace helpers follow Java", "[text]") {
+TEST_CASE("whitespace helpers", "[text]") {
     CHECK(text::is_blank(""));
     CHECK(text::is_blank(" \t\n"));
     CHECK_FALSE(text::is_blank(" a "));

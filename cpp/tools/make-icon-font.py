@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Builds the C++ app's icon font: the Material Design Icons glyphs it uses, as a small subset.
 
-The Java app draws its icons with ikonli's Material Design Icons pack (font version 5.8.55). This script takes the
+fileEm draws its icons with ikonli's Material Design Icons pack (font version 5.8.55). This script takes the
 webfont and the name -> code point table from that same jar, keeps only the glyphs listed in
 cpp/src/ui/icons/mdi-names.txt and writes
 
   cpp/src/ui/icons/materialdesignicons-subset.ttf   the subset font (embedded as a Qt resource)
   cpp/src/ui/icons/mdi_table.inc                     {"mdi2f-folder", 0xF024B}, ... sorted by name (ui/mdi.h)
 
-To add an icon: put its ikonli name ("mdi2x-...", as in the Java code) in mdi-names.txt and run
+To add an icon: put its ikonli name ("mdi2x-...") in mdi-names.txt and run
 
   python3 -m venv /tmp/venv && /tmp/venv/bin/pip install fonttools
   /tmp/venv/bin/python cpp/tools/make-icon-font.py [--jar path/to/ikonli-materialdesign2-pack-12.3.1.jar]

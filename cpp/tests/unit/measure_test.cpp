@@ -1,4 +1,4 @@
-// Port of fileem-core's fs::measure tests (the Properties window's background walk).
+// Measuring folders (the Properties window's background walk).
 #include "core/measure.h"
 
 #include <catch2/catch_test_macros.hpp>

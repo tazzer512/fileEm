@@ -1,5 +1,5 @@
 #pragma once
-// The toolkit-free part of the thumbnails the icon views show (port of Thumbnails): which files get one,
+// The toolkit-free part of the thumbnails the icon views show: which files get one,
 // the key that tells one thumbnail from another (file, size, date and load size: a changed file gets a new
 // entry), the LRU cache bounded by pixels, and the two worker threads that decode what the views want right now.
 // Nothing here touches the disk on the UI thread; a decode nobody wants any more (scrolled out of view) is stopped.

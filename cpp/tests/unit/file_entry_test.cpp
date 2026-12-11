@@ -1,4 +1,4 @@
-// Port of FileEntryTest.
+// File entries.
 #include "core/file_entry.h"
 
 #include <catch2/catch_test_macros.hpp>

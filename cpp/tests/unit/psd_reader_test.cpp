@@ -1,4 +1,4 @@
-// Port of PsdReaderTest (same test names), plus the Rust reader's extra cases.
+// The Photoshop reader.
 #include <catch2/catch_test_macros.hpp>
 
 #include "img/psd.h"

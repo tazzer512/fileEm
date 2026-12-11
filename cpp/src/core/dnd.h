@@ -1,5 +1,5 @@
 #pragma once
-// The drag and drop rules the file list and the folder tree share (port of ui/Dnd's canDrop): which
+// The drag and drop rules the file list and the folder tree share: which
 // dragged files may be dropped into a folder. Toolkit-free.
 
 #include <filesystem>

@@ -67,7 +67,7 @@ struct FakeEjector final : fileem::ui::DriveEjector {
     }
 
     void eject(const std::vector<fs::path>& roots, const std::stop_token& stop) override {
-        // like Java's asyncFx(...).get(): the window as it is when the eject starts
+        // the window as it is when the eject starts
         auto promise = std::make_shared<std::promise<Snapshot>>();
         std::future<Snapshot> seen = promise->get_future();
         std::function<Snapshot()> what;
@@ -525,7 +525,7 @@ const fileem::bdd::Step others_dont("the menus of the drive {string} and of a pl
                                         expect(disk != nullptr, "the tree doesn't list the drive " + a.str(0));
                                         expect(!tree_item(w, disk, label).has_value(),
                                                "the fixed drive's menu offers \"" + label + "\"");
-                                        // a plain folder of the same path (Java: TreeNode.folder(root))
+                                        // a plain folder of the same path 
                                         const TreeNode folder(TreeNode::Kind::Folder, disk->path, a.str(0));
                                         const auto items = w.app().main_window().tree_menu_items(&folder);
                                         expect(fileem::ui::menu::find(items, label) == nullptr,

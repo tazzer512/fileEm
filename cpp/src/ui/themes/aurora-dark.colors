@@ -1,4 +1,4 @@
-/* Aurora (a gradient theme of our own), dark: the colours of themes/aurora.qss (the Java app's themes/aurora-dark.css). */
+/* Aurora (a gradient theme of our own), dark: the colours of themes/aurora.qss. */
 window: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #070b16, stop: 0.5 #0b1226, stop: 1 #101a33);
 toolbar: #0f1629;
 tabbar: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #070b16, stop: 1 #0b1226);
@@ -22,7 +22,7 @@ selection-focused: rgba(34, 211, 238, 0.22);
 selection-text: #e2e8ff;
 tree-current: rgba(148, 163, 255, 0.16);
 danger: #f87171;
-/* icons (ui/mdi): the toolbar's, the tree's section headers' and the file types' (Java's -fe-toolbar-icon, -fe-section, icon-*) */
+/* icons (ui/mdi): the toolbar's, the tree's section headers' and the file types' (toolbar-icon, icon-header, icon-*) */
 toolbar-icon: #c7d2fe;
 icon-header: #7f8db3;
 icon-folder: #fbbf24;

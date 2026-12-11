@@ -1,5 +1,5 @@
 #pragma once
-// The music visualiser's bars (C++ only): draws spectrum::Analyzer's levels and peak caps in the palette's colours.
+// The music visualiser's bars: draws spectrum::Analyzer's levels and peak caps in the palette's colours.
 // It animates only while it is shown and something moves: samples coming in, or bars still falling. Hidden (the
 // visualiser off, the preview closed), it analyses and draws nothing.
 

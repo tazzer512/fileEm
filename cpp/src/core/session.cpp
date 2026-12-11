@@ -18,7 +18,7 @@ namespace fileem {
 
 namespace fs = std::filesystem;
 
-std::string java_double_string(double value) {
+std::string session_double_string(double value) {
     if (std::isnan(value)) {
         return "NaN";
     }
@@ -100,7 +100,7 @@ void Session::write(const Snapshot& snapshot) {
     fs::path tmp;
     try {
         const std::string content =
-            properties::store(snapshot.entries, "fileEm session", false, properties::java_date_now());
+            properties::store(snapshot.entries, "fileEm session", false, properties::properties_date_now());
         const fs::path parent = file_.parent_path();
         std::error_code ec;
         if (!parent.empty()) {
@@ -286,7 +286,7 @@ void Session::put_int(std::string_view key, long long value) {
 }
 
 void Session::put_double(std::string_view key, double value) {
-    put(key, java_double_string(value));
+    put(key, session_double_string(value));
 }
 
 void Session::put_bool(std::string_view key, bool value) {

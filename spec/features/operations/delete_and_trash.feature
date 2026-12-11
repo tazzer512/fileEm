@@ -3,7 +3,6 @@ Feature: Deleting and moving to the Trash
   Deleting never follows links out of a folder, keeps going past failures, and reports what it
   could not delete. The Trash is never touched for real in tests.
 
-  @java:FileOperationTest.deleteRemovesTreesAndReportsProgress
   Scenario: Deleting removes whole trees and reports progress
     Given the files:
       | path         | content |
@@ -13,7 +12,7 @@ Feature: Deleting and moving to the Trash
     Then "d" does not exist
     And the operation reports full progress
 
-  @linux @java:FileOperationTest.deleteContinuesPastFailuresAndKeepsWhatItCannotDelete
+  @linux
   Scenario: Deleting continues past failures
     Given the files:
       | path           | content |
@@ -25,7 +24,6 @@ Feature: Deleting and moving to the Trash
     And "d/locked/x.txt" exists
     And the errors mention "x.txt"
 
-  @java:FileOperationTest.deletingAFolderNeverFollowsLinksOutOfIt
   Scenario: Deleting a folder never follows links out of it
     Given a file "outside/keep.txt" containing "k"
     And a link "d/link" to "../outside"
@@ -33,7 +31,6 @@ Feature: Deleting and moving to the Trash
     Then "d" does not exist
     And the file "outside/keep.txt" contains "k"
 
-  @java:FileOperationTest.deletingALinkItselfKeepsItsTarget
   Scenario: Deleting a link keeps its target
     Given a file "t.txt" containing "t"
     And a link "l" to "t.txt"
@@ -49,7 +46,6 @@ Feature: Deleting and moving to the Trash
     Then "j" does not exist
     And "elsewhere/x.txt" exists
 
-  @java:FileOperationTest.trashOfAMissingItemReportsAnErrorAndTouchesNothing
   Scenario: Trashing a missing item reports an error
     When I move "missing.txt" to the Trash
     Then the errors mention "missing.txt"

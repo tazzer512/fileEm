@@ -1,4 +1,4 @@
-# The Material Design Icons the C++ app uses, by their ikonli name (as in the Java code).
+# The Material Design Icons the C++ app uses, by their ikonli name.
 # Run cpp/tools/make-icon-font.py after a change.
 mdi2a-application
 mdi2a-archive-arrow-down-outline

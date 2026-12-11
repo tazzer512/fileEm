@@ -1,5 +1,5 @@
 #pragma once
-// Base64 (RFC 4648) for the certificate preview and the Base64 tool (C++ only, asked for 2026-12-08). Toolkit-free.
+// Base64 (RFC 4648) for the certificate preview and the Base64 tool (asked for 2026-12-08). Toolkit-free.
 
 #include <cstdint>
 #include <optional>
