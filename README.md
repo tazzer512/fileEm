@@ -142,7 +142,8 @@ build/linux-gcc-debug/src/app/fileem [FOLDER]
 - **Themes**, each with a light and a dark mode, picked from the palette button in the toolbar (the
   button next to it switches light/dark): **Classic**, **Windows 11** (Fluent: mica, rounded
   corners, accent underlines), **macOS** (Finder: striped rows, solid blue selection, segmented
-  tabs), **Adwaita** (GNOME Files) and **Aurora**, fileEm's own northern-lights theme with gradient
+  tabs; on Linux also the red/yellow/green title-bar buttons under Wayland, and the toolbar's icons from the
+  WhiteSur icon theme when it is installed), **Adwaita** (GNOME Files) and **Aurora**, fileEm's own northern-lights theme with gradient
   edge lights, pill controls and keycap F-keys. Fonts fall back to the system font when the
   theme's font (Segoe UI Variable, SF Pro, Cantarell, Inter) isn't installed.
 - **Tools** (the wrench-and-screwdriver button in the toolbar): **Base64 encode / decode** opens a small window to

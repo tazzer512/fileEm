@@ -338,9 +338,9 @@ QAction* MainWindow::add_action(const QString& name, const QString& text, const 
 
 namespace {
 
-/// A toolbar icon (18 px on a flat button), in the toolbar's icon colour.
+/// A toolbar icon (18 px on a flat button), in the toolbar's icon colour (the macOS theme's from the system's icons).
 QIcon tool_icon(mdi::Name name) {
-    return mdi::icon(name, "toolbar");
+    return mdi::toolbar_icon(name);
 }
 
 /// Marks a toolbar button with the icon name it shows (tests tell the icons apart by it).
@@ -1744,7 +1744,7 @@ void MainWindow::update_bookmark_button() {
     const bool marked = t != nullptr && !t->current_dir().empty() && bookmarks_ != nullptr &&
                         bookmarks_->contains(t->current_dir());
     const mdi::Name icon = marked ? mdi::Name("mdi2b-bookmark") : mdi::Name("mdi2b-bookmark-outline");
-    a->setIcon(mdi::icon(icon, "toolbar"));
+    a->setIcon(mdi::toolbar_icon(icon));
     a->setToolTip(marked ? QStringLiteral("Remove bookmark (Ctrl+D)") : QStringLiteral("Bookmark this folder (Ctrl+D)"));
     mark_icon(toolbar_, a, icon);
 }

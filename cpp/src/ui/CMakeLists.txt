@@ -4,6 +4,7 @@ add_library(fileem_ui STATIC
     dialogs.cpp
     elided_label.cpp
     mac_keys.cpp
+    mac_titlebar.cpp
     operation_ui.cpp
     progress_window.cpp
     audio_view.cpp
@@ -29,6 +30,7 @@ add_library(fileem_ui STATIC
     folder_tree.cpp
     main_window.cpp
     mdi.cpp
+    system_icons.cpp
     menu_model.cpp
     qt_dispatcher.cpp
     snapshot.cpp
@@ -40,6 +42,26 @@ target_include_directories(fileem_ui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_link_libraries(fileem_ui PUBLIC fileem_platform fileem_img_qt fileem_img fileem_ops fileem_core Qt6::Widgets Qt6::Multimedia Qt6::PdfWidgets
     PRIVATE Qt6::GuiPrivate)
 fileem_warnings(fileem_ui)
+
+# fileEm's title bar on Wayland (ui/wayland_decoration): a Qt Wayland decoration plugin built into the app as a static
+# plugin, Linux only, when Qt's WaylandClient (its private part) and the Wayland client headers are there.
+if(UNIX AND NOT APPLE)
+    find_package(Qt6 QUIET COMPONENTS WaylandClient)
+    if(Qt6_VERSION VERSION_GREATER_EQUAL 6.9)
+        find_package(Qt6 QUIET COMPONENTS WaylandClientPrivate)
+    endif()
+    find_path(FILEEM_WAYLAND_CLIENT_INCLUDE wayland-client.h)
+    if(TARGET Qt6::WaylandClientPrivate AND FILEEM_WAYLAND_CLIENT_INCLUDE)
+        target_sources(fileem_ui PRIVATE wayland_decoration.cpp)
+        # the moc output included in it exports the plugin as a static one (Q_IMPORT_PLUGIN in app_setup.cpp)
+        set_source_files_properties(wayland_decoration.cpp PROPERTIES COMPILE_DEFINITIONS QT_STATICPLUGIN)
+        target_link_libraries(fileem_ui PRIVATE Qt6::WaylandClientPrivate)
+        target_compile_definitions(fileem_ui PUBLIC FILEEM_WAYLAND_DECORATION=1)
+        message(STATUS "Wayland title bar: built in")
+    else()
+        message(STATUS "Wayland title bar: not built (no Qt WaylandClient or wayland-client.h): Qt's own is used")
+    endif()
+endif()
 
 # The theme sheets and the app icon (the PNGs in packaging/icons, drawn by tools/make-icon.py) as resources.
 set(FILEEM_THEME_FILES_REL themes/app.qss)

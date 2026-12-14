@@ -49,6 +49,7 @@ add_library(fileem_core STATIC
     text.cpp
     text_check.cpp
     theme.cpp
+    toolbar_icons.cpp
     view_mode.cpp
     x509.cpp)
 target_include_directories(fileem_core PUBLIC

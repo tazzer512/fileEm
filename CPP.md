@@ -497,6 +497,27 @@ icon's PNGs and the macOS `.icns` are in `cpp/packaging/icons`, drawn by `cpp/to
 `theme_test`, `ui_theme_test`, `steps/ui_theme_steps.cpp`. Visual check: `fileem --snapshot <out>` also writes
 `<out>-theme-<id>-<mode>.png` (+ `-menu.png`, `-about.png`) for the ten looks.
 
+- **The macOS theme's title bar (Linux, Wayland; asked for 2026-12-14)**: GNOME draws no title bars for Wayland apps,
+  so Qt draws them with a decoration plugin (Adwaita's grey buttons). fileEm builds its own into the executable
+  (`ui/wayland_decoration.cpp`, a static plugin: `QT_STATICPLUGIN` on that file, `Q_IMPORT_PLUGIN` in `ui/app_setup`;
+  only when CMake finds `Qt6::WaylandClientPrivate` and `wayland-client.h`, which define `FILEEM_WAYLAND_DECORATION`)
+  and asks for it with `QT_WAYLAND_DECORATION=fileem` (`ui::use_own_title_bar`, unless the variable is set already;
+  programs fileEm starts inherit it, and Qt apps that don't know the name fall back to their default). It keeps Qt's
+  Adwaita decoration inside and hands it everything (margins, mouse, drawing) unless the qApp property
+  `mac_titlebar::kProperty` is `"macos"`, which `themes::apply` sets for the macOS family; then it draws
+  `ui/mac_titlebar` (traffic lights on the left with their symbols on hover, grey without the focus, the title, rounded
+  top corners, a shadow) with Adwaita's margins, so changing the theme repaints the open windows' title bars without
+  resizing them (the decoration watches qApp's property and palette changes). It uses Qt's private WaylandClient API
+  (`QWaylandAbstractDecoration`), so a Qt upgrade may need it adjusted. On X11 and macOS the window manager draws the
+  title bar. Tests: `ui_titlebar_test` (layout, colours, drawing, the theme's switch, the plugin's registration, the
+  environment variable); the plugin's input handling needs a compositor and is checked by hand.
+- **The macOS theme's toolbar icons (asked for 2026-12-14)**: `mdi::toolbar_icon` (every toolbar button) draws the
+  glyph, except under the macOS theme when the system's icon theme has the freedesktop symbolic icon that
+  `core/toolbar_icons` names for it: then the icon's shape in the same toolbar colours (normal, disabled, checked).
+  `ui/system_icons::find` looks in `WhiteSur` first, then the system's own theme (`QIcon::themeName()`), through
+  `QIcon::themeSearchPaths()` and each theme's `index.theme` `Directories` (cached); its `QIcon::name()` is then the
+  symbolic name. A new toolbar button needs a name in `core/toolbar_icons` (`ui_titlebar_test` checks every button).
+
 ## Icons
 
 Material Design Icons, by ikonli's names (`"mdi2f-folder"`): the glyphs the app uses are a subset font

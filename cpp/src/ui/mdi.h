@@ -80,6 +80,10 @@ inline constexpr int kToolbarSize = 18;
 /// Selected mode) in the selection's text colour when they use the text colour, checked ones (QIcon::On: the current
 /// view in a menu, a toolbar toggle that is on) in the accent colour.
 QIcon icon(Name name, std::string_view style_class = {});
+/// A toolbar icon: icon(name, "toolbar"), except that the macOS theme draws it from the system's icon theme (WhiteSur
+/// first: core/toolbar_icons, ui/system_icons) in the same colours when the theme has it. Its QIcon::name() is then the
+/// system icon's ("go-previous-symbolic"), else the glyph's.
+QIcon toolbar_icon(Name name);
 /// The same for a name known only at run time; a null icon for a name the font lacks (tests check all of them).
 QIcon icon_named(std::string_view name, std::string_view style_class = {});
 

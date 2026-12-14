@@ -5,6 +5,7 @@
 #include <QGlyphRun>
 #include <QRawFont>
 #include <QIconEngine>
+#include <QImageReader>
 #include <QPainter>
 #include <QPalette>
 #include <QPixmapCache>
@@ -14,6 +15,8 @@
 #include <string>
 
 #include "core/theme.h"
+#include "core/toolbar_icons.h"
+#include "ui/system_icons.h"
 #include "ui/themes.h"
 
 namespace fileem::ui::mdi {
@@ -157,29 +160,65 @@ QPixmap render(char32_t code, std::string_view cls, QIcon::Mode mode, QSize size
     return pm;
 }
 
-/// Draws the glyph when it is painted, in the colour of the theme at that moment.
+/// A system icon's file (a monochrome "-symbolic" one) in the colour `c`: its shape, filled with the colour; cached.
+QPixmap render_symbolic(const QString& file, const QColor& c, QSize size, qreal dpr) {
+    const QSize device(qRound(size.width() * dpr), qRound(size.height() * dpr));
+    if (device.isEmpty()) {
+        return {};
+    }
+    const QString key = QStringLiteral("fileem-symbolic:%1:%2:%3x%4").arg(file).arg(c.rgba(), 0, 16)
+                            .arg(device.width()).arg(device.height());
+    QPixmap pm;
+    if (QPixmapCache::find(key, &pm)) {
+        pm.setDevicePixelRatio(dpr);
+        return pm;
+    }
+    QImageReader reader(file);
+    const int side = std::min(device.width(), device.height());
+    reader.setScaledSize(QSize(side, side));
+    QImage shape = reader.read().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    QImage image(device, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    if (!shape.isNull()) {
+        QPainter p(&image);
+        p.drawImage(QPoint((device.width() - side) / 2, (device.height() - side) / 2), shape);
+        p.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        p.fillRect(image.rect(), c);
+    }
+    pm = QPixmap::fromImage(image);
+    QPixmapCache::insert(key, pm);
+    pm.setDevicePixelRatio(dpr);
+    return pm;
+}
+
+/// Draws the glyph when it is painted, in the colour of the theme at that moment. A toolbar icon (`symbolic` set)
+/// is drawn from the system's icon theme instead while the macOS theme is on and the theme has it (ui/system_icons).
 class GlyphEngine final : public QIconEngine {
 public:
-    GlyphEngine(char32_t code, std::string cls) : code_(code), cls_(std::move(cls)) {}
+    GlyphEngine(char32_t code, std::string cls, QString symbolic = {})
+        : code_(code), cls_(std::move(cls)), symbolic_(std::move(symbolic)) {}
 
     void paint(QPainter* painter, const QRect& rect, QIcon::Mode mode, QIcon::State state) override {
         const qreal dpr = painter->device() != nullptr ? painter->device()->devicePixelRatioF() : 1.0;
-        const QPixmap pm = render(code_, tint(state), mode, rect.size(), dpr);
+        const QPixmap pm = draw(mode, state, rect.size(), dpr);
         painter->drawPixmap(rect, pm);
     }
     QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State state) override {
-        return render(code_, tint(state), mode, size, 1.0);
+        return draw(mode, state, size, 1.0);
     }
     QPixmap scaledPixmap(const QSize& size, QIcon::Mode mode, QIcon::State state, qreal scale) override {
-        return render(code_, tint(state), mode, size, scale);
+        return draw(mode, state, size, scale);
     }
     QSize actualSize(const QSize& size, QIcon::Mode, QIcon::State) override {
         const int side = std::min(size.width(), size.height());
         return {side, side};
     }
-    QIconEngine* clone() const override { return new GlyphEngine(code_, cls_); }
+    QIconEngine* clone() const override { return new GlyphEngine(code_, cls_, symbolic_); }
     QString key() const override { return QStringLiteral("fileem-mdi"); }
     QString iconName() override {
+        if (!system_file().isEmpty()) {
+            return symbolic_;
+        }
         for (const Entry& e : kIcons) {
             if (e.code == code_) {
                 return QString::fromLatin1(e.name.data(), static_cast<qsizetype>(e.name.size()));
@@ -197,8 +236,25 @@ private:
                                                                          : std::string_view(cls_);
     }
 
+    /// The system icon drawn instead of the glyph now, empty for the glyph.
+    QString system_file() const {
+        if (symbolic_.isEmpty() || themes::family() != theme::Family::MacOs) {
+            return {};
+        }
+        return system_icons::find(symbolic_, system_icons::mac_themes());
+    }
+
+    QPixmap draw(QIcon::Mode mode, QIcon::State state, QSize size, qreal dpr) const {
+        const QString file = system_file();
+        if (!file.isEmpty()) {
+            return render_symbolic(file, color(tint(state), mode), size, dpr);
+        }
+        return render(code_, tint(state), mode, size, dpr);
+    }
+
     char32_t code_;
     std::string cls_;
+    QString symbolic_;
 };
 
 QIcon make(char32_t code, std::string_view cls) {
@@ -229,6 +285,12 @@ QColor color(std::string_view style_class, QIcon::Mode mode) {
 
 QIcon icon(Name name, std::string_view style_class) {
     return make(name.code(), style_class);
+}
+
+QIcon toolbar_icon(Name name) {
+    const std::string_view symbolic = toolbar_icons::symbolic(name.name());
+    return QIcon(new GlyphEngine(name.code(), "toolbar",
+                                 QString::fromLatin1(symbolic.data(), static_cast<qsizetype>(symbolic.size()))));
 }
 
 QIcon icon_named(std::string_view name, std::string_view style_class) {

@@ -6,6 +6,7 @@
 #include <QStyle>
 
 #include "core/os.h"
+#include "ui/mac_titlebar.h"
 
 namespace fileem::ui::themes {
 
@@ -71,6 +72,10 @@ void apply(theme::Family f, bool use_dark) {
     s.colors = f == theme::Family::Classic ? (use_dark ? classic_dark() : std::map<std::string, std::string>{})
                                            : colors(f, use_dark);
     ++s.generation;
+    // the Wayland title bar (ui/wayland_decoration) is macOS's under the macOS theme, before the palette changes so that
+    // one repaint has both
+    qApp->setProperty(mac_titlebar::kProperty,
+                      QLatin1String(f == theme::Family::MacOs ? mac_titlebar::kMac : "adwaita"));
     QApplication::setPalette(palette(f, use_dark));
     qApp->setStyleSheet(style_sheet(f, use_dark));  // restyles every window, the open ones too
 }
