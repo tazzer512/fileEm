@@ -740,6 +740,23 @@ Showing the window hands the activation back to the main window and keys pressed
   an unreadable archive gives the reason. Lesson: when libarchive recognises no format its format pointer is left past
   the end of its table, so `read_failure` asks about encryption only once `archive_format()` is set (this crashed
   Extract on a junk file named `.7z`; regression test in `archives_7z_rar_test`).
+- **Browsing an archive (asked for 2026-12-11)**: the archive shows in `ui/archive_view` (`PreviewPane::Content::Archive`,
+  `show_archive`): a `QTreeWidget` (Name, Size, Modified) built from `archive_tree::build` (the `Tree` of `Node`s:
+  `path` is the folders and name joined by `/`, what extraction takes; `entry` the stored name, empty for an implied
+  folder), the summary above it and the selected entry's preview below it. `PreviewPane::text()` still gives
+  `archive_tree::to_text`. Selecting a file starts one cancellable job in `PreviewWindow::load_entry` (its own
+  generation; a new file or a new selection drops the old read): `ops::archive_listing::read_entry` reads that one
+  entry, bounded (`kMaxEntryBytes`, never past it whatever the header says); a picture is decoded there (at most 2048
+  px a side), text shows up to `MAX_TEXT_BYTES`, anything else, a link, an encrypted or a too big entry says why. The
+  right-click menu (`ArchiveView::make_menu`: Extract here, Extract to…) emits `extract_requested`; the window asks
+  for the folder with `dialogs::ask_target` (made in a job when missing) and calls `DockHost::extract_entries` →
+  `MainWindow::extract_entries` → `OperationUi::run` with a `configure` that calls
+  `FileOperation::set_archive_entries`. With a choice, Extract counts and unpacks only the entries inside a chosen path
+  (`Impl::is_chosen`; the free-space check too), drops the folders above the chosen item (`chosen_depth`, also for a
+  RAR hard link's file) and places each top-level item of the temp folder on its own (unique names, never merging);
+  ExtractToFolder keeps the folder named after the archive. Tar is listed and previewed but not extracted (the menu is
+  disabled with the reason). Tests: `archives_7z_rar_test` ("[chosen]": placement, free space, nothing chosen in the
+  archive, a damaged entry, zip-slip inside a chosen folder, hard links), `preview_pane_test`.
 - **PowerPoint and Excel (asked for 2026-12-08)**: also `preview::Kind::Office` (`pptx pptm ppsx ppsm potx
   potm`, `xlsx xlsm xltx xltm`; not the old binary formats). `core/office_docs` shares the XML pull reader with
   `core/docx` (`core/office_xml`) and gives the same HTML + plain text: a presentation slide by slide in the order of

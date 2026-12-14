@@ -114,12 +114,16 @@ OperationUi::OperationUi(Services& services, QWidget* owner) : QObject(owner), s
 
 OperationUi::~OperationUi() = default;
 
-ops::Handle OperationUi::run(ops::Kind kind, std::vector<fs::path> sources, fs::path target, Done on_done) {
+ops::Handle OperationUi::run(ops::Kind kind, std::vector<fs::path> sources, fs::path target, Done on_done,
+                             const std::function<void(ops::FileOperation&)>& configure) {
     auto context = std::make_shared<RowConflictHandler::Context>();
     context->ui = this;
     context->dispatcher = &services_.dispatcher;
     ops::FileOperation op(kind, std::move(sources), std::move(target), std::make_shared<RowConflictHandler>(context));
     op.set_trash_backend(services_.trash);
+    if (configure) {
+        configure(op);
+    }
     // the handler asks for the row of this operation: its id is known once start() registered it
     const int id = next_id_;
     context->id = id;

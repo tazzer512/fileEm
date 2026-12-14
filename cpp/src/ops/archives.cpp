@@ -433,6 +433,9 @@ std::optional<ArchiveSize> Impl::archive_size(const fs::path& archive) {
     for (int r = archive_read_next_header(reader.get(), &e); r == ARCHIVE_OK || r == ARCHIVE_WARN;
          r = archive_read_next_header(reader.get(), &e)) {
         check_cancel();
+        if (!is_chosen(la_name(e, false))) {
+            continue;
+        }
         if (archive_entry_size_is_set(e) != 0) {
             const la_int64_t declared = archive_entry_size(e);
             size.bytes = saturating_add(size.bytes, declared < 0 ? std::numeric_limits<std::uint64_t>::max()
@@ -456,6 +459,10 @@ std::optional<ArchiveSize> Impl::zip_size(const fs::path& zip) {
         if (mz_zip_reader_entry_get_info(reader.get(), &info) != MZ_OK || info == nullptr) {
             break;
         }
+        if (!is_chosen(entry_name(*info))) {
+            rc = mz_zip_reader_goto_next_entry(reader.get());
+            continue;
+        }
         // a negative declared size (above 2^63 in the file) counts as too big: extract skips such entries,
         // but the free-space check must not take it as nothing
         const std::uint64_t declared = info->uncompressed_size < 0 ? std::numeric_limits<std::uint64_t>::max()
@@ -465,6 +472,75 @@ std::optional<ArchiveSize> Impl::zip_size(const fs::path& zip) {
         rc = mz_zip_reader_goto_next_entry(reader.get());
     }
     return size;
+}
+
+namespace {
+
+/// A name's parts as written ("\\" a separator, empty and "." parts dropped, ".." kept as it is).
+std::vector<std::string> plain_parts(const std::string& name) {
+    std::vector<std::string> out;
+    std::string piece;
+    for (const char c : name) {
+        if (c == '/' || c == '\\') {
+            if (!piece.empty() && piece != ".") {
+                out.push_back(piece);
+            }
+            piece.clear();
+        } else {
+            piece += c;
+        }
+    }
+    if (!piece.empty() && piece != ".") {
+        out.push_back(piece);
+    }
+    return out;
+}
+
+bool starts_with(const std::vector<std::string>& parts, const std::vector<std::string>& prefix) {
+    return parts.size() >= prefix.size() && std::equal(prefix.begin(), prefix.end(), parts.begin());
+}
+
+}  // namespace
+
+std::optional<std::size_t> Impl::chosen_depth(const std::vector<std::string>& parts) {
+    if (archive_entries.empty()) {
+        return 0;
+    }
+    if (!chosen_made) {
+        chosen_made = true;
+        for (const std::string& e : archive_entries) {
+            std::vector<std::string> c;
+            if (check_entry_name(e, c) == NameCheck::Ok) {
+                chosen.push_back(std::move(c));
+            }
+        }
+    }
+    // the outermost chosen item that holds the entry: a file chosen with its folder lands once, in the folder
+    std::optional<std::size_t> depth;
+    for (const auto& c : chosen) {
+        if (starts_with(parts, c) && (!depth || c.size() - 1 < *depth)) {
+            depth = c.size() - 1;
+        }
+    }
+    return depth;
+}
+
+bool Impl::is_chosen(const std::string& name) {
+    if (archive_entries.empty()) {
+        return true;
+    }
+    std::vector<std::string> parts;
+    const NameCheck check = check_entry_name(name, parts);
+    if (check == NameCheck::Ok) {
+        return chosen_depth(parts).has_value();
+    }
+    if (check == NameCheck::IsRoot) {
+        return false;
+    }
+    // unsafe or invalid: chosen when its plain parts lie in a chosen item, so that prepare_entry reports it
+    const auto plain = plain_parts(name);
+    chosen_depth({});  // makes the chosen parts
+    return std::any_of(chosen.begin(), chosen.end(), [&plain](const auto& c) { return starts_with(plain, c); });
 }
 
 /// Where entry `name` goes below `root`, checked: nullopt when it was skipped (and reported) or was a folder (made).
@@ -487,6 +563,13 @@ std::optional<fs::path> Impl::prepare_entry(const fs::path& root, const std::str
         advance(0, 1);
         return std::nullopt;
     }
+    // chosen entries land as themselves: the folders above them in the archive are left out
+    const auto depth = chosen_depth(parts);
+    if (!depth) {
+        advance(0, 1);  // "a/../b": named inside a chosen folder, but it isn't there
+        return std::nullopt;
+    }
+    parts.erase(parts.begin(), parts.begin() + static_cast<std::ptrdiff_t>(*depth));
     fs::path dest = root;
     for (const auto& part : parts) {
         dest /= fs_util::from_utf8(part);
@@ -595,6 +678,9 @@ void Impl::unpack_zip(const fs::path& zip, const fs::path& root) {
             throw IoError("Cannot read this archive");
         }
         const std::string name = entry_name(*info);
+        if (!is_chosen(name)) {
+            continue;
+        }
         const std::int64_t declared = info->uncompressed_size;
         const std::int64_t mtime = static_cast<std::int64_t>(info->modified_date);
         const bool is_dir = mz_zip_reader_entry_is_dir(reader.get()) == MZ_OK ||
@@ -652,6 +738,9 @@ void Impl::unpack_libarchive(const std::vector<fs::path>& volumes, const fs::pat
             throw IoError(kEncrypted);  // nothing half-extracted: the temp folder goes
         }
         const std::string name = la_name(e, false);
+        if (!is_chosen(name)) {
+            continue;  // its data is skipped with the next header
+        }
         if (name.empty()) {
             add_error(archive_name + ": Skipped an entry whose name can't be read");
             advance(0, 1);
@@ -687,6 +776,12 @@ void Impl::unpack_libarchive(const std::vector<fs::path>& volumes, const fs::pat
             std::vector<std::string> parts;
             fs::path from = root;
             bool found = check_entry_name(target, parts) == NameCheck::Ok;
+            // its file was extracted where the choice put it (or not at all)
+            if (const auto depth = found ? chosen_depth(parts) : std::nullopt) {
+                parts.erase(parts.begin(), parts.begin() + static_cast<std::ptrdiff_t>(*depth));
+            } else {
+                found = false;
+            }
             for (const auto& part : parts) {
                 from /= fs_util::from_utf8(part);
             }
@@ -752,6 +847,35 @@ void Impl::extract(const fs::path& archive) {
             unpack_zip(archive, root);
         }
         std::vector<fs::path> top = sys::list_directory(tmp);
+        if (!archive_entries.empty() && kind == Kind::Extract) {
+            // chosen entries: each item lands in the target as itself
+            if (top.empty()) {
+                throw IoError("The chosen entries are not in this archive");
+            }
+            std::optional<fs::path> first;
+            for (const fs::path& item : top) {
+                fs::path out;
+                for (int attempt = 0;; ++attempt) {
+                    try {
+                        out = fs_util::unique_name(target_dir / item.filename(), false);
+                        sys::rename_noreplace(item, out);
+                        break;
+                    } catch (const IoError& e) {
+                        if (!e.is(std::errc::file_exists) || attempt >= 5) {
+                            throw;
+                        }
+                    }
+                }
+                if (!first) {
+                    first = out;
+                }
+            }
+            sys::remove_one(tmp);
+            placed = true;
+            const std::lock_guard lock(data_mu);
+            result = first;
+            return;
+        }
         fs::path out;
         for (int attempt = 0;; ++attempt) {
             try {
@@ -895,6 +1019,133 @@ archive_tree::Listing list_libarchive(const std::vector<fs::path>& volumes, bool
     return out;
 }
 
+/// Reads up to `limit` bytes through `read` (bytes into the buffer, 0 at the end, negative on damage); nullopt past
+/// `limit`.
+std::optional<std::vector<std::uint8_t>> read_bounded(std::size_t limit, const std::stop_token& stop,
+                                                      const std::function<std::int64_t(char*, std::size_t)>& read) {
+    std::vector<std::uint8_t> out;
+    std::vector<char> buffer(kBuffer);
+    for (;;) {
+        if (stop.stop_requested()) {
+            throw std::runtime_error("stopped");
+        }
+        const std::int64_t n = read(buffer.data(), buffer.size());
+        if (n == 0) {
+            return out;
+        }
+        if (out.size() + static_cast<std::size_t>(n) > limit) {
+            return std::nullopt;  // never more than the limit, whatever the header said
+        }
+        out.insert(out.end(), buffer.data(), buffer.data() + n);
+    }
+}
+
+std::optional<std::vector<std::uint8_t>> read_zip_entry(const fs::path& zip, const std::string& entry,
+                                                        std::size_t limit, const std::stop_token& stop) {
+    ZipReader reader;
+    const int32_t opened = reader.open(zip);
+    if (opened != MZ_OK) {
+        throw std::runtime_error("Cannot read this archive" + code_text(opened));
+    }
+    for (int32_t rc = mz_zip_reader_goto_first_entry(reader.get()); rc == MZ_OK;
+         rc = mz_zip_reader_goto_next_entry(reader.get())) {
+        if (stop.stop_requested()) {
+            throw std::runtime_error("stopped");
+        }
+        mz_zip_file* info = nullptr;
+        if (mz_zip_reader_entry_get_info(reader.get(), &info) != MZ_OK || info == nullptr) {
+            throw std::runtime_error("Cannot read this archive");
+        }
+        if (entry_name(*info) != entry) {
+            continue;
+        }
+        if (mz_zip_reader_entry_is_dir(reader.get()) == MZ_OK) {
+            throw std::runtime_error("it is a folder");
+        }
+        if (mz_zip_attrib_is_symlink(info->external_fa, info->version_madeby) == MZ_OK) {
+            throw std::runtime_error("it is a link");
+        }
+        if ((info->flag & MZ_ZIP_FLAG_ENCRYPTED) != 0) {
+            throw std::runtime_error("it is encrypted");
+        }
+        if (info->uncompressed_size < 0 || static_cast<std::uint64_t>(info->uncompressed_size) > limit) {
+            return std::nullopt;
+        }
+        if (mz_zip_reader_entry_open(reader.get()) != MZ_OK) {
+            throw std::runtime_error("Cannot open this entry");
+        }
+        std::optional<std::vector<std::uint8_t>> out;
+        try {
+            out = read_bounded(limit, stop, [&](char* buffer, std::size_t size) -> std::int64_t {
+                const int32_t n = mz_zip_reader_entry_read(reader.get(), buffer, static_cast<int32_t>(size));
+                if (n < 0) {
+                    throw std::runtime_error("The entry is damaged" + code_text(n));
+                }
+                return n;
+            });
+        } catch (...) {
+            mz_zip_reader_entry_close(reader.get());
+            throw;
+        }
+        mz_zip_reader_entry_close(reader.get());
+        return out;
+    }
+    throw std::runtime_error("The entry is not in this archive");
+}
+
+std::optional<std::vector<std::uint8_t>> read_libarchive_entry(const std::vector<fs::path>& volumes, bool tar,
+                                                               const std::string& entry, std::size_t limit,
+                                                               const std::stop_token& stop) {
+    [[maybe_unused]] const Utf8Names names;
+    LaReader reader(tar);
+    if (reader.open(volumes) != ARCHIVE_OK) {
+        throw std::runtime_error(read_failure(reader));
+    }
+    for (;;) {
+        if (stop.stop_requested()) {
+            throw std::runtime_error("stopped");
+        }
+        archive_entry* e = nullptr;
+        const int header = archive_read_next_header(reader.get(), &e);
+        if (header == ARCHIVE_EOF) {
+            break;
+        }
+        if (header < ARCHIVE_WARN) {
+            throw std::runtime_error(read_failure(reader));
+        }
+        if (la_name(e, false) != entry) {
+            continue;  // headers only: its data is skipped
+        }
+        const auto type = archive_entry_filetype(e);
+        if (type == AE_IFDIR) {
+            throw std::runtime_error("it is a folder");
+        }
+        if (type == AE_IFLNK || archive_entry_symlink(e) != nullptr || archive_entry_hardlink(e) != nullptr) {
+            throw std::runtime_error("it is a link");
+        }
+        if (type != AE_IFREG) {
+            throw std::runtime_error("it is a special file");
+        }
+        if (archive_entry_is_encrypted(e) != 0) {
+            throw std::runtime_error("it is encrypted");
+        }
+        if (archive_entry_size_is_set(e) != 0 &&
+            (archive_entry_size(e) < 0 || static_cast<std::uint64_t>(archive_entry_size(e)) > limit)) {
+            return std::nullopt;
+        }
+        return read_bounded(limit, stop, [&](char* buffer, std::size_t size) -> std::int64_t {
+            const la_ssize_t n = archive_read_data(reader.get(), buffer, size);
+            if (n < 0) {
+                throw std::runtime_error(archive_read_has_encrypted_entries(reader.get()) > 0
+                                             ? std::string("it is encrypted")
+                                             : "The entry is damaged: " + reader.error());
+            }
+            return static_cast<std::int64_t>(n);
+        });
+    }
+    throw std::runtime_error("The entry is not in this archive");
+}
+
 }  // namespace
 
 bool listable(std::string_view file_name) {
@@ -913,6 +1164,20 @@ archive_tree::Listing list(const fs::path& archive, std::size_t max_entries, con
     return list_libarchive(
         archive_formats::volumes(archive, [](const fs::path& p) { return sys::exists_nofollow(p); }), false,
         max_entries, stop);
+}
+
+std::optional<std::vector<std::uint8_t>> read_entry(const fs::path& archive, const std::string& entry,
+                                                    std::size_t limit, const std::stop_token& stop) {
+    const std::string lower = text::to_lower(fs_util::to_utf8(archive.filename()));
+    if (lower.ends_with(".jar") || archive_formats::of(archive) == archive_formats::Format::Zip) {
+        return read_zip_entry(archive, entry, limit, stop);
+    }
+    if (is_tar(lower)) {
+        return read_libarchive_entry({archive}, true, entry, limit, stop);
+    }
+    return read_libarchive_entry(
+        archive_formats::volumes(archive, [](const fs::path& p) { return sys::exists_nofollow(p); }), false, entry,
+        limit, stop);
 }
 
 }  // namespace archive_listing

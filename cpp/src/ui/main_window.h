@@ -143,6 +143,10 @@ public:
     /// Extracts an archive (zip, 7z, rar) next to itself and selects what came out: a folder named after it
     /// (`to_folder`), or its single top-level item as itself.
     void extract(const std::filesystem::path& archive, bool to_folder);
+    /// Extracts only `entries` (file and folder paths in the archive, as its preview lists them) into `target`, each
+    /// as itself, and selects what came out when the active tab shows `target` (the preview's archive browser).
+    void extract_entries(const std::filesystem::path& archive, const std::vector<std::string>& entries,
+                         const std::filesystem::path& target);
     /// "Copy path": the paths as text on the clipboard, one per line.
     void copy_paths(const std::vector<std::filesystem::path>& paths);
     void open_terminal(const std::filesystem::path& dir);

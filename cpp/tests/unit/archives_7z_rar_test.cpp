@@ -679,3 +679,213 @@ TEST_CASE("which archives the preview lists", "[ops][archives][listing]") {
         CHECK_FALSE(al::listable(name));
     }
 }
+
+// ---- the preview's archive browser: its tree, one entry read, chosen entries extracted (asked for 2026-12-11) ----
+
+TEST_CASE("an archive's tree: paths, stored names, implied folders, folders first", "[ops][archives][listing]") {
+    archive_tree::Listing l;
+    l.format = "ZIP";
+    l.items = {{"src/util/x.h", false, 1, {}, false, false},
+               {"b.txt", false, 2, {}, false, false},
+               {"src\\main.cpp", false, 8, {}, false, false},
+               {"docs/", true, {}, {}, false, false},
+               {"to-b", false, {}, {}, true, false}};
+    const archive_tree::Tree t = archive_tree::build(l);
+    CHECK(t.files == 4);
+    CHECK(t.folders == 3);  // src, src/util (implied) and docs
+    CHECK(t.summary == "ZIP archive · 4 files, 3 folders");  // the link has no size: no total
+    // the rows in order, with their paths
+    std::vector<std::string> rows;
+    std::vector<std::size_t> order;
+    for (std::size_t i = t.nodes[0].children.size(); i-- > 0;) {
+        order.push_back(t.nodes[0].children[i]);
+    }
+    while (!order.empty()) {
+        const auto n = order.back();
+        order.pop_back();
+        rows.push_back(t.nodes[n].path);
+        for (std::size_t i = t.nodes[n].children.size(); i-- > 0;) {
+            order.push_back(t.nodes[n].children[i]);
+        }
+    }
+    CHECK(rows == std::vector<std::string>{"docs", "src", "src/util", "src/util/x.h", "src/main.cpp", "b.txt", "to-b"});
+    const auto find = [&t](const std::string& path) -> const archive_tree::Node& {
+        for (const auto& n : t.nodes) {
+            if (n.path == path) {
+                return n;
+            }
+        }
+        FAIL("no node " << path);
+        return t.nodes[0];
+    };
+    CHECK(find("src/main.cpp").entry == "src\\main.cpp");  // read by the name as stored
+    CHECK(find("src/main.cpp").size == 8);
+    CHECK(find("src/util").entry.empty());                  // implied by x.h only
+    CHECK(find("src/util").directory);
+    CHECK(find("docs").entry == "docs/");
+    CHECK(find("to-b").link);
+    CHECK(t.nodes[find("src/util/x.h").parent].path == "src/util");
+}
+
+TEST_CASE("one entry of a ZIP, 7z or tar.gz is read for the preview, bounded", "[ops][archives][listing]") {
+    OpFixture f;
+    const std::stop_token none;
+    write_file(f.dst / "a.zip", build_zip({{"docs/readme.txt", "hello"}, {"docs/", ""}, {"big.bin", std::string(5000, 'x')}}));
+    write_file(f.dst / "b.7z", seven_zip({folder("d"), file("d/one.txt", "one"), symlink_entry("link", "d/one.txt")}));
+    write_file(f.dst / "c.tar.gz", tar_gz({{"t/two.txt", "22"}}));
+
+    const auto text = [](const std::optional<std::vector<std::uint8_t>>& b) {
+        REQUIRE(b.has_value());
+        return std::string(b->begin(), b->end());
+    };
+    CHECK(text(al::read_entry(f.dst / "a.zip", "docs/readme.txt", 1000, none)) == "hello");
+    CHECK(text(al::read_entry(f.dst / "b.7z", "d/one.txt", 1000, none)) == "one");
+    CHECK(text(al::read_entry(f.dst / "c.tar.gz", "t/two.txt", 1000, none)) == "22");
+
+    // never past the limit, whatever the header says
+    CHECK_FALSE(al::read_entry(f.dst / "a.zip", "big.bin", 4999, none).has_value());
+    CHECK(al::read_entry(f.dst / "a.zip", "big.bin", 5000, none)->size() == 5000);
+    write_file(f.dst / "lies.zip", build_zip({{"small.txt", std::string(3000, 'y'), false, 0, 10}}));
+    CHECK_FALSE(al::read_entry(f.dst / "lies.zip", "small.txt", 100, none).has_value());
+
+    // what has no content of its own, or isn't there, says why
+    CHECK_THROWS_AS(al::read_entry(f.dst / "a.zip", "docs/", 1000, none), std::runtime_error);
+    CHECK_THROWS_AS(al::read_entry(f.dst / "a.zip", "missing.txt", 1000, none), std::runtime_error);
+    CHECK_THROWS_AS(al::read_entry(f.dst / "b.7z", "link", 1000, none), std::runtime_error);
+    CHECK_THROWS_AS(al::read_entry(f.dst / "b.7z", "d", 1000, none), std::runtime_error);
+    write_file(f.dst / "junk.7z", "not an archive");
+    CHECK_THROWS_AS(al::read_entry(f.dst / "junk.7z", "x", 1000, none), std::runtime_error);
+    std::stop_source stopped;
+    stopped.request_stop();
+    CHECK_THROWS_AS(al::read_entry(f.dst / "a.zip", "docs/readme.txt", 1000, stopped.get_token()), std::runtime_error);
+    f.check_no_temp_files();
+}
+
+TEST_CASE("chosen entries are extracted as themselves, without the folders above them", "[ops][archives][chosen]") {
+    OpFixture f;
+    write_file(f.src / "pack.zip", build_zip({{"proj/docs/readme.txt", "hello"},
+                                              {"proj/docs/sub/a.txt", "a"},
+                                              {"proj/top.txt", "top"},
+                                              {"other.txt", "o"}}));
+    write_file(f.src / "pack.7z", seven_zip({folder("proj"), folder("proj/docs"), file("proj/docs/readme.txt", "hello"),
+                                             file("proj/docs/sub/a.txt", "a"), file("proj/top.txt", "top"),
+                                             file("other.txt", "o")}));
+    for (const char* name : {"pack.zip", "pack.7z"}) {
+        INFO(name);
+        const fs::path out = f.make(std::string("out-") + name);
+        const auto run = [&](std::vector<std::string> entries, Kind kind = Kind::Extract) {
+            FileOperation op(kind, {f.src / name}, out, f.fail);
+            op.set_archive_entries(std::move(entries));
+            op.run();
+            return op.handle();
+        };
+        // a folder: it and everything in it
+        const Handle folder = run({"proj/docs"});
+        INFO(joined(folder.errors()) << folder.failure());
+        CHECK(folder.state() == State::Succeeded);
+        CHECK(folder.errors().empty());
+        REQUIRE(folder.result().has_value());
+        CHECK(*folder.result() == out / "docs");
+        CHECK(tree(out) == "docs,docs/readme.txt,docs/sub,docs/sub/a.txt");
+        CHECK(read_file(out / "docs/sub/a.txt") == "a");
+        // a file deep down lands alone; a second one of the same name never replaces the first
+        const Handle one = run({"proj/docs/sub/a.txt"});
+        CHECK(one.state() == State::Succeeded);
+        CHECK(*one.result() == out / "a.txt");
+        const Handle again = run({"proj/docs/sub/a.txt"});
+        REQUIRE(again.result().has_value());
+        CHECK(*again.result() != out / "a.txt");
+        CHECK(read_file(*again.result()) == "a");
+        // several items, a file inside a chosen folder only once (in its folder)
+        fs::remove_all(out);
+        fs::create_directory(out);
+        const Handle several = run({"proj/top.txt", "other.txt", "proj/docs", "proj/docs/readme.txt"});
+        CHECK(several.errors().empty());
+        CHECK(tree(out) == "docs,docs/readme.txt,docs/sub,docs/sub/a.txt,other.txt,top.txt");
+        // to a folder named after the archive
+        fs::remove_all(out);
+        fs::create_directory(out);
+        const Handle to_folder = run({"proj/top.txt"}, Kind::ExtractToFolder);
+        CHECK(*to_folder.result() == out / "pack");
+        CHECK(tree(out) == "pack,pack/top.txt");
+    }
+    f.check_no_temp_files();
+    f.check_no_unexpected_conflict();
+}
+
+TEST_CASE("extracting chosen entries counts only them, and fails cleanly", "[ops][archives][chosen]") {
+    OpFixture f;
+    write_file(f.src / "pack.zip", build_zip({{"small.txt", "s"}, {"big.bin", std::string(2'000'000, 'b')}}));
+    // the free space check: only the chosen entry's size counts
+    {
+        FileOperation op(Kind::Extract, {f.src / "pack.zip"}, f.dst, f.fail);
+        op.set_archive_entries({"small.txt"});
+        op.set_free_space([](const fs::path&) { return std::optional<std::uint64_t>(1'000'000); });
+        op.run();
+        CHECK(op.handle().state() == State::Succeeded);
+        CHECK(op.handle().progress().items_total == 1);
+        CHECK(tree(f.dst) == "small.txt");
+    }
+    // positive control: the big one doesn't fit
+    {
+        FileOperation op(Kind::Extract, {f.src / "pack.zip"}, f.dst, f.fail);
+        op.set_archive_entries({"big.bin"});
+        op.set_free_space([](const fs::path&) { return std::optional<std::uint64_t>(1'000'000); });
+        op.run();
+        CHECK(op.handle().failure().find("Not enough free space") != std::string::npos);
+        CHECK(tree(f.dst) == "small.txt");
+    }
+    // nothing chosen is in the archive: reported, nothing left behind
+    {
+        FileOperation op(Kind::Extract, {f.src / "pack.zip"}, f.dst, f.fail);
+        op.set_archive_entries({"missing.txt"});
+        op.run();
+        INFO(joined(op.handle().errors()));
+        REQUIRE(op.handle().errors().size() == 1);
+        CHECK(op.handle().errors()[0].find("not in this archive") != std::string::npos);
+        CHECK_FALSE(op.handle().result().has_value());
+    }
+    // a damaged entry in the choice: nothing of the choice is placed, the archive stays
+    write_file(f.src / "lies.zip", build_zip({{"d/ok.txt", "ok"}, {"d/bad.txt", std::string(3000, 'y'), false, 0, 10}}));
+    {
+        FileOperation op(Kind::Extract, {f.src / "lies.zip"}, f.dst, f.fail);
+        op.set_archive_entries({"d"});
+        op.run();
+        CHECK(op.handle().errors().size() == 1);
+        CHECK_FALSE(fs::exists(f.dst / "d"));
+    }
+    // an entry that leaves the target inside a chosen folder is skipped and reported, never written
+    write_file(f.src / "evil.7z", seven_zip({file("d/ok.txt", "ok"), file("d/../../escaped.txt", "x")}));
+    {
+        FileOperation op(Kind::Extract, {f.src / "evil.7z"}, f.dst, f.fail);
+        op.set_archive_entries({"d"});
+        op.run();
+        INFO(joined(op.handle().errors()));
+        CHECK(op.handle().errors().size() == 1);
+        CHECK(read_file(f.dst / "d/ok.txt") == "ok");
+        CHECK_FALSE(fs::exists(f.base / "escaped.txt"));
+        CHECK_FALSE(fs::exists(f.dst.parent_path() / "escaped.txt"));
+    }
+    CHECK(read_file(f.src / "pack.zip").size() > 0);
+    f.check_no_temp_files();
+}
+
+TEST_CASE("a hard link among chosen RAR entries becomes a copy of its chosen file", "[ops][archives][chosen][links]") {
+    OpFixture f;
+    copy_in("rar/rar5-hardlink.rar", f.src);
+    FileOperation op(Kind::Extract, {f.src / "rar5-hardlink.rar"}, f.dst, f.fail);
+    op.set_archive_entries({"hardlink.txt", "file.txt"});
+    op.run();
+    INFO(joined(op.handle().errors()));
+    CHECK(op.handle().errors().empty());
+    CHECK(tree(f.dst) == "file.txt,hardlink.txt");
+    CHECK(read_file(f.dst / "hardlink.txt") == read_file(f.dst / "file.txt"));
+    // the link alone: its file isn't extracted, so it is reported
+    const fs::path alone = f.make("alone");
+    FileOperation op2(Kind::Extract, {f.src / "rar5-hardlink.rar"}, alone, f.fail);
+    op2.set_archive_entries({"hardlink.txt"});
+    op2.run();
+    CHECK(op2.handle().errors().size() >= 1);
+    CHECK_FALSE(fs::exists(alone / "hardlink.txt"));
+    f.check_no_temp_files();
+}

@@ -39,8 +39,9 @@ public:
 
     /// Builds and starts an operation (Trash uses the services' backend). `target` is empty for
     /// Delete and Trash.
+    /// `configure` (may be empty) sets the operation up before it starts (the entries of an archive to extract).
     ops::Handle run(ops::Kind kind, std::vector<std::filesystem::path> sources, std::filesystem::path target,
-                    Done on_done);
+                    Done on_done, const std::function<void(ops::FileOperation&)>& configure = nullptr);
     /// Starts an already built operation (tests pass one with their own seams).
     ops::Handle start(ops::FileOperation& op, Done on_done);
 

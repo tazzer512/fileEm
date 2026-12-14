@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/archive_tree.h"
 #include "core/jobs.h"
 #include "core/preview_lines.h"
 #include "core/text_check.h"
@@ -40,6 +41,7 @@ struct Language;
 namespace fileem::ui {
 
 class ImageCanvas;
+class ArchiveView;
 class TextHighlighter;
 class ModelView;
 class VideoView;
@@ -70,7 +72,8 @@ class PreviewPane : public QWidget {
 public:
     /// Markdown: a Markdown file shown rendered (its text is still text(); the button switches to Text).
     /// Audio: a music file playing, with its tags and the visualiser.
-    enum class Content { Message, Image, Video, Audio, Pdf, Text, Model3d, Markdown };
+    /// Archive: an archive's tree of folders and files (ArchiveView), its selected file previewed below it.
+    enum class Content { Message, Image, Video, Audio, Pdf, Text, Model3d, Markdown, Archive };
 
     explicit PreviewPane(QWidget* parent = nullptr);
     /// Cancels the check and format jobs (their results would come to a pane that is gone).
@@ -82,6 +85,10 @@ public:
     bool docked() const { return docked_; }
 
     void show_message(const QString& message);
+    /// An archive's folders and files to walk through (see ArchiveView::set_tree); text() gives `text`.
+    void show_archive(std::shared_ptr<const archive_tree::Tree> tree, const QString& text,
+                      const QString& extract_why_not);
+    ArchiveView* archive_view() const { return archive_view_; }
     /// Shows a picture fitted to the pane (never enlarged).
     void show_image(const QImage& image);
     /// Shows text at the size the last text was read at.
@@ -347,6 +354,7 @@ private:
     QScrollArea* scroll_ = nullptr;
     ImageCanvas* canvas_ = nullptr;
     QPlainTextEdit* text_ = nullptr;
+    ArchiveView* archive_view_ = nullptr;
     VideoView* video_ = nullptr;
     AudioView* audio_ = nullptr;
     ModelView* model_view_ = nullptr;

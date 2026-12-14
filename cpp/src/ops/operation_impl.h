@@ -48,6 +48,7 @@ struct Impl {
     std::function<bool(const fs::path&)> root_check;
     std::function<void(const fs::path&)> before_listing;  // test seam (FileOperation::set_before_listing)
     std::function<void(const Progress&)> listener;
+    std::vector<std::string> archive_entries;  // FileOperation::set_archive_entries; empty: the whole archive
 
     // ---- shared state ----
     mutable std::mutex mu;  // state, flags, the pause wait
@@ -160,6 +161,15 @@ struct Impl {
     void extract(const fs::path& archive);
     void unpack_zip(const fs::path& zip, const fs::path& root);
     void unpack_libarchive(const std::vector<fs::path>& volumes, const fs::path& root, const std::string& archive_name);
+    /// The chosen entries (archive_entries) as checked name parts, made once.
+    std::vector<std::vector<std::string>> chosen;
+    bool chosen_made = false;
+    /// Whether entry `name` is extracted: always without a choice; else when it lies in a chosen entry (a name that
+    /// isn't a safe path counts by its plain parts, so that prepare_entry reports it).
+    bool is_chosen(const std::string& name);
+    /// With a choice: how many leading parts of an entry's checked `parts` to leave out (the chosen item's own
+    /// folders), or nullopt when it lies in no chosen entry. 0 without a choice.
+    std::optional<std::size_t> chosen_depth(const std::vector<std::string>& parts);
     std::optional<fs::path> prepare_entry(const fs::path& root, const std::string& archive_name,
                                           const std::string& name, bool is_dir);
     std::int64_t write_entry(const fs::path& dest, const std::string& name, std::int64_t declared,

@@ -1,3 +1,4 @@
+#include "ui/archive_view.h"
 #include "ui/preview_pane.h"
 
 #include <QApplication>
@@ -272,6 +273,8 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
     stack_->addWidget(scroll_);
     stack_->addWidget(text_);
     stack_->addWidget(markdown_view_);
+    archive_view_ = new ArchiveView(stack_);
+    stack_->addWidget(archive_view_);
     pdf_ = new QPdfDocument(this);
     pdf_view_ = new QPdfView(stack_);
     pdf_view_->setObjectName(QStringLiteral("preview-pdf"));
@@ -838,6 +841,15 @@ void PreviewPane::show_message(const QString& message) {
     rotation_ = 0;
     set_info({}, {});
     set_tools_enabled(false);
+}
+
+void PreviewPane::show_archive(std::shared_ptr<const archive_tree::Tree> tree, const QString& text,
+                               const QString& extract_why_not) {
+    show_message(QString());
+    message_->clear();
+    content_ = Content::Archive;
+    archive_view_->set_tree(std::move(tree), text, extract_why_not);
+    stack_->setCurrentWidget(archive_view_);
 }
 
 void PreviewPane::show_image(const QImage& image) {
@@ -1776,6 +1788,9 @@ void PreviewPane::refresh_matches() {
 }
 
 void PreviewPane::reset_text_file() {
+    if (archive_view_ != nullptr) {
+        archive_view_->clear();  // an archive's tree goes with whatever shows next (show_archive fills it again)
+    }
     const bool was_editing = editing_;
     editing_ = false;
     saving_text_ = false;
@@ -1827,6 +1842,9 @@ void PreviewPane::hideEvent(QHideEvent* event) {
 }
 
 QString PreviewPane::text() const {
+    if (content_ == Content::Archive) {
+        return archive_view_->text();
+    }
     return content_ == Content::Text || content_ == Content::Markdown ? text_->toPlainText() : QString();
 }
 

@@ -4,20 +4,11 @@
 
 #include <algorithm>
 #include <map>
-#include <memory>
 #include <utility>
 
 namespace fileem::archive_tree {
 
 namespace {
-
-struct Node {
-    std::string name;
-    bool directory = false;
-    const Item* item = nullptr;  // the entry itself; nullptr for a folder only implied by its contents
-    std::vector<std::unique_ptr<Node>> children;
-    std::map<std::string, Node*> by_name;
-};
 
 /// "a\\b/./c/" -> {"a", "b", "c"}; empty pieces and "." dropped.
 std::vector<std::string> split(const std::string& path) {
@@ -49,10 +40,12 @@ std::size_t width(const std::string& s) {
 
 }  // namespace
 
-std::string to_text(const Listing& listing) {
-    Node root;
-    root.directory = true;
-    std::size_t files = 0, folders = 0;
+Tree build(const Listing& listing) {
+    Tree tree;
+    tree.nodes.emplace_back();
+    tree.nodes[0].directory = true;
+    // (parent, name) -> the first node of that name; a file and a folder of one name are two rows
+    std::map<std::pair<std::size_t, std::string>, std::size_t> by_name;
     std::int64_t total = 0;
     bool total_known = true;
     for (const Item& item : listing.items) {
@@ -60,33 +53,41 @@ std::string to_text(const Listing& listing) {
         if (parts.empty()) {
             continue;
         }
-        Node* at = &root;
+        std::size_t at = 0;
         for (std::size_t i = 0; i < parts.size(); ++i) {
             const bool last = i + 1 == parts.size();
             const bool dir = !last || item.directory;
-            auto it = at->by_name.find(parts[i]);
-            if (it == at->by_name.end() || it->second->directory != dir) {
-                auto node = std::make_unique<Node>();
-                node->name = parts[i];
-                node->directory = dir;
-                Node* raw = node.get();
-                at->children.push_back(std::move(node));
-                if (it == at->by_name.end()) {
-                    at->by_name.emplace(parts[i], raw);
+            const auto it = by_name.find({at, parts[i]});
+            if (it == by_name.end() || tree.nodes[it->second].directory != dir) {
+                Node node;
+                node.name = parts[i];
+                node.path = at == 0 ? parts[i] : tree.nodes[at].path + "/" + parts[i];
+                node.directory = dir;
+                node.parent = at;
+                const std::size_t index = tree.nodes.size();
+                tree.nodes.push_back(std::move(node));
+                tree.nodes[at].children.push_back(index);
+                if (it == by_name.end()) {
+                    by_name.emplace(std::pair{at, parts[i]}, index);
                 }
                 if (dir) {
-                    ++folders;
+                    ++tree.folders;
                 }
-                at = raw;
+                at = index;
             } else {
                 at = it->second;
             }
             if (last) {
-                at->item = &item;
+                Node& n = tree.nodes[at];
+                n.entry = item.path;
+                n.size = item.size;
+                n.modified = item.modified;
+                n.link = item.link;
+                n.encrypted = item.encrypted;
             }
         }
         if (!item.directory) {
-            ++files;
+            ++tree.files;
             if (item.size) {
                 total += *item.size;
             } else {
@@ -94,64 +95,70 @@ std::string to_text(const Listing& listing) {
             }
         }
     }
+    for (Node& n : tree.nodes) {
+        std::sort(n.children.begin(), n.children.end(), [&tree](std::size_t a, std::size_t b) {
+            const Node& x = tree.nodes[a];
+            const Node& y = tree.nodes[b];
+            if (x.directory != y.directory) {
+                return x.directory;
+            }
+            return natural_order::compare(x.name, y.name) < 0;
+        });
+    }
+    tree.summary = listing.format + " archive · " + formats::count(static_cast<std::int64_t>(tree.files)) +
+                   (tree.files == 1 ? " file, " : " files, ") +
+                   formats::count(static_cast<std::int64_t>(tree.folders)) +
+                   (tree.folders == 1 ? " folder" : " folders");
+    if (tree.files > 0 && total_known) {
+        tree.summary += " · " + formats::size(total);
+    }
+    if (listing.truncated) {
+        tree.summary += " (only the first " + formats::count(static_cast<std::int64_t>(listing.items.size())) +
+                        " entries)";
+    }
+    return tree;
+}
 
+std::string to_text(const Listing& listing) {
+    const Tree tree = build(listing);
     // the lines in tree order, without recursion: a stack of (node, depth), children pushed in reverse
     struct Line {
         std::string name, size, date;
     };
     std::vector<Line> lines;
-    std::vector<std::pair<const Node*, std::size_t>> stack;
-    auto push_children = [&stack](const Node& n, std::size_t depth) {
-        std::vector<const Node*> kids;
-        kids.reserve(n.children.size());
-        for (const auto& c : n.children) {
-            kids.push_back(c.get());
-        }
-        std::sort(kids.begin(), kids.end(), [](const Node* a, const Node* b) {
-            if (a->directory != b->directory) {
-                return a->directory;
-            }
-            return natural_order::compare(a->name, b->name) < 0;
-        });
+    std::vector<std::pair<std::size_t, std::size_t>> stack;
+    auto push_children = [&stack, &tree](std::size_t n, std::size_t depth) {
+        const auto& kids = tree.nodes[n].children;
         for (auto it = kids.rbegin(); it != kids.rend(); ++it) {
             stack.emplace_back(*it, depth);
         }
     };
-    push_children(root, 0);
+    push_children(0, 0);
     while (!stack.empty()) {
-        const auto [node, depth] = stack.back();
+        const auto [index, depth] = stack.back();
         stack.pop_back();
+        const Node& node = tree.nodes[index];
         Line l;
-        l.name = std::string(depth * 2, ' ') + node->name + (node->directory ? "/" : "");
-        if (node->item != nullptr) {
-            if (node->item->link) {
+        l.name = std::string(depth * 2, ' ') + node.name + (node.directory ? "/" : "");
+        if (!node.entry.empty()) {
+            if (node.link) {
                 l.name += " (link)";
             }
-            if (node->item->encrypted) {
+            if (node.encrypted) {
                 l.name += " (encrypted)";
             }
-            if (!node->directory && !node->item->link && node->item->size) {
-                l.size = formats::size(*node->item->size);
+            if (!node.directory && !node.link && node.size) {
+                l.size = formats::size(*node.size);
             }
-            l.date = formats::date(node->item->modified);
+            l.date = formats::date(node.modified);
         }
         lines.push_back(std::move(l));
-        if (node->directory) {
-            push_children(*node, depth + 1);
+        if (node.directory) {
+            push_children(index, depth + 1);
         }
     }
 
-    std::string out = listing.format + " archive · " + formats::count(static_cast<std::int64_t>(files)) +
-                      (files == 1 ? " file, " : " files, ") + formats::count(static_cast<std::int64_t>(folders)) +
-                      (folders == 1 ? " folder" : " folders");
-    if (files > 0 && total_known) {
-        out += " · " + formats::size(total);
-    }
-    if (listing.truncated) {
-        out += " (only the first " + formats::count(static_cast<std::int64_t>(listing.items.size())) +
-               " entries)";
-    }
-    out += "\n\n";
+    std::string out = tree.summary + "\n\n";
     if (lines.empty()) {
         out += "(empty)\n";
         return out;

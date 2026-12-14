@@ -28,6 +28,35 @@ struct Listing {
     bool truncated = false;  // more entries than were read
 };
 
+/// One row of the archive's tree: an entry, or a folder only implied by the names below it.
+struct Node {
+    std::string name;
+    /// Its folders and name joined by '/' ("docs/readme.txt"): what extracting it takes.
+    std::string path;
+    /// The name stored in the archive, to read the entry by; empty for a folder only implied.
+    std::string entry;
+    bool directory = false;
+    std::optional<std::int64_t> size;
+    std::optional<FileTime> modified;
+    bool link = false;
+    bool encrypted = false;
+    std::size_t parent = 0;
+    /// Folders first, then files, in natural order.
+    std::vector<std::size_t> children;
+};
+
+struct Tree {
+    /// nodes[0] is the archive itself (no name), the parent of the top-level rows.
+    std::vector<Node> nodes;
+    std::size_t files = 0;
+    std::size_t folders = 0;
+    /// "ZIP archive · 3 files, 1 folder · 1.20 KB", with "(only the first N entries)" when truncated.
+    std::string summary;
+};
+
+/// The listing as a tree (no recursion per folder level).
+Tree build(const Listing& listing);
+
 /// The listing as text: a summary line ("ZIP archive · 3 files, 1 folder · 1.20 KB"), an empty line, then the tree,
 /// two spaces of indent per level, folders ending in "/", sizes and dates in columns (aligned in a fixed-width font).
 std::string to_text(const Listing& listing);

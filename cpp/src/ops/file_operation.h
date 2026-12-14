@@ -196,6 +196,11 @@ public:
     /// Called by Delete with each folder it is about to list, after it checked that it is a folder (tests
     /// swap the folder for a link there).
     void set_before_listing(std::function<void(const std::filesystem::path&)> hook);
+    /// Extract and ExtractToFolder: unpack only these entries of the archive, each a file or folder path as the
+    /// preview's listing gives it ("docs/readme.txt", "docs"; a folder brings everything below it). Extract puts each
+    /// chosen item into the target as itself, without the folders above it in the archive (asked for 2026-12-11);
+    /// ExtractToFolder puts them into a folder named after the archive. Entries outside them are left alone.
+    void set_archive_entries(std::vector<std::string> entries);
     /// Called on the worker thread after every progress change.
     void set_progress_listener(std::function<void(const Progress&)> listener);
 

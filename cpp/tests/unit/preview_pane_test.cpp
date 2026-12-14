@@ -20,6 +20,8 @@
 #include <QMenu>
 #include <QComboBox>
 #include <QTest>
+#include <QTreeWidget>
+#include <QBuffer>
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QPushButton>
@@ -34,7 +36,9 @@
 #include <cmath>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <cstdio>
 #include <fstream>
+#include <iterator>
 #include <thread>
 
 #include "../fixtures/fixtures_qt.h"
@@ -45,6 +49,7 @@
 #include "core/session.h"
 #include "qt_app.h"
 #include "temp_dir.h"
+#include "ui/archive_view.h"
 #include "ui/dialogs.h"
 #include "ui/explorer_side.h"
 #include "ui/themes.h"
@@ -762,7 +767,8 @@ TEST_CASE("a certificate shows its details, with its text a click away", "[ui][q
     CHECK(f.pane().button(QStringLiteral("preview-edit"))->isEnabled());
 }
 
-// Asked for 2026-12-08: an archive shows its folders and files, read-only; one that can't be read says why.
+// Asked for 2026-12-08: an archive shows its folders and files; one that can't be read says why. Since 2026-12-11 as
+// a tree to walk through (its text form is still the pane's text).
 TEST_CASE("an archive shows the folders and files in it", "[ui][qt][preview][listing]") {
     Fixture f;
     write_bytes(f.dir / "pack.zip", fixtures::zip_store({{"docs/readme.txt", fixtures::text("hello")},
@@ -772,17 +778,212 @@ TEST_CASE("an archive shows the folders and files in it", "[ui][qt][preview][lis
     f.on();
     f.select("pack.zip");
     REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("ZIP archive")); }));
-    CHECK(f.pane().content() == PreviewPane::Content::Text);
+    CHECK(f.pane().content() == PreviewPane::Content::Archive);
     const QString text = f.pane().text();
     CHECK(text.startsWith(QStringLiteral("ZIP archive · 2 files, 1 folder · 8 bytes\n\ndocs/\n  readme.txt  5 bytes")));
     CHECK(text.contains(QStringLiteral("\ntop.txt       3 bytes")));
-    QToolButton* edit = f.pane().button(QStringLiteral("preview-edit"));
-    CHECK_FALSE(edit->isEnabled());
-    CHECK(edit->toolTip() == QStringLiteral("An archive's list of files can't be edited."));
+    ui::ArchiveView* view = f.pane().archive_view();
+    REQUIRE(view->isVisibleTo(&f.pane()));
+    QTreeWidget* tree = view->tree_widget();
+    REQUIRE(tree->topLevelItemCount() == 2);
+    CHECK(tree->topLevelItem(0)->text(0) == QStringLiteral("docs"));
+    CHECK(tree->topLevelItem(0)->child(0)->text(0) == QStringLiteral("readme.txt"));
+    CHECK(tree->topLevelItem(0)->child(0)->text(1) == QStringLiteral("5 bytes"));
+    CHECK(tree->topLevelItem(1)->text(0) == QStringLiteral("top.txt"));
+    CHECK(view->findChild<QLabel*>(QStringLiteral("archive-summary"))->text() ==
+          QStringLiteral("ZIP archive · 2 files, 1 folder · 8 bytes"));
     CHECK_FALSE(f.pane().button(QStringLiteral("preview-format"))->isVisibleTo(&f.pane()));
 
     f.select("junk.7z");
     REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Message; }));
+    CHECK(view->tree_widget()->topLevelItemCount() == 0);  // the tree went with it
+}
+
+namespace {
+
+fixtures::Bytes png(int w, int h) {
+    QImage image(w, h, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return fixtures::Bytes(bytes.begin(), bytes.end());
+}
+
+std::string read_text(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+}
+
+/// A plain tar archive (ustar) holding one file.
+fixtures::Bytes ustar(const std::string& name, const std::string& content) {
+    fixtures::Bytes out(512, 0);
+    const auto put = [&out](std::size_t at, const std::string& v) { std::copy(v.begin(), v.end(), out.begin() + at); };
+    char octal[16];
+    put(0, name);
+    put(100, "0000644");
+    put(108, "0000000");
+    put(116, "0000000");
+    std::snprintf(octal, sizeof octal, "%011o", static_cast<unsigned>(content.size()));
+    put(124, octal);
+    put(136, "14000000000");
+    out[156] = '0';
+    put(257, "ustar");
+    put(263, "00");
+    std::fill(out.begin() + 148, out.begin() + 156, ' ');
+    unsigned sum = 0;
+    for (const auto b : out) {
+        sum += b;
+    }
+    std::snprintf(octal, sizeof octal, "%06o", sum);
+    put(148, octal);
+    out[154] = 0;
+    fixtures::Bytes data(content.begin(), content.end());
+    data.resize((content.size() + 511) / 512 * 512, 0);
+    out.insert(out.end(), data.begin(), data.end());
+    out.resize(out.size() + 1024, 0);
+    return out;
+}
+
+QAction* menu_action(QMenu& menu, const char* id) {
+    for (QAction* a : menu.actions()) {
+        if (a->objectName() == QLatin1String(id)) {
+            return a;
+        }
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+// Asked for 2026-12-11: walk through an archive, preview a file in it, extract files and folders from it.
+TEST_CASE("a file selected in an archive's tree is previewed below it", "[ui][qt][preview][listing]") {
+    Fixture f;
+    fixtures::Bytes binary{0, 1, 2, 0, 0, 3};
+    write_bytes(f.dir / "pack.zip", fixtures::zip_store({{"docs/readme.txt", fixtures::text("hello")},
+                                                        {"pic/dot.png", png(3, 2)},
+                                                        {"data.bin", binary}}));
+    f.start();
+    f.on();
+    f.select("pack.zip");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Archive; }));
+    ui::ArchiveView* view = f.pane().archive_view();
+    CHECK(view->entry_message() == QStringLiteral("Select a file to preview it."));
+
+    REQUIRE(view->select_path("docs/readme.txt"));
+    REQUIRE(wait_for([&] { return view->entry_text() == QStringLiteral("hello"); }));
+    CHECK_FALSE(f.preview().loading_entry());
+
+    REQUIRE(view->select_path("pic/dot.png"));
+    REQUIRE(wait_for([&] { return view->shows_entry_image(); }));
+    CHECK(view->entry_image_size() == QSize(3, 2));
+
+    REQUIRE(view->select_path("data.bin"));
+    REQUIRE(wait_for([&] { return view->entry_message().contains(QStringLiteral("no preview")); }));
+    CHECK(view->entry_message().startsWith(QStringLiteral("data.bin\n6 bytes")));
+
+    REQUIRE(view->select_path("docs"));  // a folder: its name and how much is in it
+    REQUIRE(wait_for([&] { return view->entry_message() == QStringLiteral("docs\nFolder · 1 item"); }));
+
+    // files picked quickly one after another: the last one shows, never a read that comes back later
+    REQUIRE(view->select_path("docs/readme.txt"));
+    REQUIRE(wait_for([&] { return view->entry_text() == QStringLiteral("hello"); }));
+    REQUIRE(view->select_path("pic/dot.png"));
+    REQUIRE(view->select_path("data.bin"));
+    REQUIRE(wait_for([&] { return !f.preview().loading_entry(); }));
+    CHECK(view->entry_message().contains(QStringLiteral("no preview")));
+    CHECK_FALSE(view->shows_entry_image());
+}
+
+TEST_CASE("the archive tree's menu extracts the selected files and folders", "[ui][qt][preview][listing][chosen]") {
+    Fixture f;
+    write_bytes(f.dir / "pack.zip", fixtures::zip_store({{"proj/docs/readme.txt", fixtures::text("hello")},
+                                                        {"proj/top.txt", fixtures::text("top")}}));
+    write_bytes(f.dir / "pack.tar", ustar("a.txt", "abc"));
+    f.start();
+    f.on();
+    f.select("pack.zip");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Archive; }));
+    ui::ArchiveView* view = f.pane().archive_view();
+
+    // Extract here: next to the archive, as itself, and selected in the list
+    REQUIRE(view->select_path("proj/docs/readme.txt"));
+    {
+        const auto menu = view->make_menu();
+        QAction* here = menu_action(*menu, "archive-extract-here");
+        REQUIRE(here != nullptr);
+        REQUIRE(here->isEnabled());
+        here->trigger();
+    }
+    REQUIRE(wait_for([&] { return fs::exists(f.dir / "readme.txt"); }));
+    CHECK(read_text(f.dir / "readme.txt") == "hello");
+    CHECK_FALSE(fs::exists(f.dir / "proj"));
+    REQUIRE(wait_for([&] { return f.window->operations().running_count() == 0; }));
+
+    // Extract to…: a folder named in the dialog, made when it isn't there yet
+    REQUIRE(view->select_path("proj/docs"));
+    QDialog* dialog = nullptr;
+    {
+        const auto menu = view->make_menu();
+        menu_action(*menu, "archive-extract-to")->trigger();
+    }
+    for (QWidget* w : QApplication::topLevelWidgets()) {
+        if (auto* d = qobject_cast<QDialog*>(w); d != nullptr && d->isVisible()) {
+            dialog = d;
+        }
+    }
+    REQUIRE(dialog != nullptr);
+    // on the window the pane is in (the preview's own here; the main window while docked)
+    REQUIRE(dialog->parentWidget() != nullptr);
+    CHECK(dialog->parentWidget()->window() == f.pane().window());
+    auto* editor = dialog->findChild<QLineEdit*>(QStringLiteral("dialog-editor"));
+    REQUIRE(editor != nullptr);
+    CHECK(editor->text().toStdString() == f.dir.string());  // starts at the archive's folder
+    editor->setText(QString::fromStdString((f.dir / "out" / "here").string()));
+    dialog->findChild<QPushButton*>(QStringLiteral("dialog-ok"))->click();
+    REQUIRE(wait_for([&] { return fs::exists(f.dir / "out" / "here" / "docs" / "readme.txt"); }));
+    CHECK(read_text(f.dir / "out" / "here" / "docs" / "readme.txt") == "hello");
+    CHECK_FALSE(fs::exists(f.dir / "out" / "here" / "top.txt"));
+    REQUIRE(wait_for([&] { return f.window->operations().running_count() == 0; }));
+
+    // a tar archive is listed, but Extract doesn't take tar: the commands say so
+    // (the list reloads after an extraction, which may drop a selection made meanwhile: select until it sticks)
+    f.wait_idle();
+    REQUIRE(wait_for([&] {
+        f.select("pack.tar");
+        return f.pane().text().startsWith(QStringLiteral("tar archive"));
+    }));
+    INFO(f.pane().text().toStdString());
+    REQUIRE(view->select_path("a.txt"));
+    REQUIRE(wait_for([&] { return view->entry_text() == QStringLiteral("abc"); }));  // previewed all the same
+    const auto menu = view->make_menu();
+    QAction* here = menu_action(*menu, "archive-extract-here");
+    CHECK_FALSE(here->isEnabled());
+    CHECK(here->toolTip() == QStringLiteral("Only ZIP, 7z and RAR archives can be extracted"));
+    CHECK_FALSE(menu_action(*menu, "archive-extract-to")->isEnabled());
+
+    // docked, the folder is asked for on the main window (the preview's own window is hidden then)
+    f.preview().set_docked(true);
+    REQUIRE(wait_for([&] {
+        f.select("pack.zip");
+        return f.pane().text().startsWith(QStringLiteral("ZIP archive"));
+    }));
+    REQUIRE(view->select_path("proj/top.txt"));
+    {
+        const auto again = view->make_menu();
+        menu_action(*again, "archive-extract-to")->trigger();
+    }
+    QDialog* docked_dialog = nullptr;
+    for (QWidget* w : QApplication::topLevelWidgets()) {
+        if (auto* d = qobject_cast<QDialog*>(w); d != nullptr && d->isVisible()) {
+            docked_dialog = d;
+        }
+    }
+    REQUIRE(docked_dialog != nullptr);
+    REQUIRE(docked_dialog->parentWidget() != nullptr);
+    CHECK(docked_dialog->parentWidget()->window() == f.window.get());
+    docked_dialog->findChild<QPushButton*>(QStringLiteral("dialog-cancel"))->click();
 }
 
 // Asked for 2026-12-08: PowerPoint and Excel files show as rich text too, read-only.

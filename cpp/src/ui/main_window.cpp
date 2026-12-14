@@ -197,6 +197,8 @@ MainWindow::MainWindow(std::unique_ptr<Session> session, QWidget* parent) : QMai
         QKeyEvent copy(e->type(), e->key(), e->modifiers(), e->text(), e->isAutoRepeat(), e->count());
         return QCoreApplication::sendEvent(view, &copy);
     };
+    host.extract_entries = [this](const fs::path& archive, const std::vector<std::string>& entries,
+                                  const fs::path& target) { extract_entries(archive, entries, target); };
     preview_ = std::make_unique<PreviewWindow>(*services_, this, std::move(host));
     connect(preview_.get(), &PreviewWindow::enabled_changed, this, [this](bool on) {
         if (QAction* a = toolbar_action(QStringLiteral("preview"))) {
@@ -1618,6 +1620,23 @@ void MainWindow::extract(const fs::path& archive, bool to_folder) {
                           show_created(dir, *op.result());
                       }
                   });
+}
+
+void MainWindow::extract_entries(const fs::path& archive, const std::vector<std::string>& entries,
+                                 const fs::path& target) {
+    if (entries.empty() || target.empty()) {
+        return;
+    }
+    auto handle = std::make_shared<ops::Handle>();
+    *handle = operations_->run(
+        ops::Kind::Extract, {archive}, target,
+        [this, handle, target](const std::set<fs::path>& dirs) {
+            refresh_dirs(dirs);
+            if (handle->valid() && handle->state() == ops::State::Succeeded && handle->result()) {
+                show_created(target, *handle->result());
+            }
+        },
+        [entries](ops::FileOperation& op) { op.set_archive_entries(entries); });
 }
 
 void MainWindow::copy_paths(const std::vector<fs::path>& paths) {

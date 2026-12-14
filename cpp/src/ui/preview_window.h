@@ -37,6 +37,10 @@ public:
         std::function<void()> focus_main;
         /// A key pressed in the preview window that isn't the preview's own: the file list gets it. True when taken.
         std::function<bool(QKeyEvent*)> forward_key;
+        /// Extract these entries (paths in the archive) of `archive` into the folder `target`, with progress.
+        std::function<void(const std::filesystem::path& archive, const std::vector<std::string>& entries,
+                           const std::filesystem::path& target)>
+            extract_entries;
     };
 
     /// `owner` is only looked at (its icon, where the window first opens); the window is a top-level one of its
@@ -82,6 +86,8 @@ public:
     bool settling() const { return settle_.isActive(); }
     /// Whether a turned picture is being saved.
     bool saving() const { return saving_; }
+    /// Whether the selected entry of a shown archive is still being read.
+    bool loading_entry() const { return entry_loading_; }
 
 signals:
     void enabled_changed(bool on);
@@ -113,6 +119,10 @@ private:
     void show_video_info();
     void show_audio_info();
     void save_frame();
+    /// Previews the archive entry `node` of the shown archive's tree below it (nullopt: nothing selected).
+    void load_entry(std::optional<std::size_t> node);
+    /// Extracts the shown archive's `paths` next to it, or (`choose`) into a folder asked for.
+    void extract_entries(const std::vector<std::string>& paths, bool choose);
     static bool same(const std::optional<FileEntry>& a, const std::optional<FileEntry>& b);
 
     Services& services_;
@@ -140,6 +150,10 @@ private:
     JobHandle save_text_;
     std::string loaded_text_;  // the shown text file's text as read (what a quick edit must find on disk)
     JobHandle more_;            // the next piece of a long text
+    JobHandle entry_load_;      // the archive entry previewed below the archive's tree
+    Generation entry_generation_;
+    bool entry_loading_ = false;
+    JobHandle target_job_;      // "Extract to…": the folder checked (and made) off the UI thread
     std::uint64_t more_from_ = 0;  // where the file goes on after loaded_text_
     bool more_latin1_ = false;
     bool more_lossy_ = false;      // a piece had bytes that aren't UTF-8

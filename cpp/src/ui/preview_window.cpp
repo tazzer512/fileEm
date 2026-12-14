@@ -32,6 +32,7 @@
 #include "core/office_docs.h"
 #include "core/outlook_msg.h"
 #include "core/text.h"
+#include "ops/archive_formats.h"
 #include "ops/archive_listing.h"
 #include "ops/zip_entries.h"
 #include "core/preview_lines.h"
@@ -45,6 +46,7 @@
 #include "img/tracker.h"
 #include "ops/io_error.h"
 #include "ops/rewrite.h"
+#include "ui/archive_view.h"
 #include "ui/dialogs.h"
 #include "ui/keep_above.h"
 #include "ui/qt_text.h"
@@ -88,7 +90,20 @@ struct Loaded {
     bool certificate = false;  // `html` is a certificate's details
     std::unique_ptr<tracker::Module> module;  // a tracker module, parsed; why_not says why not
     std::unique_ptr<sid::Tune> tune;          // a C64 SID tune, parsed; why_not says why not
+    std::shared_ptr<const archive_tree::Tree> archive;  // an archive's folders and files (its text is `text`)
 };
+
+/// A file inside an archive, read for the preview below the archive's tree.
+struct EntryLoaded {
+    QImage image;
+    std::optional<std::string> text;
+    std::string message;  // when neither: why it shows no content
+};
+
+/// The most of an archive entry read to preview it.
+constexpr std::size_t kMaxEntryBytes = 32u * 1024 * 1024;
+/// A picture in an archive is shown at most this many pixels wide or high.
+constexpr int kEntryPictureSide = 2048;
 
 /// What an Office document is called in messages: "A Word document", "A PowerPoint presentation", "An Excel workbook".
 std::string office_name(const std::string& extension) {
@@ -320,6 +335,8 @@ PreviewWindow::PreviewWindow(Services& services, QWidget* owner, DockHost host)
     connect(pane_, &PreviewPane::save_frame_clicked, this, &PreviewWindow::save_frame);
     connect(pane_, &PreviewPane::text_save_clicked, this, &PreviewWindow::save_text);
     // an edit ended: follow the selection again (it may have moved while the edited file stayed)
+    connect(pane_->archive_view(), &ArchiveView::entry_selected, this, &PreviewWindow::load_entry);
+    connect(pane_->archive_view(), &ArchiveView::extract_requested, this, &PreviewWindow::extract_entries);
     connect(pane_, &PreviewPane::edit_ended, this, [this] {
         if (enabled_ && !same(wanted_, shown_)) {
             settle_.start();
@@ -537,6 +554,10 @@ void PreviewWindow::select(const std::optional<FileEntry>& entry) {
 void PreviewWindow::stop_loading() {
     load_.cancel();
     load_ = JobHandle();
+    entry_load_.cancel();
+    entry_load_ = JobHandle();
+    entry_generation_.next();
+    entry_loading_ = false;
     more_.cancel();
     more_ = JobHandle();
 }
@@ -735,6 +756,7 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
             } else if (archive) {
                 const auto listing = ops::archive_listing::list(path, ops::archive_listing::MAX_ENTRIES, stop);
                 out.text = preview::Text{archive_tree::to_text(listing), false};
+                out.archive = std::make_shared<const archive_tree::Tree>(archive_tree::build(listing));
             } else if (model3d) {
                 load_model3d(path, gpu, stop, out);
             } else if (word) {
@@ -806,6 +828,12 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                     pane_->set_info(qstr(loaded.info.summary), qt_rows(loaded.info));
                     pane_->set_save_possible(false, QStringLiteral("A view of a 3D model can't be saved turned"));
                 }
+            } else if (archive && loaded.archive && loaded.text) {
+                // the tree to walk through; a file selected in it previews below it, the menu extracts
+                pane_->show_archive(loaded.archive, qstr(loaded.text->content),
+                                    ops::archive_formats::extractable(e.path())
+                                        ? QString()
+                                        : QStringLiteral("Only ZIP, 7z and RAR archives can be extracted"));
             } else if (mail && !loaded.text) {
                 show_info(e, "Cannot read this Outlook message.");
             } else if (pdf) {
@@ -874,6 +902,148 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                 loading_ = false;
                 show_info(e, "Cannot read this file: " + error);
             }
+        });
+}
+
+// ---- an archive's entries ----
+
+void PreviewWindow::load_entry(std::optional<std::size_t> node) {
+    entry_load_.cancel();
+    entry_load_ = JobHandle();
+    entry_loading_ = false;
+    const auto gen = entry_generation_.next();
+    ArchiveView* view = pane_->archive_view();
+    const auto tree = view->tree();
+    if (!node || !tree || *node >= tree->nodes.size() || !shown_ || kind_ != preview::Kind::Archive) {
+        view->show_entry_message(QStringLiteral("Select a file to preview it."));
+        return;
+    }
+    const archive_tree::Node& n = tree->nodes[*node];
+    const std::string size = n.size ? formats::size(*n.size) : std::string();
+    if (n.entry.empty() || n.directory) {
+        const std::size_t count = n.children.size();
+        view->show_entry_message(qstr(n.name + "\nFolder · " + formats::count(static_cast<std::int64_t>(count)) +
+                                      (count == 1 ? " item" : " items")));
+        return;
+    }
+    if (n.link) {
+        view->show_entry_message(qstr(n.name + "\nA link: it has no content of its own to show."));
+        return;
+    }
+    if (n.encrypted) {
+        view->show_entry_message(qstr(n.name + "\nEncrypted: fileEm can't open password-protected entries."));
+        return;
+    }
+    if (n.size && *n.size > static_cast<std::int64_t>(kMaxEntryBytes)) {
+        view->show_entry_message(qstr(n.name + "\n" + size + ": too big to preview inside the archive."));
+        return;
+    }
+    view->show_entry_message(QStringLiteral("Loading…"));
+    entry_loading_ = true;
+    // the job copies what it needs: never this window
+    const fs::path archive = shown_->path();
+    const std::string entry = n.entry;
+    const std::string name = n.name;
+    const auto dot = name.rfind('.');
+    const std::string extension = dot == std::string::npos || dot == 0 ? std::string() : text::to_lower(name.substr(dot + 1));
+    entry_load_ = services_.jobs.io(
+        [archive, entry, name, extension](std::stop_token stop) -> EntryLoaded {
+            EntryLoaded out;
+            const auto bytes = ops::archive_listing::read_entry(archive, entry, kMaxEntryBytes, stop);
+            if (!bytes) {
+                out.message = name + "\nToo big to preview inside the archive.";
+                return out;
+            }
+            if (preview::kind_of(extension, false) == preview::Kind::Image) {
+                QImage image;
+                if (image.loadFromData(bytes->data(), static_cast<int>(bytes->size()))) {
+                    if (image.width() > kEntryPictureSide || image.height() > kEntryPictureSide) {
+                        image = image.scaled(kEntryPictureSide, kEntryPictureSide, Qt::KeepAspectRatio,
+                                             Qt::SmoothTransformation);
+                    }
+                    out.image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+                    return out;
+                }
+            }
+            const std::span<const std::uint8_t> data(*bytes);
+            if (preview::looks_binary(data)) {
+                out.message = name + "\n" + formats::size(static_cast<std::int64_t>(bytes->size())) +
+                              " · no preview for this kind of file.";
+                return out;
+            }
+            const bool cut = data.size() > preview::MAX_TEXT_BYTES;
+            std::string text = preview::decode(data.first(std::min(data.size(), preview::MAX_TEXT_BYTES)), cut);
+            if (cut) {
+                text += pv::truncated_note();
+            }
+            out.text = std::move(text);
+            return out;
+        },
+        [this, gen](EntryLoaded loaded) {
+            if (!entry_generation_.is_current(gen)) {
+                return;
+            }
+            entry_loading_ = false;
+            ArchiveView* v = pane_->archive_view();
+            if (!loaded.image.isNull()) {
+                v->show_entry_image(loaded.image);
+            } else if (loaded.text) {
+                v->show_entry_text(qstr(*loaded.text));
+            } else {
+                v->show_entry_message(qstr(loaded.message));
+            }
+        },
+        [this, gen, name](const std::string& error) {
+            if (entry_generation_.is_current(gen)) {
+                entry_loading_ = false;
+                pane_->archive_view()->show_entry_message(qstr(name + "\nCannot read it: " + error));
+            }
+        });
+}
+
+void PreviewWindow::extract_entries(const std::vector<std::string>& paths, bool choose) {
+    if (!shown_ || kind_ != preview::Kind::Archive || paths.empty() || !host_.extract_entries) {
+        return;
+    }
+    const fs::path archive = shown_->path();
+    if (!choose) {
+        host_.extract_entries(archive, paths, archive.parent_path());
+        return;
+    }
+    // the window the pane is in: the main window while docked (this window is hidden then)
+    QWidget* owner = pane_->window();
+    const std::string what = paths.size() == 1 ? "\"" + paths.front() + "\"" : std::to_string(paths.size()) + " items";
+    dialogs::ask_target(
+        owner, "Extract", "Extract " + what + " to:", fs_util::to_utf8(archive.parent_path()),
+        [this, owner = QPointer<QWidget>(owner), archive, paths](const std::string& typed) {
+            const fs::path target = fs_util::from_utf8(typed);
+            if (!target.is_absolute()) {
+                dialogs::error(owner, "Extract", "Name the folder with its whole path:\n" + typed);
+                return;
+            }
+            // checked, and made when it isn't there yet, in a job: the folder may be on a mount that hangs
+            target_job_ = services_.jobs.io(
+                [target](std::stop_token) {
+                    std::error_code ec;
+                    if (!fs::is_directory(target, ec)) {
+                        fs::create_directories(target, ec);
+                        if (ec) {
+                            return ec.message();
+                        }
+                    }
+                    return std::string();
+                },
+                [this, owner, archive, paths, target](const std::string& problem) {
+                    if (!problem.empty()) {
+                        dialogs::error(owner, "Extract",
+                                       "Cannot make the folder " + fs_util::to_utf8(target) + ":\n" + problem);
+                    } else if (host_.extract_entries) {
+                        host_.extract_entries(archive, paths, target);
+                    }
+                },
+                [owner, target](const std::string& error) {
+                    dialogs::error(owner, "Extract", "Cannot open the folder " + fs_util::to_utf8(target) + ":\n" + error);
+                });
         });
 }
 

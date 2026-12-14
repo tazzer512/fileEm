@@ -8,6 +8,7 @@ add_library(fileem_ui STATIC
     progress_window.cpp
     audio_view.cpp
     module_player.cpp
+    archive_view.cpp
     preview_pane.cpp
     video_view.cpp
     model_view.cpp

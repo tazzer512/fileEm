@@ -1165,6 +1165,9 @@ void FileOperation::set_free_space(FreeSpace probe) {
 void FileOperation::set_root_check(std::function<bool(const fs::path&)> check) {
     impl_->root_check = std::move(check);
 }
+void FileOperation::set_archive_entries(std::vector<std::string> entries) {
+    impl_->archive_entries = std::move(entries);
+}
 void FileOperation::set_before_listing(std::function<void(const fs::path&)> hook) {
     impl_->before_listing = std::move(hook);
 }
