@@ -23,6 +23,13 @@ target_compile_options(fuzz_documents PRIVATE -fsanitize=fuzzer-no-link)
 target_link_options(fuzz_documents PRIVATE -fsanitize=fuzzer,address,undefined)
 fileem_warnings(fuzz_documents)
 
+# compiled Java classes, STL / OBJ models, files as text or raw (2026-12-22)
+add_executable(fuzz_preview_files fuzz_preview_files.cpp)
+target_link_libraries(fuzz_preview_files PRIVATE fileem_core)
+target_compile_options(fuzz_preview_files PRIVATE -fsanitize=fuzzer-no-link)
+target_link_options(fuzz_preview_files PRIVATE -fsanitize=fuzzer,address,undefined)
+fileem_warnings(fuzz_preview_files)
+
 add_executable(fuzz_seeds make_seeds.cpp)
 target_link_libraries(fuzz_seeds PRIVATE fileem_fixtures)
 fileem_warnings(fuzz_seeds)

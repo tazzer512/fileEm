@@ -103,6 +103,9 @@ private:
     void place_next_to_owner();
     void remember_geometry();
     void load(const std::optional<FileEntry>& entry);
+    /// Shows the shown file (or the archive entry shown below its archive's tree) as `view` until another is selected.
+    void show_as(preview::ViewAs view);
+    void show_entry_as(preview::ViewAs view);
     void stop_loading();
     /// The rest of a long text, read piece by piece after its start shows and added as it comes.
     void read_next_piece(std::uint64_t gen);
@@ -120,7 +123,7 @@ private:
     void show_audio_info();
     void save_frame();
     /// Previews the archive entry `node` of the shown archive's tree below it (nullopt: nothing selected).
-    void load_entry(std::optional<std::size_t> node);
+    void load_entry(std::optional<std::size_t> node, preview::ViewAs view = preview::ViewAs::Auto);
     /// Extracts the shown archive's `paths` next to it, or (`choose`) into a folder asked for.
     void extract_entries(const std::vector<std::string>& paths, bool choose);
     static bool same(const std::optional<FileEntry>& a, const std::optional<FileEntry>& b);
@@ -143,6 +146,9 @@ private:
     std::optional<FileEntry> wanted_;
     std::optional<FileEntry> shown_;
     std::optional<preview::Kind> kind_;
+    preview::ViewAs view_as_ = preview::ViewAs::Auto;  // the user's choice for view_as_path_
+    std::filesystem::path view_as_path_;
+    std::optional<std::size_t> entry_node_;  // the archive entry shown
     Generation generation_;
     JobHandle load_;
     JobHandle save_;

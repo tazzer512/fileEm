@@ -31,6 +31,7 @@
 #include "core/archive_tree.h"
 #include "core/jobs.h"
 #include "core/preview_lines.h"
+#include "core/preview_text.h"
 #include "core/text_check.h"
 #include "ui/mdi.h"
 
@@ -178,6 +179,15 @@ public:
     /// The colour of the character at `column` of `line` (invalid: the normal text colour). For tests.
     QColor colour_at(int line, int column) const;
 
+    // ---- "Show as" (asked for 2026-12-22): the same file as text, raw, JSON, ... ----
+    /// The file can be shown in other ways and is now shown as `current`: the button at the bottom offers them, and under
+    /// a message two buttons do ("Show as text", "Show raw"). Off again with whatever shows next. `java`: decompiled
+    /// Java is one of the ways.
+    void set_view_as(preview::ViewAs current, bool offered, bool java = false);
+    preview::ViewAs view_as() const { return view_as_; }
+    /// The button's menu, built for the state now (also for tests).
+    QMenu* view_as_menu();
+
     // ---- the quick edit ----
     /// Whether the shown text file can be edited; `why_not` is the edit button's tooltip when it can't.
     void set_editable(bool editable, const QString& why_not = {});
@@ -287,6 +297,8 @@ public:
     QSize canvas_size() const;
 
 signals:
+    /// The user wants the file shown as `view` (the window loads it again that way).
+    void view_as_chosen(preview::ViewAs view);
     void dock_clicked();
     void close_clicked();
     /// Save, with the quarter turns clockwise (1-3) to keep.
@@ -351,6 +363,12 @@ private:
     QToolButton* close_ = nullptr;
     QStackedWidget* stack_ = nullptr;
     QLabel* message_ = nullptr;
+    QWidget* message_page_ = nullptr;   // the message and the buttons under it
+    QWidget* message_offer_ = nullptr;
+    QToolButton* view_as_button_ = nullptr;
+    preview::ViewAs view_as_ = preview::ViewAs::Auto;
+    bool view_as_offered_ = false;
+    bool view_as_java_ = false;
     QScrollArea* scroll_ = nullptr;
     ImageCanvas* canvas_ = nullptr;
     QPlainTextEdit* text_ = nullptr;

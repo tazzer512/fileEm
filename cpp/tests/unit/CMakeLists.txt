@@ -39,6 +39,9 @@ add_executable(fileem_unit_tests
     docx_test.cpp
     office_docs_test.cpp
     x509_test.cpp
+    iwork_test.cpp
+    java_decompiler_test.cpp
+    mesh_files_test.cpp
     properties_test.cpp
     psd_reader_test.cpp
     raw_reader_test.cpp

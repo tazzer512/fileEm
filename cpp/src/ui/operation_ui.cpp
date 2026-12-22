@@ -12,13 +12,28 @@
 #include "core/formats.h"
 #include "core/fs_util.h"
 #include "ui/dialogs.h"
+#include "ui/icon_label.h"
 #include "ui/keep_above.h"
+#include "ui/wayland_parent.h"
 #include "ui/progress_window.h"
 #include "ui/qt_text.h"
 
 namespace fileem::ui {
 
 namespace fs = std::filesystem;
+
+mdi::Name operation_icon(ops::Kind kind) {
+    switch (kind) {
+        case ops::Kind::Copy: return "mdi2c-content-copy";
+        case ops::Kind::Move: return "mdi2f-file-move";
+        case ops::Kind::Delete: return "mdi2d-delete-forever";
+        case ops::Kind::Trash: return "mdi2d-delete";
+        case ops::Kind::Compress: return "mdi2a-archive-arrow-down-outline";
+        case ops::Kind::Extract:
+        case ops::Kind::ExtractToFolder: return "mdi2a-archive-arrow-up-outline";
+    }
+    return "mdi2c-content-copy";
+}
 
 std::string operation_title(ops::Kind kind, const std::vector<fs::path>& sources, const fs::path& target) {
     const std::string what = sources.size() == 1 ? "\"" + fs_util::display_name(sources[0]) + "\""
@@ -182,8 +197,9 @@ void OperationUi::show_row(Entry& e) {
     if (!window_) {
         window_ = std::make_unique<ProgressWindow>(owner_ != nullptr ? owner_->windowIcon() : QIcon());
         new KeepAbove(owner_, window_.get());
+        new WaylandParent(owner_, window_.get());  // where raising does nothing
     }
-    window_->add_row(e.id, e.title, e.handle);
+    window_->add_row(e.id, e.title, e.handle, operation_icon(e.handle.kind()));
 }
 
 int OperationUi::row_id(const ops::Handle& handle) const {
@@ -274,12 +290,13 @@ void OperationUi::finish(const Entry& e) {
     }
     const std::vector<std::string> errors = e.handle.errors();
     if (e.handle.state() == ops::State::Failed) {
-        dialogs::error(owner_, e.title, e.handle.failure());
+        set_dialog_icon(dialogs::error(owner_, e.title, e.handle.failure()), operation_icon(e.handle.kind()));
     } else if (!errors.empty()) {
-        dialogs::error_list(owner_, e.title,
+        QDialog* d = dialogs::error_list(owner_, e.title,
                             errors.size() == 1 ? "1 item could not be processed."
                                                : std::to_string(errors.size()) + " items could not be processed.",
                             errors);
+        set_dialog_icon(d, operation_icon(e.handle.kind()));
     }
 }
 

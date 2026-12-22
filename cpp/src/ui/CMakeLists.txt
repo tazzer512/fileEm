@@ -21,7 +21,9 @@ add_library(fileem_ui STATIC
     bookmarks_window.cpp
     context_menu.cpp
     explorer_side.cpp
+    icon_label.cpp
     keep_above.cpp
+    wayland_parent.cpp
     file_grid.cpp
     file_list_model.cpp
     file_tab.cpp
@@ -44,18 +46,20 @@ target_link_libraries(fileem_ui PUBLIC fileem_platform fileem_img_qt fileem_img 
 fileem_warnings(fileem_ui)
 
 # fileEm's title bar on Wayland (ui/wayland_decoration): a Qt Wayland decoration plugin built into the app as a static
-# plugin, Linux only, when Qt's WaylandClient (its private part) and the Wayland client headers are there.
+# plugin, Linux only, when Qt's WaylandClient (its private part) and libwayland-client with its headers are there (Qt's
+# WaylandClient loads that library anyway). ui/wayland_parent uses the same.
 if(UNIX AND NOT APPLE)
     find_package(Qt6 QUIET COMPONENTS WaylandClient)
     if(Qt6_VERSION VERSION_GREATER_EQUAL 6.9)
         find_package(Qt6 QUIET COMPONENTS WaylandClientPrivate)
     endif()
     find_path(FILEEM_WAYLAND_CLIENT_INCLUDE wayland-client.h)
-    if(TARGET Qt6::WaylandClientPrivate AND FILEEM_WAYLAND_CLIENT_INCLUDE)
+    find_library(FILEEM_WAYLAND_CLIENT_LIBRARY wayland-client)
+    if(TARGET Qt6::WaylandClientPrivate AND FILEEM_WAYLAND_CLIENT_INCLUDE AND FILEEM_WAYLAND_CLIENT_LIBRARY)
         target_sources(fileem_ui PRIVATE wayland_decoration.cpp)
         # the moc output included in it exports the plugin as a static one (Q_IMPORT_PLUGIN in app_setup.cpp)
         set_source_files_properties(wayland_decoration.cpp PROPERTIES COMPILE_DEFINITIONS QT_STATICPLUGIN)
-        target_link_libraries(fileem_ui PRIVATE Qt6::WaylandClientPrivate)
+        target_link_libraries(fileem_ui PRIVATE Qt6::WaylandClientPrivate ${FILEEM_WAYLAND_CLIENT_LIBRARY})
         target_compile_definitions(fileem_ui PUBLIC FILEEM_WAYLAND_DECORATION=1)
         message(STATUS "Wayland title bar: built in")
     else()

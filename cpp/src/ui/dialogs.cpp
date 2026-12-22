@@ -12,6 +12,7 @@
 #include <QVBoxLayout>
 
 #include "core/fs_util.h"
+#include "ui/mdi.h"
 #include "ui/qt_text.h"
 #include "ui/themes.h"
 
@@ -275,6 +276,8 @@ QDialog* move_or_copy(QWidget* owner, const std::string& what, const std::filesy
     QPushButton* move = add_button(box, QStringLiteral("Move"), "dialog-move", QDialogButtonBox::AcceptRole);
     move->setDefault(true);
     QPushButton* copy = add_button(box, QStringLiteral("Copy"), "dialog-copy", QDialogButtonBox::ActionRole);
+    move->setIcon(mdi::icon("mdi2f-file-move"));
+    copy->setIcon(mdi::icon("mdi2c-content-copy"));
     QPushButton* cancel = add_button(box, QStringLiteral("Cancel"), "dialog-cancel", QDialogButtonBox::RejectRole);
     layout->addWidget(box);
     QObject::connect(cancel, &QPushButton::clicked, d, &QDialog::reject);

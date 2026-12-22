@@ -18,10 +18,14 @@ add_library(fileem_core STATIC
     file_types.cpp
     formats.cpp
     fs_util.cpp
+    java_class.cpp
+    java_code.cpp
+    java_decompiler.cpp
     jobs.cpp
     list_status.cpp
     listing.cpp
     marquee.cpp
+    mesh_files.cpp
     model3mf.cpp
     orbit_camera.cpp
     measure.cpp
@@ -38,6 +42,7 @@ add_library(fileem_core STATIC
     base64.cpp
     docx.cpp
     office_docs.cpp
+    iwork.cpp
     recent_files.cpp
     preview_zoom.cpp
     progress_line.cpp

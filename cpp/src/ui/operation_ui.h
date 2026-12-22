@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "ui/mdi.h"
 #include "ops/file_operation.h"
 #include "ui/services.h"
 
@@ -95,6 +96,9 @@ private:
     int next_id_ = 1;
     QTimer cancel_timer_;
 };
+
+/// The operation's icon, in its progress row and its dialogs: copy, move, trash, delete, compress, extract.
+mdi::Name operation_icon(ops::Kind kind);
 
 /// The title of an operation: "Copying "a.txt" to /x", "Moving 3 items to Trash" ...
 std::string operation_title(ops::Kind kind, const std::vector<std::filesystem::path>& sources,

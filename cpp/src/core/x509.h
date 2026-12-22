@@ -51,7 +51,8 @@ struct Decoded {
     bool truncated = false;                 // more than MAX_CERTIFICATES
 };
 
-/// A whole file: PEM blocks (text) or one DER certificate. nullopt when it holds no certificate.
+/// A whole file: PEM blocks (text, UTF-16 too), Base64 without the BEGIN and END lines, one DER certificate, or a
+/// PKCS #7 collection of them (.p7b, some .cer files). nullopt when it holds no certificate.
 std::optional<Decoded> decode_file(std::span<const std::uint8_t> bytes);
 
 /// The details as plain text (labels and values in columns) and as HTML (a table per certificate); `now` (seconds
@@ -59,7 +60,7 @@ std::optional<Decoded> decode_file(std::span<const std::uint8_t> bytes);
 std::string to_text(const Decoded& decoded, std::int64_t now);
 std::string to_html(const Decoded& decoded, std::int64_t now);
 
-/// Certificate files by extension (lower case): pem, crt, cer, der, cert, ca-bundle.
+/// Certificate files by extension (lower case): pem, crt, cer, der, cert, ca-bundle, p7b, p7c.
 bool is_certificate_file(std::string_view extension);
 
 /// "2026-03-01 12:00:00 UTC".

@@ -294,6 +294,8 @@ tool's, none is built), because xz refuses it under `-fsanitize`, which had brok
 PowerPoint or Excel package (the input split at NUL bytes into the parts the reader asks for) or the archive tree's
 text): it found one bug, fixed with a regression test in `office_docs_test` — a sheet cell closed after its row wrote
 through the row that had ended (a null map); then 1,816,815 runs in 300 s, nothing more.
+`fuzz_preview_files` (2026-12-22; the first byte picks compiled classes, STL, OBJ, Pages or Numbers messages, `index.xml`
+or a file as text and raw) ran 98,813 inputs in two processes of 75 seconds: no findings.
 
 ## Drag & drop and the selection box (M10)
 
@@ -402,7 +404,8 @@ versions exist for M9's menus: `new_file_in`, `duplicate`, `delete_paths`, `rena
 - `ui/operation_ui`: `OperationUi::run(kind, sources, target, on_done)` starts the operation on its own thread and
   registers it; a 30 ms timer polls the handles (finished: folders touched = target + the sources' parents go to
   `on_done`, then failures and per-item errors show as dialogs; 350 ms old: a row). `rows_shown()` says whether any
-  operation ever got a row. `MainWindow::busy()` includes running operations, so the driver's `wait_idle` waits for them.
+  operation ever got a row. `operation_icon(kind)` is the operation's icon, in its row and in its dialogs (`ui/icon_label`,
+  `set_dialog_icon`). `MainWindow::busy()` includes running operations, so the driver's `wait_idle` waits for them.
 - `Services` holds the Trash `Backend` (default `system_backend()`) and the OS clipboard + `FileClipboard`. The driver
   replaces the Trash with one the system "doesn't have" (Delete then asks to delete permanently) and scenarios put in
   a `TestTrash` with `Given a test trash`; the clipboard is Qt's offscreen one in tests.
@@ -740,8 +743,9 @@ Showing the window hands the activation back to the main window and keys pressed
   with a Word icon) and plain text (cells split by tabs) for the text view, find and the line filter. Read-only;
   bounded (`MAX_PART_BYTES` per part, `MAX_TEXT_BYTES` of text, then truncated).
 - **Certificates (asked for 2026-12-08)**: `preview::Kind::Certificate` (chosen by the window:
-  `x509::is_certificate_file`, `pem crt cer der cert ca-bundle`). The load job reads the file (up to 8 MB) and
-  `core/x509::decode_file` takes its PEM blocks (`core/base64`, any number: a chain) or one DER certificate and decodes
+  `x509::is_certificate_file`, `pem crt cer der cert ca-bundle p7b p7c`). The load job reads the file (up to 8 MB) and
+  `core/x509::decode_file` takes its PEM blocks (`core/base64`, any number: a chain; UTF-16 text too), Base64 without the BEGIN and END lines, one DER certificate or
+  a PKCS #7 collection of them, and decodes
   them with a small bounded DER reader of its own (no OpenSSL): common name, subject, issuer (self-signed marked),
   validity in UTC with "valid, 84 days left" / "expired 3 days ago", serial, alternative names, key algorithm and size
   (RSA modulus bits, EC curve), signature algorithm, CA and path length, key usage, extended key usage, version and the
@@ -776,7 +780,9 @@ Showing the window hands the activation back to the main window and keys pressed
   (`Impl::is_chosen`; the free-space check too), drops the folders above the chosen item (`chosen_depth`, also for a
   RAR hard link's file) and places each top-level item of the temp folder on its own (unique names, never merging);
   ExtractToFolder keeps the folder named after the archive. Tar is listed and previewed but not extracted (the menu is
-  disabled with the reason). Tests: `archives_7z_rar_test` ("[chosen]": placement, free space, nothing chosen in the
+  disabled with the reason). Every row has a box to tick (a folder's stands for all in it): the bar under the tree says
+  how much is ticked, and its buttons extract the ticked rows, else the selected ones (`chosen_paths`; 2026-12-22). Size and
+  Modified are aligned columns as wide as their texts. Tests: `archives_7z_rar_test` ("[chosen]": placement, free space, nothing chosen in the
   archive, a damaged entry, zip-slip inside a chosen folder, hard links), `preview_pane_test`.
 - **PowerPoint and Excel (asked for 2026-12-08)**: also `preview::Kind::Office` (`pptx pptm ppsx ppsm potx
   potm`, `xlsx xlsm xltx xltm`; not the old binary formats). `core/office_docs` shares the XML pull reader with
@@ -787,6 +793,33 @@ Showing the window hands the activation back to the main window and keys pressed
   phonetic hints), inline strings, booleans, and numbers as written (no number formats, so dates show as serials).
   Bounded: `MAX_SLIDES`, `MAX_SHEETS`, `MAX_ROWS`, `MAX_COLUMNS`, then `truncated`. The rendered/text button shows the
   type's icon; the edit button's tooltip names the type. Tests: `office_docs_test`, `preview_pane_test`.
+- **Pages and Numbers (asked for 2026-12-22)**: also `preview::Kind::Office` (`pages`, `numbers`).
+  `ops::zip_entries::read_all` reads the parts `iwork::wanted` names in one walk, `core/iwork` makes the HTML and plain
+  text. Two formats share the names. Since 2013 the content is in `Index/*.iwa`: Snappy blocks without checksums
+  (`iwork::unpack`), in them protobuf messages, each with an id and a type (tables 6000 to 6005, texts 2001, styles
+  2021 to 2023); Pages gives the running text (headings by the English style names, bold / italic, lists, tables where
+  they stand, "[picture]", tracked deletions left out) and then its text boxes, Numbers each sheet's tables (cell storage 5
+  and the older 1 to 4; decimals, thousands, percentages and currencies as formatted, dates as 2026-12-22, a formula's stored
+  result). Tables can stand in `CalculationEngine.iwa` too. Before that (iWork '09) it is `index.xml`: Pages shows the
+  `QuickLook/Preview.pdf` the program saved in it (as a PDF), else its text; Numbers its tables (`sf:ct`: rows * 256 +
+  columns from the last cell). Without text the file's own `preview.jpg` shows; a password-protected file says so.
+  Read-only. Bounded: `MAX_*_BYTES` and `Tables::spend` (a damaged file can name one tile any number of times). Not
+  shown: charts, shapes, headers, comments, and documents saved as a folder (a package), which fileEm lists as a folder.
+  Tests: `iwork_test` (writes its documents field by field), `preview_pane_test` (`[iwork]`).
+- **Compiled Java classes (asked for 2026-12-22)**: `preview::Kind::JavaClass` (`.class` with the class file's magic
+  number, also inside an archive), shown as Java source, read-only. A decompiler of our own, so no Java is needed:
+  `core/java_class` parses the file, `core/java_code` turns bytecode into statements (`core/java_ast.h`: control flow by
+  dominators), `core/java_decompiler` prints them. A method it can't write as Java shows as its bytecode in a comment,
+  never as wrong Java. The enum numbers of a switch come from the class files next to it (`Options::sibling`). Bounded by
+  `MAX_CLASS_BYTES` and `MAX_JAVA_BYTES`. Tests: `java_decompiler_test`, with the classes of `tests/data/java`.
+- **Show as… (asked for 2026-12-22)**: the pane's button at the bottom opens a menu with the ways to show the file
+  (`preview::ViewAs`: automatic, plain text, raw, Java, certificate, Markdown, log, JSON, XML, YAML, properties); the
+  window loads the file again with the choice, and the colours, checks and the level box go by `assumed_name`. A file
+  without a preview offers "text" and "raw" buttons under the message, also inside an archive. Raw is `preview::hex_dump`
+  of the first `MAX_RAW_BYTES`.
+- **ASP.NET pages (asked for 2026-12-22)**: `.aspx`, `.ascx`, `.asax`, `.ashx`, `.asmx`, `.master`, `.cshtml`, `.vbhtml`,
+  `.razor`, `.asp`, `.jsp` and `.vb` are text, the pages with colours. UTF-16 text, which Visual Studio may write,
+  is read with and without a byte order mark. Tests: `preview_test`.
 - **PDF**: `preview::Kind::Pdf`; the load job reads the whole file, whatever its size (no "Too large to
   preview."), and the pane
   hands the bytes to a `QPdfDocument` in a `QPdfView` (Qt Pdf: `aqt ... -m qtpdf`; its libraries are deployed like the
@@ -824,11 +857,14 @@ Showing the window hands the activation back to the main window and keys pressed
   the second shows a model in the real preview window, docked and floating, and checks that neither the main window
   nor the preview window loses its native surface, that a drag on the child window turns the model and that a click
   there leaves the keys with the list).
+- **STL and OBJ (asked for 2026-12-22)**: also `Kind::Model3d`: `core/mesh_files` reads them into the `model3mf::Model`
+  the view above draws (STL text or binary, equal corners joined; OBJ faces of any number of corners, Y up turned to Z
+  up; no colours, materials or textures). Tests: `mesh_files_test`, `preview_pane_test`.
 - **Tests**: `preview_pane_test` (`[preview]`, `[video]`), the 14 scenarios of `ui/preview` (`steps/ui_preview_steps.cpp`);
   `rotate_test` (`[rotate]`, `[exif]`, `[info]`, `[rewrite]`: all eight orientations against `img::oriented`, crafted
   Exif blocks in both byte orders, hostile offsets, failed and read-only rewrites).
   `PreviewWindow::set_load_hook` stalls a load on its job thread (tests hold a decode there).
-- A JPEG over 512 MB of RGBA is decoded reduced (`max_side` reaches `QtDecoder`); a PNG or TIFF that needs more than that to decode in full (`MAX_DECODE_BYTES`) is refused ("Cannot show this image"). The preview, progress and Properties windows are parentless and raised by `ui/keep_above` when the main window is activated.
+- A JPEG over 512 MB of RGBA is decoded reduced (`max_side` reaches `QtDecoder`); a PNG or TIFF that needs more than that to decode in full (`MAX_DECODE_BYTES`) is refused ("Cannot show this image"). The preview, progress and Properties windows are parentless and raised by `ui/keep_above` when the main window is activated. Wayland has no raise: there the progress window also gets a `ui/wayland_parent`, which tells the compositor its parent (`xdg_toplevel.set_parent`) and leaves Qt's transient parent unset, so modal dialogs still don't block it. Checked by hand on a Wayland session: `FILEEM_TEST_QPA=wayland build/<preset>/tests/unit/fileem_unit_tests "[.wayland]"`.
 
 ## Context menus (M9)
 

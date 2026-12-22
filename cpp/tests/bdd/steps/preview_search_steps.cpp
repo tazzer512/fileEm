@@ -114,6 +114,8 @@ const Step kind_step("a {word} with extension {string} previews as {string}", []
                 return "archive";
             case preview::Kind::Certificate:
                 return "certificate";
+            case preview::Kind::JavaClass:
+                return "class";
             case preview::Kind::Text:
                 return "text";
             case preview::Kind::Other:

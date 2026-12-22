@@ -8,6 +8,7 @@
 #include <QKeyEvent>
 #include <QPushButton>
 #include <QTest>
+#include <QWindow>
 #include <catch2/catch_test_macros.hpp>
 #include <atomic>
 #include <fstream>
@@ -21,8 +22,10 @@
 #include "ui/elided_label.h"
 #include "ui/main_window.h"
 #include "ui/operation_ui.h"
+#include "ui/keep_above.h"
 #include "ui/progress_window.h"
 #include "ui/properties_window.h"
+#include "ui/wayland_parent.h"
 
 using namespace fileem;
 using fileem::testing::TempDir;
@@ -86,6 +89,7 @@ TEST_CASE("two operations ask at once and are answered on their own", "[ui][qt][
     REQUIRE(f.asks(second));
     ui::ProgressWindow& pw = *f.ops.progress_window();
     CHECK(pw.windowTitle() == QStringLiteral("2 operations in progress"));
+    CHECK(pw.row_icon(f.ops.row_id(first)) == QStringLiteral("mdi2c-content-copy"));
     CHECK(!pw.pause_button(f.ops.row_id(first))->isEnabled());  // a question is open: Pause waits
 
     pw.conflict_button(f.ops.row_id(first), QStringLiteral("Skip"))->click();
@@ -97,6 +101,18 @@ TEST_CASE("two operations ask at once and are answered on their own", "[ui][qt][
     pw.conflict_button(f.ops.row_id(second), QStringLiteral("Replace"))->click();
     REQUIRE(wait_for([&] { return second.is_done() && !f.ops.progress_visible(); }));
     CHECK(read(f.tmp.path() / "t2/a.txt") == "f2a.txt");
+}
+
+// Asked for 2026-12-22: each kind of operation has its own icon, in its row and in its dialogs.
+TEST_CASE("every kind of operation has its own icon", "[ui][ops]") {
+    const auto name = [](ops::Kind k) { return std::string(ui::mdi::id(ui::operation_icon(k)).toStdString()); };
+    CHECK(name(ops::Kind::Copy) == "mdi2c-content-copy");
+    CHECK(name(ops::Kind::Move) == "mdi2f-file-move");
+    CHECK(name(ops::Kind::Trash) == "mdi2d-delete");
+    CHECK(name(ops::Kind::Delete) == "mdi2d-delete-forever");
+    CHECK(name(ops::Kind::Compress) == "mdi2a-archive-arrow-down-outline");
+    CHECK(name(ops::Kind::Extract) == "mdi2a-archive-arrow-up-outline");
+    CHECK(name(ops::Kind::ExtractToFolder) == name(ops::Kind::Extract));
 }
 
 TEST_CASE("Keep both with 'for all' answers the remaining conflicts too", "[ui][qt][ops]") {
@@ -198,6 +214,57 @@ TEST_CASE("a row question can be answered while a modal dialog is open on the ma
     REQUIRE(wait_for([&] { return h.is_done(); }));
     CHECK(read(f.tmp.path() / "t1/a.txt") == "old");
     modal->close();
+}
+
+TEST_CASE("the progress window is kept above the main window", "[ui][qt][ops]") {
+    testing::qt_app();
+    Fixture f;
+    f.owner.show();
+    const ops::Handle h = f.copy("f1", "t1");
+    REQUIRE(f.asks(h));
+    ui::ProgressWindow& pw = *f.ops.progress_window();
+    auto* keep = ui::KeepAbove::of(&pw);
+    REQUIRE(keep != nullptr);
+    const int before = keep->raised();
+    QEvent activate(QEvent::WindowActivate);
+    QCoreApplication::sendEvent(&f.owner, &activate);
+    CHECK(keep->raised() == before + 1);
+    // Wayland ignores raise(): there the compositor is told the parent (what it does: the [.wayland] test)
+    CHECK(ui::WaylandParent::of(&pw) != nullptr);
+    // but never Qt, which would let a modal dialog on the main window block the rows
+    CHECK(pw.windowHandle()->transientParent() == nullptr);
+    pw.conflict_button(f.ops.row_id(h), QStringLiteral("Skip"))->click();
+    REQUIRE(wait_for([&] { return h.is_done(); }));
+}
+
+// Needs a Wayland compositor, so it is hidden and run by hand:
+//   FILEEM_TEST_QPA=wayland build/<preset>/tests/unit/fileem_unit_tests "[.wayland]"
+// (FILEEM_WAYLAND_HOLD_MS=<ms> keeps the windows open, to look at them or to ask the compositor for their order).
+TEST_CASE("the compositor is told the progress window's parent each time it shows", "[.wayland]") {
+    testing::qt_app();
+    REQUIRE(QGuiApplication::platformName().startsWith(QStringLiteral("wayland")));
+    Fixture f;
+    f.owner.setWindowTitle(QStringLiteral("owner"));
+    f.owner.resize(900, 600);
+    f.owner.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&f.owner));
+    const ops::Handle h = f.copy("f1", "t1");
+    REQUIRE(f.asks(h));
+    ui::ProgressWindow& pw = *f.ops.progress_window();
+    auto* link = ui::WaylandParent::of(&pw);
+    REQUIRE(link != nullptr);
+    REQUIRE(QTest::qWaitForWindowExposed(&pw));
+    const int first = link->linked();
+    CHECK(first > 0);
+    pw.hide();  // like the end of the last operation; the next one shows the same window, with a new toplevel
+    QTest::qWait(50);
+    pw.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&pw));
+    CHECK(link->linked() > first);
+    CHECK(pw.windowHandle()->transientParent() == nullptr);
+    QTest::qWait(qEnvironmentVariableIntValue("FILEEM_WAYLAND_HOLD_MS"));
+    pw.conflict_button(f.ops.row_id(h), QStringLiteral("Skip"))->click();
+    REQUIRE(wait_for([&] { return h.is_done(); }));
 }
 
 // ---- findings 2 and 6: quitting with operations running ----

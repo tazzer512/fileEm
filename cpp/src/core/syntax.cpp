@@ -930,7 +930,8 @@ const Table& table() {
         xml.mode = Mode::Xml;
         t.put(xml,
               "xml xsd xsl xslt svg html htm xhtml plist ui qrc csproj vbproj fsproj vcxproj props targets "
-              "resx xaml axaml fxml wsdl kml gpx rss atom nuspec config manifest storyboard xib iml jsp aspx vue");
+              "resx xaml axaml fxml wsdl kml gpx rss atom nuspec config manifest storyboard xib iml jsp vue "
+              "aspx ascx asax ashx asmx asp master cshtml vbhtml razor");
         return t;
     }();
     return cached;

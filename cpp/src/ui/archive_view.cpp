@@ -1,18 +1,24 @@
 #include "ui/archive_view.h"
 
+#include <QCheckBox>
 #include <QContextMenuEvent>
 #include <QFontDatabase>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QMenu>
 #include <QPixmap>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QSignalBlocker>
+#include <QTimer>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
+#include <algorithm>
+#include <tuple>
 #include <utility>
 
 #include "core/file_types.h"
@@ -50,7 +56,12 @@ ArchiveView::ArchiveView(QWidget* parent) : QWidget(parent) {
 
     split_ = new QSplitter(Qt::Vertical, this);
     split_->setChildrenCollapsible(false);
-    tree_ = new QTreeWidget(split_);
+    auto* top = new QWidget(split_);
+    auto* top_column = new QVBoxLayout(top);
+    top_column->setContentsMargins(0, 0, 0, 0);
+    top_column->setSpacing(4);
+    tree_ = new QTreeWidget(top);
+    top_column->addWidget(tree_, 1);
     tree_->setObjectName(QStringLiteral("archive-tree"));
     tree_->setColumnCount(3);
     tree_->setHeaderLabels({QStringLiteral("Name"), QStringLiteral("Size"), QStringLiteral("Modified")});
@@ -59,14 +70,52 @@ ArchiveView::ArchiveView(QWidget* parent) : QWidget(parent) {
     tree_->setContextMenuPolicy(Qt::DefaultContextMenu);
     tree_->header()->setStretchLastSection(false);
     tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    tree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    tree_->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    // sizes and dates end at the right edge of their column, their headers above them
+    for (const int column_index : {1, 2}) {
+        tree_->header()->setSectionResizeMode(column_index, QHeaderView::Interactive);
+        tree_->headerItem()->setTextAlignment(column_index, Qt::AlignRight | Qt::AlignVCenter);
+    }
     tree_->viewport()->installEventFilter(this);
     connect(tree_, &QTreeWidget::itemSelectionChanged, this, [this] { selection_changed(); });
 
+    // what is ticked, and what to do with it
+    auto* bar = new QHBoxLayout;
+    bar->setContentsMargins(6, 0, 6, 4);
+    bar->setSpacing(6);
+    all_ = new QCheckBox(top);
+    all_->setObjectName(QStringLiteral("archive-tick-all"));
+    all_->setFocusPolicy(Qt::TabFocus);
+    all_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);  // the count never widens the pane
+    here_ = new QPushButton(mdi::icon("mdi2a-archive-arrow-up-outline"), QStringLiteral("Extract here"), top);
+    here_->setObjectName(QStringLiteral("archive-button-here"));
+    to_ = new QPushButton(mdi::icon("mdi2f-folder-zip-outline"), QStringLiteral("Extract to…"), top);
+    to_->setObjectName(QStringLiteral("archive-button-to"));
+    bar->addWidget(all_, 1);
+    for (QPushButton* b : {here_, to_}) {
+        b->setAutoDefault(false);
+        b->setFocusPolicy(Qt::TabFocus);
+        bar->addWidget(b);
+    }
+    top_column->addLayout(bar);
+    // clicked: ticks everything, or clears it when everything is ticked (never the state in between)
+    connect(all_, &QCheckBox::clicked, this, [this] { tick_all(all_->checkState() != Qt::Unchecked); });
+    connect(here_, &QPushButton::clicked, this, [this] { emit extract_requested(chosen_paths(), false); });
+    connect(to_, &QPushButton::clicked, this, [this] { emit extract_requested(chosen_paths(), true); });
+    connect(tree_, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem*, int column_index) {
+        if (column_index == 0 && !bar_waiting_) {
+            bar_waiting_ = true;
+            QTimer::singleShot(0, this, [this] {
+                bar_waiting_ = false;
+                update_bar();
+            });
+        }
+    });
+
     entry_stack_ = new QStackedWidget(split_);
     entry_stack_->setObjectName(QStringLiteral("archive-entry-preview"));
-    entry_message_ = new QLabel(entry_stack_);
+    entry_page_ = new QWidget(entry_stack_);
+    auto* page = new QVBoxLayout(entry_page_);
+    entry_message_ = new QLabel(entry_page_);
     entry_message_->setAlignment(Qt::AlignCenter);
     entry_message_->setWordWrap(true);
     entry_message_->setTextFormat(Qt::PlainText);
@@ -79,10 +128,29 @@ ArchiveView::ArchiveView(QWidget* parent) : QWidget(parent) {
     entry_image_->setMinimumSize(1, 1);
     entry_image_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     entry_image_->installEventFilter(this);
-    entry_stack_->addWidget(entry_message_);
+    entry_offer_ = new QWidget(entry_page_);
+    auto* offer = new QHBoxLayout(entry_offer_);
+    offer->setContentsMargins(0, 0, 0, 0);
+    offer->addStretch(1);
+    for (const auto& [label, id, view] :
+         {std::tuple{"Show as text", "archive-entry-as-text", preview::ViewAs::Text},
+          std::tuple{"Show raw", "archive-entry-as-raw", preview::ViewAs::Raw}}) {
+        auto* b = new QPushButton(QString::fromLatin1(label), entry_offer_);
+        b->setObjectName(QString::fromLatin1(id));
+        b->setAutoDefault(false);
+        b->setFocusPolicy(Qt::TabFocus);
+        offer->addWidget(b);
+        connect(b, &QPushButton::clicked, this, [this, view = view] { emit entry_view_as_chosen(view); });
+    }
+    offer->addStretch(1);
+    page->addStretch(1);
+    page->addWidget(entry_message_);
+    page->addWidget(entry_offer_);
+    page->addStretch(1);
+    entry_stack_->addWidget(entry_page_);
     entry_stack_->addWidget(entry_text_);
     entry_stack_->addWidget(entry_image_);
-    split_->addWidget(tree_);
+    split_->addWidget(top);
     split_->addWidget(entry_stack_);
     split_->setStretchFactor(0, 3);
     split_->setStretchFactor(1, 2);
@@ -97,6 +165,7 @@ void ArchiveView::set_tree(std::shared_ptr<const archive_tree::Tree> tree, const
     extract_why_not_ = extract_why_not;
     summary_->setText(tree_data_ ? qstr(tree_data_->summary) : QString());
     fill();
+    update_bar();
     show_entry_message(QStringLiteral("Select a file to preview it."));
 }
 
@@ -145,6 +214,10 @@ void ArchiveView::fill() {
                 item->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
             }
             item->setText(2, qstr(formats::date(n.modified)));
+            item->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
+            item->setFlags(item->flags() | Qt::ItemIsUserCheckable |
+                           (n.directory ? Qt::ItemIsAutoTristate : Qt::ItemFlags()));
+            item->setCheckState(0, Qt::Unchecked);
             item->setData(0, kNodeRole, QVariant::fromValue(static_cast<qulonglong>(child)));
             item->setIcon(0, mdi::for_category(file_types::category(extension_of(n.name), n.directory)));
             items.push_back(item);
@@ -158,9 +231,116 @@ void ArchiveView::fill() {
     if (tree_->topLevelItemCount() == 1 && tree_->topLevelItem(0)->childCount() > 0) {
         tree_->topLevelItem(0)->setExpanded(true);
     }
+    // as wide as the widest text in the archive (rows in closed folders too), with room between the columns
+    const QFontMetrics metrics(tree_->font());
+    for (const int column_index : {1, 2}) {
+        int widest = tree_->header()->sectionSizeHint(column_index);
+        for (const archive_tree::Node& n : nodes) {
+            const std::string shown = column_index == 2 ? formats::date(n.modified)
+                                      : !n.directory && !n.link && n.size ? formats::size(*n.size)
+                                                                          : std::string();
+            widest = std::max(widest, metrics.horizontalAdvance(qstr(shown)));
+        }
+        tree_->header()->resizeSection(column_index, widest + 20);
+    }
+    update_bar();
+}
+
+void ArchiveView::update_bar() {
+    std::size_t files = 0, ticked = 0;
+    for (QTreeWidgetItemIterator it(tree_); *it != nullptr; ++it) {
+        if ((*it)->childCount() == 0) {
+            ++files;
+            ticked += (*it)->checkState(0) == Qt::Checked ? 1 : 0;
+        }
+    }
+    {
+        const QSignalBlocker block(all_);
+        all_->setCheckState(ticked == 0 ? Qt::Unchecked : ticked == files ? Qt::Checked : Qt::PartiallyChecked);
+        all_->setText(ticked == 0 ? QStringLiteral("Select all")
+                                  : qstr(formats::count(static_cast<std::int64_t>(ticked)) + " selected"));
+        all_->setToolTip(ticked == files && files > 0 ? QStringLiteral("Clear the selection")
+                                                      : QStringLiteral("Select everything in the archive"));
+        all_->setEnabled(files > 0);
+    }
+    ticked_ = ticked;
+    update_buttons();
+}
+
+void ArchiveView::update_buttons() {
+    const bool can = extract_why_not_.isEmpty() && (ticked_ > 0 || !tree_->selectedItems().isEmpty());
+    for (QPushButton* b : {here_, to_}) {
+        b->setEnabled(can);
+        b->setToolTip(!extract_why_not_.isEmpty() ? extract_why_not_
+                      : !can ? QStringLiteral("Tick or select what to extract")
+                      : b == here_ ? QStringLiteral("Extract into the archive's folder")
+                                   : QStringLiteral("Extract into a folder you choose"));
+    }
+}
+
+QTreeWidgetItem* ArchiveView::item_of(const std::string& path) const {
+    if (tree_data_) {
+        for (QTreeWidgetItemIterator it(tree_); *it != nullptr; ++it) {
+            const auto index = static_cast<std::size_t>((*it)->data(0, kNodeRole).toULongLong());
+            if (index < tree_data_->nodes.size() && tree_data_->nodes[index].path == path) {
+                return *it;
+            }
+        }
+    }
+    return nullptr;
+}
+
+bool ArchiveView::set_ticked(const std::string& path, bool on) {
+    QTreeWidgetItem* item = item_of(path);
+    if (item != nullptr) {
+        item->setCheckState(0, on ? Qt::Checked : Qt::Unchecked);
+    }
+    return item != nullptr;
+}
+
+void ArchiveView::tick_all(bool on) {
+    {
+        const QSignalBlocker block(tree_);
+        for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
+            tree_->topLevelItem(i)->setCheckState(0, on ? Qt::Checked : Qt::Unchecked);
+        }
+    }
+    tree_->viewport()->update();
+    update_bar();
+}
+
+std::vector<std::string> ArchiveView::ticked_paths() const {
+    std::vector<std::string> out;
+    if (!tree_data_) {
+        return out;
+    }
+    std::vector<const QTreeWidgetItem*> todo;
+    for (int i = tree_->topLevelItemCount(); i-- > 0;) {
+        todo.push_back(tree_->topLevelItem(i));
+    }
+    while (!todo.empty()) {
+        const QTreeWidgetItem* item = todo.back();
+        todo.pop_back();
+        const Qt::CheckState state = item->checkState(0);
+        const auto index = static_cast<std::size_t>(item->data(0, kNodeRole).toULongLong());
+        if (state == Qt::Checked && index < tree_data_->nodes.size()) {
+            out.push_back(tree_data_->nodes[index].path);
+        } else if (state == Qt::PartiallyChecked) {
+            for (int i = item->childCount(); i-- > 0;) {
+                todo.push_back(item->child(i));
+            }
+        }
+    }
+    return out;
+}
+
+std::vector<std::string> ArchiveView::chosen_paths() const {
+    std::vector<std::string> ticked = ticked_paths();
+    return ticked.empty() ? selected_paths() : ticked;
 }
 
 void ArchiveView::selection_changed() {
+    update_buttons();
     const archive_tree::Node* node = current_node();
     if (node == nullptr) {
         emit entry_selected(std::nullopt);
@@ -196,21 +376,16 @@ std::vector<std::string> ArchiveView::selected_paths() const {
 }
 
 bool ArchiveView::select_path(const std::string& path) {
-    if (!tree_data_) {
+    QTreeWidgetItem* item = item_of(path);
+    if (item == nullptr) {
         return false;
     }
-    for (QTreeWidgetItemIterator it(tree_); *it != nullptr; ++it) {
-        const auto index = static_cast<std::size_t>((*it)->data(0, kNodeRole).toULongLong());
-        if (index < tree_data_->nodes.size() && tree_data_->nodes[index].path == path) {
-            for (QTreeWidgetItem* up = (*it)->parent(); up != nullptr; up = up->parent()) {
-                up->setExpanded(true);
-            }
-            tree_->setCurrentItem(*it, 0, QItemSelectionModel::ClearAndSelect);
-            tree_->scrollToItem(*it);
-            return true;
-        }
+    for (QTreeWidgetItem* up = item->parent(); up != nullptr; up = up->parent()) {
+        up->setExpanded(true);
     }
-    return false;
+    tree_->setCurrentItem(item, 0, QItemSelectionModel::ClearAndSelect);
+    tree_->scrollToItem(item);
+    return true;
 }
 
 std::unique_ptr<QMenu> ArchiveView::make_menu() {
@@ -252,12 +427,13 @@ bool ArchiveView::eventFilter(QObject* watched, QEvent* event) {
     return QWidget::eventFilter(watched, event);
 }
 
-void ArchiveView::show_entry_message(const QString& message) {
+void ArchiveView::show_entry_message(const QString& message, bool offer) {
     image_ = QImage();
     entry_image_->clear();
     entry_text_->clear();
     entry_message_->setText(message);
-    entry_stack_->setCurrentWidget(entry_message_);
+    entry_offer_->setVisible(offer);
+    entry_stack_->setCurrentWidget(entry_page_);
 }
 
 void ArchiveView::show_entry_text(const QString& text) {
@@ -293,7 +469,7 @@ void ArchiveView::show_image_scaled() {
 }
 
 QString ArchiveView::entry_message() const {
-    return entry_stack_->currentWidget() == entry_message_ ? entry_message_->text() : QString();
+    return entry_stack_->currentWidget() == entry_page_ ? entry_message_->text() : QString();
 }
 
 QString ArchiveView::entry_text() const {

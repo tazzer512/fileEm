@@ -18,7 +18,9 @@
 #include <QWheelEvent>
 #include <QSet>
 #include <QMenu>
+#include <QCheckBox>
 #include <QComboBox>
+#include <QHeaderView>
 #include <QTest>
 #include <QTreeWidget>
 #include <QBuffer>
@@ -1023,6 +1025,53 @@ TEST_CASE("a presentation and a workbook show as rich text", "[ui][qt][preview][
     f.pane().button(QStringLiteral("preview-markdown"))->click();
     CHECK(f.pane().text() == QStringLiteral("Costs\nTea\t3\n"));
     f.pane().button(QStringLiteral("preview-markdown"))->click();
+}
+
+// Asked for 2026-12-22: Pages and Numbers files (iwork_test.cpp has the formats themselves).
+TEST_CASE("Pages and Numbers documents show their text, their pages or their picture", "[ui][qt][preview][iwork]") {
+    Fixture f;
+    const std::string sf = R"(xmlns:sf="sf" xmlns:sl="sl" xmlns:ls="ls")";
+    write_bytes(f.dir / "letter.pages",
+                fixtures::zip_store({{"index.xml", fixtures::text("<sl:document " + sf +
+                                                                  "><sf:text-storage sf:kind=\"body\"><sf:text-body><sf:p>Dear reader"
+                                                                  "</sf:p></sf:text-body></sf:text-storage></sl:document>")}}));
+    write_bytes(f.dir / "laid-out.pages", fixtures::zip_store({{"QuickLook/Preview.pdf", fixtures::pdf(2, "Pages")}}));
+    write_bytes(f.dir / "picture.pages", fixtures::zip_store({{"preview.jpg", fixtures::png(8, 6, 200, 10, 10)}}));
+    write_bytes(f.dir / "costs.numbers",
+                fixtures::zip_store({{"index.xml",
+                                      fixtures::text("<ls:document " + sf +
+                                                     "><ls:workspace ls:workspace-name=\"Costs\"><sf:tabular-model sf:name=\"Food\">"
+                                                     "<sf:datasource><sf:t sf:ct=\"0\"><sf:ct sfa:s=\"Tea\"/></sf:t><sf:n sf:v=\"3\"/>"
+                                                     "</sf:datasource></sf:tabular-model></ls:workspace></ls:document>")}}));
+    write_bytes(f.dir / "secret.numbers", fixtures::zip_store({{".iwph", fixtures::text("x")}}));
+    write_bytes(f.dir / "broken.pages", fixtures::text("not a zip"));
+    f.start();
+    f.on();
+
+    f.select("letter.pages");
+    REQUIRE(wait_for([&] { return f.pane().shows_document(); }));
+    CHECK(f.pane().markdown_text().contains(QStringLiteral("Dear reader")));
+    CHECK(f.pane().button(QStringLiteral("preview-edit"))->toolTip() == QStringLiteral("A Pages document can't be edited here."));
+
+    f.select("costs.numbers");
+    REQUIRE(wait_for([&] { return f.pane().shows_document() && f.pane().markdown_text().startsWith(QStringLiteral("Costs")); }));
+    CHECK(f.pane().button(QStringLiteral("preview-edit"))->toolTip() ==
+          QStringLiteral("A Numbers spreadsheet can't be edited here."));
+    f.pane().button(QStringLiteral("preview-markdown"))->click();
+    CHECK(f.pane().text() == QStringLiteral("Costs\nFood\nTea\t3\n"));
+    f.pane().button(QStringLiteral("preview-markdown"))->click();
+
+    f.select("laid-out.pages");
+    REQUIRE(wait_for([&] { return f.pane().pdf_pages() == 2; }));
+
+    f.select("picture.pages");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Image; }));
+
+    f.select("secret.numbers");
+    REQUIRE(wait_for([&] { return f.pane().message().contains(QStringLiteral("protected with a password")); }));
+
+    f.select("broken.pages");
+    REQUIRE(wait_for([&] { return f.pane().message().contains(QStringLiteral("not an iWork document")); }));
 }
 
 TEST_CASE("a Markdown file shows rendered, with a button to its text that is kept for the next one",
@@ -3281,4 +3330,256 @@ TEST_CASE("Tab and Shift+Tab indent the edited text in the file's own indentatio
     key(Qt::Key_Tab);
     CHECK(f.pane().text() == QStringLiteral("\tplain\nlines\n"));
     f.pane().discard_edit();
+}
+
+// ---- asked for 2026-12-22 ----
+
+namespace {
+
+fixtures::Bytes test_data(const std::string& name) {
+    std::ifstream in(fs::path(FILEEM_TEST_DATA) / name, std::ios::binary);
+    REQUIRE(in);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+/// The "Show as" menu's entry for `view`, freshly made as a click on the button does.
+QAction* view_action(PreviewPane& pane, preview::ViewAs view) {
+    for (QAction* a : pane.view_as_menu()->actions()) {
+        if (a->text() == QString::fromLatin1(preview::view_name(view))) {
+            return a;
+        }
+    }
+    return nullptr;
+}
+
+QPushButton* button(QWidget& in, const char* name) {
+    auto* b = in.findChild<QPushButton*>(QString::fromLatin1(name));
+    REQUIRE(b != nullptr);
+    return b;
+}
+
+}  // namespace
+
+TEST_CASE("a compiled Java class shows as Java source, and raw when asked for", "[ui][qt][preview][java]") {
+    Fixture f;
+    write_bytes(f.dir / "Pair.class", test_data("java/Pair.class"));
+    write(f.dir / "Broken.class", std::string("\xca\xfe\xba\xbe\0\0\0\x34\0\x10", 10));
+    f.start();
+    f.on();
+    f.select("Pair.class");
+    REQUIRE(wait_for([&] { return f.pane().text().contains(QStringLiteral("public record Pair(String left, int right)")); }));
+    CHECK(f.pane().content() == PreviewPane::Content::Text);
+
+    QAction* raw = view_action(f.pane(), preview::ViewAs::Raw);
+    REQUIRE(raw != nullptr);
+    raw->trigger();
+    REQUIRE(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("00000000  ca fe ba be")); }));
+    QAction* java = view_action(f.pane(), preview::ViewAs::Java);
+    REQUIRE(java != nullptr);
+    java->trigger();
+    REQUIRE(wait_for([&] { return f.pane().text().contains(QStringLiteral("public record Pair")); }));
+
+    // a damaged one says why, and can still be looked at
+    f.select("Broken.class");
+    REQUIRE(f.settled());
+    REQUIRE(f.pane().content() == PreviewPane::Content::Message);
+    CHECK(button(f.pane(), "preview-as-raw")->isVisible());
+}
+
+TEST_CASE("a file without a preview offers itself as text or raw", "[ui][qt][preview][showas]") {
+    Fixture f;
+    write(f.dir / "a.bin", std::string("ab\0\1\2cd", 7));
+    write(f.dir / "b.bin", std::string("\0\1\2\3", 4));
+    write(f.dir / "empty.bin", "");
+    fs::create_directories(f.dir / "sub");
+    f.start();
+    f.on();
+    f.select("a.bin");
+    REQUIRE(f.settled());
+    REQUIRE(f.pane().content() == PreviewPane::Content::Message);
+    QPushButton* as_text = button(f.pane(), "preview-as-text");
+    QPushButton* as_raw = button(f.pane(), "preview-as-raw");
+    REQUIRE(as_text->isVisible());
+    REQUIRE(as_raw->isVisible());
+    as_raw->click();
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text; }));
+    CHECK(f.pane().text().startsWith(QStringLiteral("00000000  61 62 00 01 02 63 64")));
+
+    // another file starts with what its own name and content say
+    f.select("b.bin");
+    REQUIRE(f.settled());
+    CHECK(f.pane().content() == PreviewPane::Content::Message);
+    CHECK(f.pane().view_as() == preview::ViewAs::Auto);
+    f.select("a.bin");
+    REQUIRE(f.settled());
+    REQUIRE(f.pane().content() == PreviewPane::Content::Message);
+    as_text->click();
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text; }));
+    CHECK(f.pane().text().startsWith(QStringLiteral("ab")));
+    CHECK(f.pane().text().endsWith(QStringLiteral("cd")));
+
+    // nothing to read in an empty file or a folder: no buttons
+    for (const char* name : {"empty.bin", "sub"}) {
+        INFO(name);
+        f.select(name);
+        REQUIRE(f.settled());
+        CHECK_FALSE(as_text->isVisible());
+    }
+}
+
+TEST_CASE("Show as changes how a text file is shown and names the choice", "[ui][qt][preview][showas]") {
+    Fixture f;
+    write(f.dir / "settings.txt", "# Title\n\n**bold**\n");
+    write_bytes(f.dir / "dot.png", png(3, 2));
+    f.start();
+    f.on();
+    f.select("settings.txt");
+    REQUIRE(f.settled());
+    auto* show_as = f.pane().findChild<QToolButton*>(QStringLiteral("preview-show-as"));
+    REQUIRE(show_as != nullptr);
+    CHECK(show_as->isVisible());
+    CHECK(show_as->isEnabled());
+    CHECK(view_action(f.pane(), preview::ViewAs::Auto)->isChecked());
+    CHECK(view_action(f.pane(), preview::ViewAs::Java) == nullptr);  // only for a compiled class
+
+    view_action(f.pane(), preview::ViewAs::Markdown)->trigger();
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Markdown; }));
+    CHECK(view_action(f.pane(), preview::ViewAs::Markdown)->isChecked());
+    CHECK_FALSE(view_action(f.pane(), preview::ViewAs::Auto)->isChecked());
+
+    view_action(f.pane(), preview::ViewAs::Auto)->trigger();
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Text; }));
+    CHECK(f.pane().text().startsWith(QStringLiteral("# Title")));
+
+    // a picture has no text to show another way
+    f.select("dot.png");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Image; }));
+    CHECK_FALSE(show_as->isVisible());
+}
+
+TEST_CASE("a certificate written as bare Base64 and a UTF-16 web page have a preview", "[ui][qt][preview]") {
+    Fixture f;
+    write_bytes(f.dir / "server.cer", test_data("x509/bare-base64.cer"));
+    write(f.dir / "page.aspx", std::string("\xff\xfe<\0p\0>\0h\0i\0", 12));
+    f.start();
+    f.on();
+    f.select("server.cer");
+    REQUIRE(wait_for([&] { return f.pane().markdown_text().contains(QStringLiteral("test.example")); }));
+    f.select("page.aspx");
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("<p>hi"); }));
+}
+
+TEST_CASE("STL and OBJ models show in the 3D view", "[ui][qt][preview][3d]") {
+    const Headless3d headless(true);
+    Fixture f;
+    write(f.dir / "one.stl", "solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 4 0 0\nvertex 0 5 0\n"
+                             "endloop\nendfacet\nendsolid a\n");
+    write(f.dir / "two.obj", "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n");
+    write(f.dir / "bad.stl", "solid a\nendsolid a\n");
+    f.start();
+    f.on();
+    f.select("one.stl");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Model3d; }));
+    CHECK(f.pane().model_view()->scene_triangles() == 1);
+    f.select("two.obj");
+    REQUIRE(wait_for([&] {
+        return f.pane().content() == PreviewPane::Content::Model3d && f.pane().model_view()->scene_triangles() == 2;
+    }));
+    f.select("bad.stl");
+    REQUIRE(f.settled());
+    CHECK(f.pane().content() == PreviewPane::Content::Message);
+    CHECK(button(f.pane(), "preview-as-text")->isVisible());
+}
+
+TEST_CASE("an archive's sizes and dates stand in columns, right-aligned under their headers", "[ui][qt][preview][listing]") {
+    Fixture f;
+    write_bytes(f.dir / "pack.zip", fixtures::zip_store({{"a.txt", fixtures::text("hello")},
+                                                        {"docs/long.txt", fixtures::text(std::string(5000, 'x'))}}));
+    f.start();
+    f.on();
+    f.select("pack.zip");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Archive; }));
+    QTreeWidget* tree = f.pane().archive_view()->tree_widget();
+    const QFontMetrics metrics(tree->font());
+    for (const int column : {1, 2}) {
+        CHECK((Qt::Alignment(tree->headerItem()->textAlignment(column)) & Qt::AlignRight) != 0);
+        for (QTreeWidgetItemIterator it(tree); *it != nullptr; ++it) {
+            if ((*it)->text(column).isEmpty()) {
+                continue;  // a folder has no size of its own
+            }
+            INFO((*it)->text(0).toStdString() << " column " << column);
+            CHECK((Qt::Alignment((*it)->textAlignment(column)) & Qt::AlignRight) != 0);
+            CHECK(metrics.horizontalAdvance((*it)->text(column)) < tree->columnWidth(column));  // nothing cut off
+        }
+    }
+}
+
+TEST_CASE("ticked files of an archive are extracted with the buttons under the tree", "[ui][qt][preview][listing][chosen]") {
+    Fixture f;
+    write_bytes(f.dir / "pack.zip", fixtures::zip_store({{"docs/one.txt", fixtures::text("1")},
+                                                        {"docs/two.txt", fixtures::text("2")},
+                                                        {"top.txt", fixtures::text("top")}}));
+    f.start();
+    f.on();
+    f.select("pack.zip");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Archive; }));
+    ui::ArchiveView* view = f.pane().archive_view();
+    QPushButton* here = button(*view, "archive-button-here");
+    auto* all = view->findChild<QCheckBox*>(QStringLiteral("archive-tick-all"));
+    REQUIRE(all != nullptr);
+    CHECK_FALSE(here->isEnabled());  // nothing ticked or selected
+    CHECK(view->chosen_paths().empty());
+    using Paths = std::vector<std::string>;
+
+    // a folder's box stands for all in it; a file selected for its preview isn't what gets extracted then
+    REQUIRE(view->set_ticked("docs", true));
+    CHECK(view->ticked_paths() == Paths{"docs"});
+    REQUIRE(view->set_ticked("docs/one.txt", false));
+    REQUIRE(view->select_path("top.txt"));
+    CHECK(view->ticked_paths() == Paths{"docs/two.txt"});
+    CHECK(view->chosen_paths() == Paths{"docs/two.txt"});
+    REQUIRE(wait_for([&] { return all->text() == QStringLiteral("1 selected"); }));
+    CHECK(all->checkState() == Qt::PartiallyChecked);
+    CHECK_FALSE(view->set_ticked("nothing.txt", true));
+
+    REQUIRE(here->isEnabled());
+    here->click();
+    REQUIRE(wait_for([&] { return fs::exists(f.dir / "two.txt"); }));
+    REQUIRE(wait_for([&] { return f.window->operations().running_count() == 0; }));
+    CHECK(read_text(f.dir / "two.txt") == "2");
+    CHECK_FALSE(fs::exists(f.dir / "one.txt"));
+    CHECK_FALSE(fs::exists(f.dir / "top.txt"));
+
+    // the box in the bar ticks everything, then clears it
+    view->tick_all(false);
+    CHECK(all->checkState() == Qt::Unchecked);
+    CHECK(view->chosen_paths() == view->selected_paths());  // nothing ticked: the selected row
+    all->click();
+    CHECK(view->ticked_paths().size() == 2);
+    CHECK(all->checkState() == Qt::Checked);
+    all->click();
+    CHECK(view->ticked_paths().empty());
+}
+
+TEST_CASE("a file in an archive without a preview shows as text or raw when asked for", "[ui][qt][preview][listing][showas]") {
+    Fixture f;
+    write_bytes(f.dir / "pack.zip", fixtures::zip_store({{"data.bin", fixtures::Bytes{'o', 'k', 0, 1, 2}},
+                                                        {"docs/a.txt", fixtures::text("a")}}));
+    f.start();
+    f.on();
+    f.select("pack.zip");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Archive; }));
+    ui::ArchiveView* view = f.pane().archive_view();
+    REQUIRE(view->select_path("data.bin"));
+    QPushButton* raw = button(*view, "archive-entry-as-raw");
+    REQUIRE(wait_for([&] { return raw->isVisible(); }));
+    raw->click();
+    REQUIRE(wait_for([&] { return view->entry_text().startsWith(QStringLiteral("00000000  6f 6b 00 01 02")); }));
+    REQUIRE(view->select_path("docs"));  // a folder offers nothing
+    REQUIRE(wait_for([&] { return view->entry_message().startsWith(QStringLiteral("docs")); }));
+    CHECK_FALSE(raw->isVisible());
+    REQUIRE(view->select_path("data.bin"));
+    REQUIRE(wait_for([&] { return raw->isVisible(); }));
+    button(*view, "archive-entry-as-text")->click();
+    REQUIRE(wait_for([&] { return view->entry_text().startsWith(QStringLiteral("ok")); }));
 }

@@ -62,7 +62,7 @@ const std::unordered_map<std::string, Category>& by_extension() {
         reg(Category::Code,
             "java kt kts scala groovy py js mjs ts tsx jsx c h cpp hpp cc cs go rs rb php swift "
             "html htm css scss less xml json yaml yml toml sh bash zsh fish bat cmd ps1 sql gradle properties "
-            "lua pl r dart vue fxml");
+            "lua pl r dart vue fxml aspx ascx asax ashx asmx asp master cshtml vbhtml razor jsp vb");
         reg(Category::Text, "txt md markdown log ini cfg conf nfo readme");
         reg(Category::Executable, "exe msi app dmg deb rpm appimage apk bin run com pkg snap flatpak");
         reg(Category::Link, "lnk url desktop webloc");

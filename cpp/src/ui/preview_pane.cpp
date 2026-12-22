@@ -1,6 +1,8 @@
 #include "ui/archive_view.h"
 #include "ui/preview_pane.h"
 
+#include <tuple>
+#include <QPushButton>
 #include <QApplication>
 #include <QMenu>
 #include <QTextCursor>
@@ -245,7 +247,8 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
 
     // the shown thing
     stack_ = new QStackedWidget(this);
-    message_ = new QLabel(stack_);
+    message_page_ = new QWidget(stack_);
+    message_ = new QLabel(message_page_);
     message_->setObjectName(QStringLiteral("preview-message"));
     message_->setTextFormat(Qt::PlainText);
     message_->setWordWrap(true);
@@ -269,7 +272,28 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
     mono.setPointSizeF(pv::TEXT_POINTS);
     text_->setFont(mono);
     markdown_view_ = new MarkdownView(stack_);
-    stack_->addWidget(message_);
+    auto* message_column = new QVBoxLayout(message_page_);
+    message_column->setContentsMargins(0, 0, 0, 0);
+    message_offer_ = new QWidget(message_page_);
+    auto* offer = new QHBoxLayout(message_offer_);
+    offer->setContentsMargins(0, 0, 0, 0);
+    offer->addStretch(1);
+    for (const auto& [label, id, view] : {std::tuple{"Show as text", "preview-as-text", preview::ViewAs::Text},
+                                          std::tuple{"Show raw", "preview-as-raw", preview::ViewAs::Raw}}) {
+        auto* b = new QPushButton(QString::fromLatin1(label), message_offer_);
+        b->setObjectName(QString::fromLatin1(id));
+        b->setAutoDefault(false);
+        b->setFocusPolicy(Qt::TabFocus);  // the keys keep driving the file list
+        offer->addWidget(b);
+        connect(b, &QPushButton::clicked, this, [this, view = view] { emit view_as_chosen(view); });
+    }
+    offer->addStretch(1);
+    message_offer_->hide();
+    message_column->addStretch(1);
+    message_column->addWidget(message_);
+    message_column->addWidget(message_offer_);
+    message_column->addStretch(1);
+    stack_->addWidget(message_page_);
     stack_->addWidget(scroll_);
     stack_->addWidget(text_);
     stack_->addWidget(markdown_view_);
@@ -397,6 +421,14 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
                                    QStringLiteral("preview-markdown"));
     markdown_button_->setCheckable(true);  // checked: rendered
     row->addWidget(markdown_button_);
+    view_as_button_ = make_button("mdi2f-file-eye-outline", QStringLiteral("Show as…"), QStringLiteral("preview-show-as"));
+    view_as_button_->setPopupMode(QToolButton::InstantPopup);
+    auto* view_as_menu = new QMenu(view_as_button_);
+    view_as_menu->setObjectName(QStringLiteral("preview-show-as-menu"));
+    view_as_button_->setMenu(view_as_menu);
+    connect(view_as_menu, &QMenu::aboutToShow, this, [this] { this->view_as_menu(); });
+    view_as_button_->hide();
+    row->addWidget(view_as_button_);
     edit_button_ = make_button("mdi2p-pencil-outline", QStringLiteral("Edit"), QStringLiteral("preview-edit"));
     row->addWidget(edit_button_);
     text_save_ = make_button("mdi2c-content-save", QStringLiteral("Save (Ctrl+S)"), QStringLiteral("preview-text-save"));
@@ -699,6 +731,13 @@ void PreviewPane::update_image_tools() {
                              ? QStringLiteral("%1 colours").arg(QString::fromUtf8(syntax::name(*language_)))
                              : QStringLiteral("Colours");
     colours_button_->setToolTip(what + (colours_ ? QStringLiteral(": on") : QStringLiteral(": off")));
+    const bool readable = text || content_ == Content::Markdown || content_ == Content::Message;
+    view_as_button_->setVisible(view_as_offered_ && readable);
+    view_as_button_->setEnabled(!editing_);
+    view_as_button_->setToolTip(view_as_ == preview::ViewAs::Auto
+                                    ? QStringLiteral("Show as…")
+                                    : QStringLiteral("Shown as: %1").arg(QString::fromLatin1(preview::view_name(view_as_))));
+    message_offer_->setVisible(view_as_offered_ && content_ == Content::Message);
     edit_button_->setVisible(text && !editing_);
     edit_button_->setEnabled(editable_);
     edit_button_->setToolTip(!editable_ ? (edit_why_not_.isEmpty() ? QStringLiteral("This file can't be edited here")
@@ -749,6 +788,39 @@ void PreviewPane::rotate(int quarters) {
         apply_zoom();
     }
     update_image_tools();
+}
+
+void PreviewPane::set_view_as(preview::ViewAs current, bool offered, bool java) {
+    view_as_ = current;
+    view_as_offered_ = offered;
+    view_as_java_ = java;
+    update_image_tools();
+}
+
+QMenu* PreviewPane::view_as_menu() {
+    using preview::ViewAs;
+    QMenu* menu = view_as_button_->menu();
+    menu->clear();
+    const auto add = [&](ViewAs view) {
+        QAction* a = menu->addAction(QString::fromLatin1(preview::view_name(view)));
+        a->setCheckable(true);
+        a->setChecked(view == view_as_);
+        connect(a, &QAction::triggered, this, [this, view] { emit view_as_chosen(view); });
+    };
+    menu->addSection(QStringLiteral("Show as"));
+    add(ViewAs::Auto);
+    menu->addSeparator();
+    add(ViewAs::Text);
+    add(ViewAs::Raw);
+    menu->addSeparator();
+    if (view_as_java_) {
+        add(ViewAs::Java);
+    }
+    for (const ViewAs view : {ViewAs::Certificate, ViewAs::Json, ViewAs::Log, ViewAs::Markdown, ViewAs::Properties,
+                              ViewAs::Xml, ViewAs::Yaml}) {
+        add(view);
+    }
+    return menu;
 }
 
 void PreviewPane::set_save_possible(bool possible, const QString& why_not) {
@@ -836,7 +908,7 @@ void PreviewPane::show_message(const QString& message) {
     canvas_->set_image(QImage());
     text_->clear();
     message_->setText(message);
-    stack_->setCurrentWidget(message_);
+    stack_->setCurrentWidget(message_page_);
     original_ = QImage();
     rotation_ = 0;
     set_info({}, {});
@@ -1791,6 +1863,9 @@ void PreviewPane::reset_text_file() {
     if (archive_view_ != nullptr) {
         archive_view_->clear();  // an archive's tree goes with whatever shows next (show_archive fills it again)
     }
+    view_as_offered_ = false;
+    view_as_java_ = false;
+    view_as_ = preview::ViewAs::Auto;
     const bool was_editing = editing_;
     editing_ = false;
     saving_text_ = false;

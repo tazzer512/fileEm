@@ -61,7 +61,7 @@ std::vector<int> ProgressWindow::row_ids() const {
     return order_;
 }
 
-void ProgressWindow::add_row(int id, const std::string& title, ops::Handle handle) {
+void ProgressWindow::add_row(int id, const std::string& title, ops::Handle handle, mdi::Name icon) {
     if (find(id) != nullptr) {
         return;
     }
@@ -103,7 +103,13 @@ void ProgressWindow::add_row(int id, const std::string& title, ops::Handle handl
     r.cancel->setAutoDefault(false);
     buttons->addWidget(r.pause);
     buttons->addWidget(r.cancel);
-    v->addWidget(r.heading);
+    r.icon = new IconLabel(icon, 24, r.box);
+    r.icon->setObjectName(QStringLiteral("progress-icon"));
+    auto* top = new QHBoxLayout;
+    top->setSpacing(10);
+    top->addWidget(r.icon, 0, Qt::AlignTop);
+    top->addWidget(r.heading, 1);
+    v->addLayout(top);
     v->addWidget(r.current);
     v->addWidget(r.bar);
     v->addWidget(r.detail);
@@ -376,6 +382,11 @@ QCheckBox* ProgressWindow::all_check(int id) const {
 QString ProgressWindow::detail_text(int id) const {
     const Row* r = find(id);
     return r == nullptr ? QString() : r->detail->text();
+}
+
+QString ProgressWindow::row_icon(int id) const {
+    const Row* r = find(id);
+    return r != nullptr ? r->icon->icon_id() : QString();
 }
 
 QString ProgressWindow::row_title(int id) const {

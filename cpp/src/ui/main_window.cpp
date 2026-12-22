@@ -1,5 +1,7 @@
 #include "ui/main_window.h"
 
+#include "ui/icon_label.h"
+
 #include "platform/recent_system.h"
 
 
@@ -717,9 +719,10 @@ void MainWindow::move_or_copy(const std::vector<fs::path>& files, const fs::path
     if (files.empty() || target.empty()) {
         return;
     }
-    dialogs::move_or_copy(this, describe(files), target, [this, files, target](bool move) {
+    QDialog* d = dialogs::move_or_copy(this, describe(files), target, [this, files, target](bool move) {
         run_operation(move ? ops::Kind::Move : ops::Kind::Copy, files, target);
     });
+    set_dialog_icon(d, operation_icon(ops::Kind::Move));
 }
 
 void MainWindow::refresh_dirs(const std::set<fs::path>& dirs) {
@@ -936,7 +939,7 @@ void MainWindow::delete_paths(const std::vector<fs::path>& paths, bool permanent
     const std::string what = describe(paths);
     const std::string question =
         trash ? "Move " + what + " to the Trash?" : "Permanently delete " + what + "?\n\nThis cannot be undone.";
-    dialogs::confirm(owner != nullptr ? owner : this, trash ? "Move to Trash" : "Delete permanently", question,
+    QDialog* d = dialogs::confirm(owner != nullptr ? owner : this, trash ? "Move to Trash" : "Delete permanently", question,
                      trash ? "Move to Trash" : "Delete", [this, paths, trash, ended = std::move(ended)] {
                          run_operation(trash ? ops::Kind::Trash : ops::Kind::Delete, paths, {},
                                        [ended](const ops::Handle&) {
@@ -945,6 +948,7 @@ void MainWindow::delete_paths(const std::vector<fs::path>& paths, bool permanent
                                            }
                                        });
                      });
+    set_dialog_icon(d, operation_icon(trash ? ops::Kind::Trash : ops::Kind::Delete));
 }
 
 void MainWindow::clipboard_put(bool cut) {
@@ -1362,7 +1366,7 @@ void MainWindow::transfer_to_other(const std::vector<fs::path>& sources, bool mo
     }
     const fs::path initial = other_side().active_tab()->current_dir();
     const std::string verb = move ? "Move" : "Copy";
-    dialogs::ask_target(
+    QDialog* d = dialogs::ask_target(
         this, verb, verb + " " + describe(sources) + " to:", fs_util::to_utf8(initial),
         [this, sources, move, verb](const std::string& text) {
             const fs::path target = fs_util::from_utf8(text);
@@ -1384,6 +1388,7 @@ void MainWindow::transfer_to_other(const std::vector<fs::path>& sources, bool mo
                     dialogs::error(this, verb, "Cannot open the target folder:\n" + fs_util::to_utf8(target));
                 }));
         });
+    set_dialog_icon(d, operation_icon(move ? ops::Kind::Move : ops::Kind::Copy));
 }
 
 QWidget* MainWindow::build_function_bar() {

@@ -163,10 +163,23 @@ TEST_CASE("ZIP entries are read by name without case, and never past the limit",
     CHECK(ops::zip_entries::read(zip, "two.bin", 10000) == fixtures::Bytes(5000, 3));
     CHECK_FALSE(ops::zip_entries::read(zip, "two.bin", 4999));  // bigger than asked
     CHECK_FALSE(ops::zip_entries::read(zip, "missing", 100));
+
+    // all that are asked for, in one walk
+    const auto all = [](const std::string&) { return true; };
+    const auto both = ops::zip_entries::read_all(zip, all, 5000, 10000);
+    REQUIRE(both);
+    CHECK(both->size() == names->size());
+    CHECK(both->at("two.bin") == fixtures::Bytes(5000, 3));
+    const auto one = ops::zip_entries::read_all(zip, [](const std::string& n) { return n == "two.bin"; }, 5000, 10000);
+    REQUIRE(one);
+    CHECK(one->size() == 1);
+    CHECK_FALSE(ops::zip_entries::read_all(zip, all, 4999, 10000)->contains("two.bin"));  // bigger than one may be
+    CHECK_FALSE(ops::zip_entries::read_all(zip, all, 5000, 4999)->contains("two.bin"));   // than all may be together
     const auto not_zip = dir.path() / "b.zip";
     std::ofstream(not_zip) << "not a zip";
     CHECK_FALSE(ops::zip_entries::names(not_zip));
     CHECK_FALSE(ops::zip_entries::read(not_zip, "x", 100));
+    CHECK_FALSE(ops::zip_entries::read_all(not_zip, all, 100, 100));
 }
 
 // ---- the 3D view's geometry (bake) ----

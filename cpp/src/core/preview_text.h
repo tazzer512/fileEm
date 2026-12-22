@@ -10,13 +10,14 @@
 
 namespace fileem::preview {
 
-enum class Kind { Image, Psd, Raw, ImageIo, Video, Audio, Module, Sid, Pdf, Mail, Model3d, Office, Archive, Certificate, Text, Folder, Other };
+enum class Kind { Image, Psd, Raw, ImageIo, Video, Audio, Module, Sid, Pdf, Mail, Model3d, Office, Archive, Certificate, JavaClass, Text, Folder, Other };
 /// Audio: a music file the pane plays (the Audio category but MIDI, which the player can't play).
 /// Module: a tracker module (file_types::is_module), played through libopenmpt.
 /// Sid: a Commodore 64 SID tune (file_types::is_sid), played through libsidplayfp.
 /// Archive: an archive whose entries the preview lists (ops::archive_listing::listable; chosen by the window,
 /// which knows the whole name: .tar.gz). Certificate: a .pem, .crt, .cer, .der, .cert or .ca-bundle file,
-/// shown decoded when it holds a certificate (chosen by the window too).
+/// shown decoded when it holds a certificate (chosen by the window too). JavaClass: a compiled Java class, shown as
+/// Java source (core/java_decompiler). Model3d: 3MF, STL and OBJ.
 
 /// Text is shown up to this much; the window says when a file is longer.
 inline constexpr std::size_t MAX_TEXT_BYTES = 256 * 1024;
@@ -24,6 +25,16 @@ inline constexpr std::size_t MAX_TEXT_BYTES = 256 * 1024;
 inline constexpr std::size_t TEXT_PIECE_BYTES = 4 * 1024 * 1024;
 /// ...up to this much in all; the window says when a file is longer still.
 inline constexpr std::size_t MAX_WHOLE_TEXT_BYTES = 64 * 1024 * 1024;
+
+/// How a file is shown (the "Show as" button): Auto is what its name and content say, the others are the user's choice
+/// for this file, whatever it is.
+enum class ViewAs { Auto, Text, Raw, Java, Certificate, Markdown, Log, Json, Xml, Yaml, Properties };
+
+/// What the choice is called ("Plain text", "Raw (hexadecimal)").
+const char* view_name(ViewAs view);
+/// The name that stands for the file while it is shown as something else: the colours, checks and the log level box go
+/// by the name's extension. Its own name for Auto, one without an extension for plain text.
+std::string assumed_name(ViewAs view, const std::string& name);
 
 /// The kind judged from the name alone (`extension` lower case, may be empty). Unknown files are
 /// Other; read_text may still find text in them.
@@ -41,7 +52,20 @@ struct Text {
     /// it was read as Latin-1: what read_more needs.
     std::uint64_t next = 0;
     bool latin1 = false;
+    bool utf16 = false;   // read as UTF-16: the rest of a longer file isn't read, and it can't be edited here
+    bool binary = false;  // not text at all, shown as such because it was asked for
 };
+
+/// The start of a file's bytes as text: UTF-8, UTF-16 (a byte order mark, or every other byte 0), else Latin-1; nullopt
+/// when they look binary. `force`: binary data too, with a dot for what isn't a character.
+std::optional<Text> text_of(std::span<const std::uint8_t> data, bool truncated, bool force = false);
+
+/// The bytes in rows of 16: offset, hexadecimal, and as characters.
+std::string hex_dump(std::span<const std::uint8_t> data);
+/// The most of a file shown that way.
+inline constexpr std::size_t MAX_RAW_BYTES = 256 * 1024;
+/// The start of a file as hex_dump gives it. nullopt when it isn't a regular file; throws when it can't be read.
+std::optional<Text> read_raw(const std::filesystem::path& file, std::size_t max_bytes = MAX_RAW_BYTES);
 
 /// A further piece of a text file.
 struct TextPiece {
@@ -52,9 +76,9 @@ struct TextPiece {
 };
 
 /// Reads the start of a file as text (UTF-8, else Latin-1), or nullopt when it looks binary (NUL
-/// bytes or many control characters) or is not a regular file. Reads at most `max_bytes`. Throws
+/// bytes or many control characters; `force`: that too, see text_of) or is not a regular file. Reads at most `max_bytes`. Throws
 /// std::runtime_error when the file can't be read.
-std::optional<Text> read_text(const std::filesystem::path& file, std::size_t max_bytes);
+std::optional<Text> read_text(const std::filesystem::path& file, std::size_t max_bytes, bool force = false);
 
 /// The piece of `file` from byte `offset` on, at most `max_bytes`, decoded as the start was (`latin1`, else UTF-8). A
 /// piece that isn't the file's last ends after its last line end (when it has one), so a "\r\n" or a character is

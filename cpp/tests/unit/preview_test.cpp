@@ -154,3 +154,84 @@ TEST_CASE("the rest of a long text reads on in pieces that end at a line end, as
     CHECK(b.lossy);
     CHECK(b.end);
 }
+
+// ---- asked for 2026-12-22: classes, models, ASP.NET pages, "Show as" ----
+
+TEST_CASE("PreviewTest.classesModelsAndAspNetPagesByName", "[preview]") {
+    CHECK(preview::kind_of("class", false) == Kind::JavaClass);
+    CHECK(preview::kind_of("stl", false) == Kind::Model3d);
+    CHECK(preview::kind_of("obj", false) == Kind::Model3d);
+    for (const char* page : {"aspx", "ascx", "asax", "ashx", "asmx", "master", "cshtml"}) {
+        INFO(page);
+        CHECK(preview::kind_of(page, false) == Kind::Text);
+    }
+}
+
+// Visual Studio saves pages as UTF-16: every other byte is 0, and the file counted as binary.
+TEST_CASE("PreviewTest.utf16IsText", "[preview]") {
+    const std::string page = "<%@ Page Language=\"C#\" %>\r\n<p>caf\xc3\xa9</p>\r\n";
+    std::string little, big;  // "é" is one unit, everything else ASCII
+    for (std::size_t i = 0; i < page.size(); ++i) {
+        const char low = page[i] == '\xc3' ? '\xe9' : page[i];
+        i += page[i] == '\xc3' ? 1 : 0;
+        little += {low, '\0'};
+        big += {'\0', low};
+    }
+    TempDir dir;
+    for (const auto& [name, content] : std::vector<std::pair<std::string, std::string>>{
+             {"le-bom.aspx", "\xff\xfe" + little}, {"be-bom.aspx", "\xfe\xff" + big}, {"le.aspx", little}, {"be.aspx", big}}) {
+        INFO(name);
+        const auto t = preview::read_text(write_bytes(dir.path(), name, fixtures::text(content)), 10000);
+        REQUIRE(t);
+        CHECK(t->content == page);
+        CHECK(t->utf16);
+        CHECK_FALSE(t->binary);
+    }
+}
+
+TEST_CASE("PreviewTest.binaryShowsAsTextOnlyWhenAskedFor", "[preview]") {
+    const fixtures::Bytes data{'M', 'Z', 0, 1, 'h', 'i', '\n', 0xff};
+    CHECK_FALSE(preview::text_of(data, false));
+    const auto t = preview::text_of(data, false, true);
+    REQUIRE(t);
+    CHECK(t->binary);
+    CHECK(t->content.find('\0') == std::string::npos);
+    CHECK(t->content.starts_with("MZ"));
+    CHECK(t->content.find("hi\n") != std::string::npos);
+    // plain text stays what it is, asked for or not
+    const auto plain = preview::text_of(fixtures::text("abc"), false, true);
+    REQUIRE(plain);
+    CHECK_FALSE(plain->binary);
+    CHECK(plain->content == "abc");
+}
+
+TEST_CASE("PreviewTest.rawBytesInRowsOfSixteen", "[preview]") {
+    CHECK(preview::hex_dump({}).empty());
+    fixtures::Bytes data;
+    for (int i = 0; i < 18; ++i) {
+        data.push_back(static_cast<std::uint8_t>('0' + i));
+    }
+    data[1] = 0;
+    CHECK(preview::hex_dump(data) ==
+          "00000000  30 00 32 33 34 35 36 37  38 39 3a 3b 3c 3d 3e 3f  0.23456789:;<=>?\n"
+          "00000010  40 41" + std::string(45, ' ') + "@A\n");
+    TempDir dir;
+    const auto file = write_bytes(dir.path(), "a.bin", data);
+    const auto whole = preview::read_raw(file);
+    REQUIRE(whole);
+    CHECK_FALSE(whole->truncated);
+    CHECK(whole->content == preview::hex_dump(data));
+    const auto start = preview::read_raw(file, 16);
+    REQUIRE(start);
+    CHECK(start->truncated);
+    CHECK(start->content == preview::hex_dump(std::span(data).first(16)));
+    CHECK_FALSE(preview::read_raw(dir.path()));
+}
+
+TEST_CASE("PreviewTest.aFileShownAsSomethingElseTakesThatNamesColoursAndChecks", "[preview]") {
+    using preview::ViewAs;
+    CHECK(preview::assumed_name(ViewAs::Auto, "a.conf") == "a.conf");
+    CHECK(preview::assumed_name(ViewAs::Json, "a.conf") == "x.json");
+    CHECK(preview::assumed_name(ViewAs::Text, "a.json").find('.') == std::string::npos);
+    CHECK(std::string(preview::view_name(ViewAs::Raw)) == "Raw (hexadecimal)");
+}

@@ -1,5 +1,8 @@
 #include "ops/zip_entries.h"
 
+#include <algorithm>
+#include <utility>
+
 extern "C" {
 #include "mz.h"
 #include "mz_strm.h"
@@ -35,6 +38,32 @@ private:
     void* handle_ = nullptr;
     bool open_ = false;
 };
+
+/// The bytes of the entry the reader stands at, at most `limit` of them.
+std::optional<std::vector<std::uint8_t>> read_current(void* handle, std::size_t limit) {
+    if (mz_zip_reader_entry_open(handle) != MZ_OK) {
+        return std::nullopt;
+    }
+    std::vector<std::uint8_t> out;
+    std::vector<std::uint8_t> buffer(1 << 16);
+    for (;;) {
+        const int32_t n = mz_zip_reader_entry_read(handle, buffer.data(), static_cast<int32_t>(buffer.size()));
+        if (n < 0) {
+            mz_zip_reader_entry_close(handle);
+            return std::nullopt;  // damaged
+        }
+        if (n == 0) {
+            break;
+        }
+        if (out.size() + static_cast<std::size_t>(n) > limit) {
+            mz_zip_reader_entry_close(handle);
+            return std::nullopt;  // bigger than we read, whatever the header says
+        }
+        out.insert(out.end(), buffer.begin(), buffer.begin() + n);
+    }
+    mz_zip_reader_entry_close(handle);
+    return out;
+}
 
 }  // namespace
 
@@ -83,27 +112,32 @@ std::optional<std::vector<std::uint8_t>> read(const std::filesystem::path& zip, 
             break;
         }
     }
-    if (!found || mz_zip_reader_entry_open(r.get()) != MZ_OK) {
+    return found ? read_current(r.get(), limit) : std::nullopt;
+}
+
+std::optional<std::map<std::string, std::vector<std::uint8_t>>> read_all(
+    const std::filesystem::path& zip, const std::function<bool(const std::string&)>& wanted, std::size_t limit,
+    std::size_t total, const std::stop_token& stop) {
+    Reader r(zip);
+    if (!r.ok()) {
         return std::nullopt;
     }
-    std::vector<std::uint8_t> out;
-    std::vector<std::uint8_t> buffer(1 << 16);
-    for (;;) {
-        const int32_t n = mz_zip_reader_entry_read(r.get(), buffer.data(), static_cast<int32_t>(buffer.size()));
-        if (n < 0) {
-            mz_zip_reader_entry_close(r.get());
-            return std::nullopt;  // damaged
+    std::map<std::string, std::vector<std::uint8_t>> out;
+    for (int32_t rc = mz_zip_reader_goto_first_entry(r.get()); rc == MZ_OK && !stop.stop_requested();
+         rc = mz_zip_reader_goto_next_entry(r.get())) {
+        mz_zip_file* info = nullptr;
+        if (mz_zip_reader_entry_get_info(r.get(), &info) != MZ_OK || info == nullptr || info->filename == nullptr) {
+            continue;
         }
-        if (n == 0) {
-            break;
+        const std::string name = info->filename;
+        if (mz_zip_reader_entry_is_dir(r.get()) == MZ_OK || !wanted(name) || out.contains(name)) {
+            continue;
         }
-        if (out.size() + static_cast<std::size_t>(n) > limit) {
-            mz_zip_reader_entry_close(r.get());
-            return std::nullopt;  // bigger than we read, whatever the header says
+        if (auto bytes = read_current(r.get(), std::min(limit, total))) {
+            total -= bytes->size();
+            out.emplace(name, std::move(*bytes));
         }
-        out.insert(out.end(), buffer.begin(), buffer.begin() + n);
     }
-    mz_zip_reader_entry_close(r.get());
     return out;
 }
 

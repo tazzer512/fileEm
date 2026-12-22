@@ -157,3 +157,39 @@ TEST_CASE("what isn't a certificate decodes to nothing, damaged ones never crash
     CHECK(x509::is_certificate_file("pem"));
     CHECK_FALSE(x509::is_certificate_file("key"));
 }
+
+// Asked for 2026-12-22: ".cer files show nothing": the ways Windows and web servers write them.
+TEST_CASE("certificates are read from bare Base64, UTF-16 and PKCS#7 files", "[x509]") {
+    const auto pem = x509::decode_file(data_file("server.pem"));
+    REQUIRE(pem);
+    const std::string print = pem->certificates.at(0).sha256;
+    for (const char* name : {"bare-base64.cer", "utf16.cer"}) {
+        INFO(name);
+        const auto d = x509::decode_file(data_file(name));
+        REQUIRE(d);
+        REQUIRE(d->certificates.size() == 1);
+        CHECK(d->certificates[0].sha256 == print);
+    }
+    for (const char* name : {"chain.p7b", "chain-der.p7b"}) {
+        INFO(name);
+        const auto d = x509::decode_file(data_file(name));
+        REQUIRE(d);
+        REQUIRE(d->certificates.size() == 2);
+        CHECK(d->certificates[0].sha256 == print);
+        CHECK(x509::common_name(d->certificates[1].subject) == "Test CA");
+    }
+    for (const char* extension : {"cer", "crt", "pem", "der", "p7b", "p7c"}) {
+        INFO(extension);
+        CHECK(x509::is_certificate_file(extension));
+    }
+    // Base64 of something else is no certificate
+    const std::string other = base64::encode("just some words, not a certificate");
+    CHECK_FALSE(x509::decode_file(bytes(other)));
+    // a PKCS#7 file cut anywhere is refused or shows whole certificates, and never crashes
+    const auto whole = data_file("chain-der.p7b");
+    for (std::size_t n = 0; n < whole.size(); n += 7) {
+        if (const auto d = x509::decode_file(std::span(whole).first(n))) {
+            CHECK(d->certificates.size() < 3);
+        }
+    }
+}

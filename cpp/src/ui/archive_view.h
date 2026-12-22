@@ -14,10 +14,13 @@
 #include <vector>
 
 #include "core/archive_tree.h"
+#include "core/preview_text.h"
 
+class QCheckBox;
 class QLabel;
 class QMenu;
 class QPlainTextEdit;
+class QPushButton;
 class QSplitter;
 class QStackedWidget;
 class QTreeWidget;
@@ -39,7 +42,8 @@ public:
     const QString& text() const { return text_; }
 
     // ---- what shows below the tree for the selected entry ----
-    void show_entry_message(const QString& message);
+    /// `offer`: buttons under it show the entry as text or raw all the same (entry_view_as_chosen).
+    void show_entry_message(const QString& message, bool offer = false);
     void show_entry_text(const QString& text);
     void show_entry_image(const QImage& image);
     /// What the entry preview shows: its message, or its text; empty for a picture.
@@ -55,6 +59,15 @@ public:
     const std::shared_ptr<const archive_tree::Tree>& tree() const { return tree_data_; }
     /// The selected rows' entry paths ("docs/readme.txt", "docs"), as extraction takes them.
     std::vector<std::string> selected_paths() const;
+    // ---- ticked rows (asked for 2026-12-22): every row has a box; a folder's stands for all that is in it ----
+    /// Ticks or clears the row of `path`; false when the tree has none.
+    bool set_ticked(const std::string& path, bool on);
+    void tick_all(bool on);
+    /// The ticked rows' entry paths; a folder ticked with everything in it is itself, not its files one by one.
+    std::vector<std::string> ticked_paths() const;
+    /// What the Extract buttons take: the ticked rows, else the selected ones.
+    std::vector<std::string> chosen_paths() const;
+
     /// Selects the row of `path` (its folders opened), as a click would; false when the tree has none.
     bool select_path(const std::string& path);
     /// The context menu for the selected rows (tests trigger its actions; the view pops it up on a right-click).
@@ -67,10 +80,16 @@ signals:
     void entry_selected(std::optional<std::size_t> node);
     /// Extract `paths` (entry paths) next to the archive, or (`choose`) into a folder the user names.
     void extract_requested(const std::vector<std::string>& paths, bool choose);
+    /// Show the selected entry, which has no preview of its own, as text or raw.
+    void entry_view_as_chosen(preview::ViewAs view);
 
 private:
     void fill();
     void selection_changed();
+    /// The bar under the tree: how much is ticked, and what the buttons can do.
+    void update_bar();
+    void update_buttons();
+    QTreeWidgetItem* item_of(const std::string& path) const;
     void show_image_scaled();
     bool eventFilter(QObject* watched, QEvent* event) override;
 
@@ -80,7 +99,14 @@ private:
     QLabel* summary_ = nullptr;
     QSplitter* split_ = nullptr;
     QTreeWidget* tree_ = nullptr;
+    std::size_t ticked_ = 0;     // files, not folders
+    bool bar_waiting_ = false;   // ticking a folder changes every row in it: counted once, after the last
+    QCheckBox* all_ = nullptr;
+    QPushButton* here_ = nullptr;
+    QPushButton* to_ = nullptr;
     QStackedWidget* entry_stack_ = nullptr;
+    QWidget* entry_page_ = nullptr;  // the message and the buttons under it
+    QWidget* entry_offer_ = nullptr;
     QLabel* entry_message_ = nullptr;
     QPlainTextEdit* entry_text_ = nullptr;
     QLabel* entry_image_ = nullptr;

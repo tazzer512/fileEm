@@ -23,6 +23,7 @@
 #include "core/eta.h"
 #include "ops/file_operation.h"
 #include "ui/elided_label.h"
+#include "ui/icon_label.h"
 
 namespace fileem::ui {
 
@@ -45,7 +46,7 @@ public:
     ~ProgressWindow() override;
 
     /// Adds the row of an operation (once) and shows the window.
-    void add_row(int id, const std::string& title, ops::Handle handle);
+    void add_row(int id, const std::string& title, ops::Handle handle, mdi::Name icon = "mdi2c-content-copy");
     /// Shows `conflict` in the row (adding nothing: the row must exist) and brings the window to the
     /// front. `answer` is called once, on the UI thread, with the user's decision; a question that is
     /// still open when the row goes away answers Cancel.
@@ -71,6 +72,8 @@ public:
     /// The line under the bar: "42%   ·   1.2 GB of 3 GB   ·   40 MB/s   ·   About 1 minute left".
     QString detail_text(int id) const;
     QString row_title(int id) const;
+    /// The name of the operation's icon left of the title.
+    QString row_icon(int id) const;
     /// The current item under the title: its whole text, and what shows (cut from the left to the width).
     QString current_text(int id) const;
     QString current_shown(int id) const;
@@ -91,6 +94,7 @@ private:
         QString estimate;
         QWidget* box = nullptr;
         QWidget* separator = nullptr;
+        IconLabel* icon = nullptr;
         QLabel* heading = nullptr;
         ElidedLabel* current = nullptr;
         QProgressBar* bar = nullptr;

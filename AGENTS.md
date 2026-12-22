@@ -81,7 +81,8 @@ Details in `CPP.md`.
   a window parented to the main window is blocked by every window-modal dialog on it, and a
   parentless one left with `WA_QuitOnClose` keeps `exec()` from returning. A native transient parent
   (`setTransientParent`) blocks them just the same (tested), so keep them above the owner with
-  `ui/keep_above` (`new KeepAbove(owner, window)`: raised, not activated, on the owner's activation).
+  `ui/keep_above` (`new KeepAbove(owner, window)`: raised, not activated, on the owner's activation). Raising does
+  nothing on Wayland: a window that must stay above there too (progress) also gets a `WaylandParent(owner, window)`.
 - Quitting never waits forever on an operation thread: after the cancel timeout `main()` stops
   the autosave and leaves with `quick_exit`; `.part` files keep originals safe.
 - BDD steps not implemented yet are stubs (`needs_milestone(w, N, what)`) that skip only scenarios tagged below `N`
@@ -160,12 +161,24 @@ Details in `CPP.md`.
   .properties. Every formatter reads its result back and refuses when the meaning changed; nothing recurses per
   nesting level (macOS job threads have 512 KB stacks), YAML deeper than `kMaxYamlDepth` never reaches yaml-cpp. The
   pane runs checks and formats in jobs on copies of the text; formatting saves only through the quick edit's save.
-- C++ documents and certificates in the preview: Word, PowerPoint and Excel (`core/docx`,
-  `core/office_docs`) share one small XML pull reader (`core/office_xml`) and give HTML + plain text for
+- C++ documents and certificates in the preview: Word, PowerPoint, Excel, Pages and Numbers (`core/docx`,
+  `core/office_docs`, `core/iwork`) share one small XML pull reader (`core/office_xml`) and give HTML + plain text for
   `PreviewPane::show_document`; certificates (`core/x509`, with `core/base64` and `core/sha`) are decoded by a bounded
   DER reader of our own, never OpenSSL (it would become a runtime dependency). Readers of hostile files stay bounded,
-  never recurse per input level and get a fuzz target (`tests/fuzz/fuzz_documents`); test certificates are made by
+  never recurse per input level and get a fuzz target (`tests/fuzz/fuzz_documents`, `fuzz_preview_files`), and bound the
+  work, not only the sizes: a file can name one part of itself thousands of times (`core/iwork`'s `Tables::spend`).
+  iWork and mesh tests write their files themselves; sample documents aren't committed. Test certificates are made by
   OpenSSL into `tests/data/x509` (keys thrown away, never committed).
+- C++ compiled classes: `core/java_decompiler` is our own (no Java at run time). A method it can't write surely
+  shows as its bytecode in a comment: refuse (`unsupported`), never guess, since wrong Java looks right. Its test classes
+  are compiled into `tests/data/java` with their sources; tests never need a JDK.
+- C++ "Show as…": a new way to show a file is a `preview::ViewAs`, and the window loads the file again with it; colours,
+  checks and the level box go by `assumed_name`, never by the real name. A kind of file with no preview goes to the
+  message with the "text" and "raw" buttons, never to an empty pane.
+- C++ archive ticks: Extract takes the ticked rows, else the selected ones; a folder ticked whole is one path, so a
+  folder and its files are never both extracted.
+- C++ operation icons: `operation_icon(kind)` is the one place; a new kind of operation gets its icon there (a test goes
+  through every kind).
 - C++ Tools menu: the toolbar's `tools` button holds helpers in windows of their own (`ui/base64_window`),
   made like the other secondary windows (parentless, `WA_QuitOnClose` off, `KeepAbove`, closed with the main window).
 - Tab: `MainWindow::handle_key` sends Tab / Shift+Tab to `cycle_focus` from anywhere in the main window
@@ -192,7 +205,8 @@ Details in `CPP.md`.
   (the app vanishes and comes back). The view draws in its own native child window (`ModelSurface`, own QRhi and swap
   chain); the `[.gpu]` test checks no top-level loses its native surface.
 - Regression tests must fail without the fix: check by reverting it once (a test that only
-  passes by timing, like a row already gone, doesn't count). Click through the window system
+  passes by timing, like a row already gone, doesn't count). Revert the line that was the fix (a
+  guess at it can leave the test green), then compare the restored source with a copy made before. Click through the window system
   (`QTest::mouseClick(QWindow*, ...)`) when modality matters; widget clicks bypass it.
 
 ## File operation integrity (do not regress)

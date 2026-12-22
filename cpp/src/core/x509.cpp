@@ -703,8 +703,77 @@ std::optional<Certificate> parse(std::span<const std::uint8_t> der) {
     return c;
 }
 
+namespace {
+
+/// The certificates of a PKCS #7 / CMS "signed data" (RFC 5652): what Windows calls a certificate chain. False when
+/// `der` isn't one.
+bool read_pkcs7(std::span<const std::uint8_t> der, Decoded& out) {
+    const auto content = Der(der).next();
+    if (!content || content->tag != kSequence) {
+        return false;
+    }
+    Der info(content->value);
+    const auto type = info.next();
+    const auto wrapped = info.next();
+    if (!type || type->tag != kOid || oid_text(type->value) != "1.2.840.113549.1.7.2" || !wrapped || wrapped->tag != 0xA0) {
+        return false;
+    }
+    const auto signed_data = Der(wrapped->value).next();
+    if (!signed_data || signed_data->tag != kSequence) {
+        return false;
+    }
+    Der fields(signed_data->value);
+    while (!fields.done()) {
+        const auto f = fields.next();
+        if (!f) {
+            return false;
+        }
+        if (f->tag != 0xA0) {
+            continue;
+        }
+        Der list(f->value);
+        while (!list.done()) {
+            const auto one = list.next();
+            if (!one) {
+                break;
+            }
+            if (out.certificates.size() >= MAX_CERTIFICATES) {
+                out.truncated = true;
+                break;
+            }
+            if (auto c = parse(one->whole)) {
+                out.certificates.push_back(std::move(*c));
+            }
+        }
+        break;
+    }
+    return true;
+}
+
+/// One certificate, or a collection of them.
+bool read_der(std::span<const std::uint8_t> der, Decoded& out) {
+    if (auto c = parse(der)) {
+        out.certificates.push_back(std::move(*c));
+        return true;
+    }
+    return read_pkcs7(der, out);
+}
+
+}  // namespace
+
 std::optional<Decoded> decode_file(std::span<const std::uint8_t> bytes) {
     Decoded out;
+    std::string converted;  // UTF-16 text (saved by a Windows editor), read as if it were UTF-8
+    if (bytes.size() >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) || (bytes[0] == 0xFE && bytes[1] == 0xFF))) {
+        const std::size_t high = bytes[0] == 0xFF ? 1 : 0;
+        for (std::size_t i = 2; i + 1 < bytes.size(); i += 2) {
+            const bool plain = bytes[i + high] == 0 && bytes[i + 1 - high] < 0x80;
+            converted += plain ? static_cast<char>(bytes[i + 1 - high]) : '?';
+        }
+        bytes = std::span(reinterpret_cast<const std::uint8_t*>(converted.data()), converted.size());
+    } else if (bytes.size() >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) {
+        bytes = bytes.subspan(3);
+    }
     const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     constexpr std::string_view begin = "-----BEGIN ";
     std::size_t at = 0;
@@ -731,9 +800,13 @@ std::optional<Decoded> decode_file(std::span<const std::uint8_t> bytes) {
             }
             // headers ("Proc-Type: ...") would stop the decode: the Base64 is what follows the last header line
             std::string_view body = text.substr(body_from, body_end - body_from);
-            if (const std::size_t blank = body.find("\n\n"); body.find(':') != std::string_view::npos &&
-                                                             blank != std::string_view::npos) {
-                body = body.substr(blank + 2);
+            if (body.find(':') != std::string_view::npos) {
+                for (const std::string_view blank : {std::string_view("\r\n\r\n"), std::string_view("\n\n")}) {
+                    if (const std::size_t found = body.find(blank); found != std::string_view::npos) {
+                        body = body.substr(found + blank.size());
+                        break;
+                    }
+                }
             }
             const auto der = base64::decode(body);
             if (der) {
@@ -743,13 +816,21 @@ std::optional<Decoded> decode_file(std::span<const std::uint8_t> bytes) {
                 }
             }
             out.other_blocks.push_back(label + " (can't be read)");
+        } else if (const auto der = label == "PKCS7" || label == "CMS" || label == "PKCS #7 SIGNED DATA"
+                                        ? base64::decode(text.substr(body_from, body_end - body_from))
+                                        : std::nullopt;
+                   der && read_pkcs7(*der, out)) {
+            continue;
         } else {
             out.other_blocks.push_back(label);
         }
     }
     if (!pem) {
-        if (auto c = parse(bytes)) {
-            out.certificates.push_back(std::move(*c));
+        if (!read_der(bytes, out)) {
+            // Base64 alone, without the lines around it
+            if (const auto der = base64::decode(text)) {
+                (void)read_der(*der, out);
+            }
         }
     }
     if (out.certificates.empty()) {
@@ -818,7 +899,7 @@ std::string to_html(const Decoded& decoded, std::int64_t now) {
 
 bool is_certificate_file(std::string_view extension) {
     return extension == "pem" || extension == "crt" || extension == "cer" || extension == "der" ||
-           extension == "cert" || extension == "ca-bundle";
+           extension == "cert" || extension == "ca-bundle" || extension == "p7b" || extension == "p7c";
 }
 
 }  // namespace fileem::x509
