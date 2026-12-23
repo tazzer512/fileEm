@@ -366,7 +366,17 @@ TEST_CASE("files opened go to the Recent files section at the top of the tree", 
 }
 
 TEST_CASE("the desktop's recent files show in the section too, newest first, and can be hidden", "[recent][ui]") {
+    // the read the window starts by itself is still under way below, as on a busy computer
+    testing::qt_app();  // first: it puts in a reader of its own
+    const auto opened = std::make_shared<std::atomic<bool>>(false);
+    platform::recent_system::set_reader_for_tests([opened] {
+        for (int i = 0; i < 1000 && !*opened; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return std::vector<RecentEntry>{};
+    });
     Fixture f;
+    *opened = true;
     const fs::path theirs = f.dir("a") / "theirs.odt";
     const fs::path mine = f.dir("b") / "mine.txt";
     std::ofstream(theirs) << "t";
@@ -375,9 +385,11 @@ TEST_CASE("the desktop's recent files show in the section too, newest first, and
                          std::chrono::system_clock::now().time_since_epoch()).count();
     // the desktop's list as another program left it (a newer entry than our open below)
     platform::recent_system::set_reader_for_tests([theirs, now] { return std::vector<RecentEntry>{{theirs, now + 3600}}; });
-    f.window->load_system_recent();
     ui::TreeNode* header = f.model().recent_header();
-    REQUIRE(wait_for([&] { return header->children.size() == 1 && header->children[0]->path == theirs; }));
+    REQUIRE(wait_for([&] {
+        f.window->load_system_recent();  // asked again: it does nothing while another read is under way
+        return header->children.size() == 1 && header->children[0]->path == theirs;
+    }));
     f.window->open_file(mine, [](const std::string&) {});
     REQUIRE(header->children.size() == 2);
     CHECK(header->children[0]->path == theirs);  // newer
