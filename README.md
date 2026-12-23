@@ -191,3 +191,6 @@ On macOS, Ctrl is Cmd; Cmd+Backspace deletes and Cmd+Up/Down go up/open.
 
 - Linux: `$XDG_CONFIG_HOME/fileem/session.properties` (default `~/.config/fileem`)
 - macOS: `~/Library/Application Support/fileEm/session.properties`
+
+If the window ever stops responding for more than 3 seconds, fileEm writes where it was stuck to `hangs.log` in that same
+folder. The file stays on your computer; it helps when you report the problem.

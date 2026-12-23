@@ -250,11 +250,11 @@ TEST_CASE("a press on the eject button neither selects nor folds the drive", "[e
         return drive != nullptr;
     }));
     struct Never final : ui::DriveEjector {
-        int* calls;
-        explicit Never(int* c) : calls(c) {}
+        std::atomic<int>* calls;  // counted on a job thread
+        explicit Never(std::atomic<int>* c) : calls(c) {}
         void eject(const std::vector<fs::path>&, const std::stop_token&) override { ++*calls; }
     };
-    int calls = 0;
+    std::atomic<int> calls{0};
     f.window->set_ejector(std::make_shared<Never>(&calls));
     const fs::path before = f.window->tab()->current_dir();
     const QRect r = f.tree().eject_button_rect(drive);

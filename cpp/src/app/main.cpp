@@ -4,8 +4,11 @@
 #include <QTemporaryDir>
 #include <chrono>
 #include <cstdlib>
+#include <optional>
 
+#include "core/os.h"
 #include "ui/app_setup.h"
+#include "ui/hang_log.h"
 #include "ui/main_window.h"
 #include "ui/media_player.h"
 #include "ui/snapshot.h"
@@ -32,6 +35,11 @@ int main(int argc, char* argv[]) {
             return 1;
         }
         qputenv("FILEEM_CONFIG_DIR", snapshot_config.path().toLocal8Bit());
+    }
+    // Where the window is stuck, when it is: also while it is made and taken down.
+    std::optional<fileem::ui::HangLog> hangs;
+    if (!parser.isSet(snapshot)) {
+        hangs.emplace(fileem::os::config_dir() / "hangs.log");
     }
     // The user's own session (FILEEM_CONFIG_DIR, else the platform's config folder) decides what shows.
     fileem::ui::MainWindow window;

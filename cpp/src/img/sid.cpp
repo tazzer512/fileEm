@@ -85,6 +85,20 @@ std::string clock_name(SidTuneInfo::clock_t clock) {
 
 constexpr int kDefaultRate = 48000;
 
+/// A PSID or RSID file that ends before its own C64 data. libsidplayfp trusts the data's place in the header and would
+/// read past the end of the file.
+bool cut_short(std::span<const std::uint8_t> data) {
+    if (data.size() < 4 || data[1] != 'S' || data[2] != 'I' || data[3] != 'D' || (data[0] != 'P' && data[0] != 'R')) {
+        return false;  // another format, which the library checks itself
+    }
+    if (data.size() < 10) {
+        return true;
+    }
+    const std::size_t at = static_cast<std::size_t>(data[6]) << 8 | data[7];
+    const bool address_in_data = data[8] == 0 && data[9] == 0;
+    return data.size() < at + (address_in_data ? 4 : 2);
+}
+
 }  // namespace
 
 Tune::Tune(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
@@ -98,6 +112,10 @@ std::unique_ptr<Tune> Tune::load(std::span<const std::uint8_t> data, std::string
     }
     if (data.size() > MAX_SID_BYTES) {
         error = "the file is too big for a SID tune";
+        return nullptr;
+    }
+    if (cut_short(data)) {
+        error = "the file is damaged: its music data is missing";
         return nullptr;
     }
     auto impl = std::make_unique<Impl>();

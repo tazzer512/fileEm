@@ -106,6 +106,9 @@ Details in `CPP.md`.
   (`ui/media_player`: `media::retire`), and never take a `QAudioBufferOutput` off its player (Qt crashes later).
   `QTextDocument` opens files named in a document when `loadResource` answers null, and its picture handler does so by
   itself: show documents only in `ui/rendered_view`. Tests use a pipe as the dead mount ("[hang]").
+  Bound what the UI thread lays out too (`preview::cut_long_lines`, `RenderedView::MAX_RENDERED`), and give a thread that
+  works slowly requests instead of locking what it holds (`ui/module_player`). PDFs have no fixed size limit on purpose
+  (only free memory counts). After a hang read `hangs.log` in the config folder first (`ui/hang_log`).
 - Drops from other applications are accepted only as Copy and refused when the source offers no
   Copy; widgets never keep raw `TreeNode*`/row pointers across events (copy the path).
 - Helpers that report "refused" need a positive control in the same test, or they pass by never

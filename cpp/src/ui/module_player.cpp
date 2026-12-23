@@ -5,11 +5,14 @@
 #include <QAudioSink>
 #include <QMediaDevices>
 #include <algorithm>
-#include <atomic>
+#include <chrono>
 #include <condition_variable>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <thread>
+#include <utility>
 
 #include "img/music_source.h"
 
@@ -23,41 +26,91 @@ constexpr int kTickMs = 15;
 constexpr qint64 kSinkBufferMs = 250;
 constexpr qint64 kEmitEveryMs = 100;  // position_changed while playing
 
+/// The render threads that still run. Never freed: a thread may still wake its waiter while the app ends.
+struct Running {
+    std::mutex mutex;
+    std::condition_variable none;
+    int threads = 0;
+};
+
+Running& running() {
+    static auto* r = new Running;
+    return *r;
+}
+
+/// Runs when the app ends, before the tables the music libraries render with are freed (those of a source were made
+/// before it was opened, and what was registered last runs first).
+extern "C" void wait_for_renderers() {
+    ModulePlayer::settled(std::chrono::seconds(2));
+}
+
 }  // namespace
 
 /// What the player shares with its render thread. Never destroyed while the thread may still wake: the thread holds a
 /// reference too.
 struct ModulePlayer::State {
-    std::unique_ptr<music::Source> module;
-    std::mutex module_mutex;  // the source: rendering, seeking and changing songs
-    std::atomic<unsigned> generation{0};  // a seek makes what was rendered before it worthless
+    std::unique_ptr<music::Source> module;  // the render thread's alone: it renders, seeks and changes songs
 
-    std::mutex mutex;  // the rest
+    std::mutex mutex;  // the rest; never held while the source works
     std::condition_variable wake;
     std::vector<float> ahead;  // rendered, not yet written: stereo frames, interleaved
     bool ended = false;        // the module rendered its last frame
     bool quit = false;
+    std::optional<int> song_wanted;  // first this, then the seek
+    std::optional<double> seek_wanted;
+    unsigned generation = 0;  // each request makes what was rendered before it worthless
+    bool answered = false;    // the last request was carried out: where it went
+    double answer_seconds = 0;
+    int answer_song = 0;
+
+    /// UI thread: asks for a song or a place, in place of a request not carried out yet.
+    void ask(std::optional<int> song, std::optional<double> seek) {
+        {
+            const std::lock_guard lock(mutex);
+            if (song) {
+                song_wanted = song;
+            }
+            seek_wanted = seek;
+            ++generation;
+            answered = false;
+            ahead.clear();
+            ended = false;
+        }
+        wake.notify_all();
+    }
 
     void run() {
         std::vector<float> chunk(kChunk * 2);
+        std::unique_lock lock(mutex);
         for (;;) {
-            {
-                std::unique_lock lock(mutex);
-                wake.wait(lock, [this] { return quit || (!ended && ahead.size() < kAhead * 2); });
-                if (quit) {
-                    return;
+            wake.wait(lock, [this] {
+                return quit || song_wanted || seek_wanted || (!ended && ahead.size() < kAhead * 2);
+            });
+            if (quit) {
+                return;
+            }
+            const unsigned asked = generation;
+            const auto song = std::exchange(song_wanted, std::nullopt);
+            const auto seek = std::exchange(seek_wanted, std::nullopt);
+            lock.unlock();
+            if (song || seek) {
+                if (song) {
+                    module->select_song(*song);  // when it doesn't start, the answer says which song it is
                 }
+                const double went = seek ? module->seek(*seek) : 0.0;
+                const int now = module->song();
+                lock.lock();
+                if (asked == generation) {
+                    answered = true;
+                    answer_seconds = went;
+                    answer_song = now;
+                }
+                continue;
             }
-            std::size_t n = 0;
-            unsigned rendered_for = 0;
-            {
-                const std::lock_guard lock(module_mutex);
-                rendered_for = generation.load();
-                n = module->render(ModulePlayer::RATE, chunk.data(), kChunk);
-            }
-            const std::lock_guard lock(mutex);
-            if (rendered_for != generation.load()) {
-                continue;  // a seek came in between
+            const std::size_t n = module->render(ModulePlayer::RATE, chunk.data(), kChunk);
+            lock.lock();
+            if (asked != generation) {
+                continue;  // a request came in between
             }
             ahead.insert(ahead.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(n * 2));
             if (n < kChunk) {
@@ -71,10 +124,17 @@ ModulePlayer::ModulePlayer(bool silent, QObject* parent) : QObject(parent), sile
     timer_.setInterval(kTickMs);
     timer_.setTimerType(Qt::PreciseTimer);
     connect(&timer_, &QTimer::timeout, this, &ModulePlayer::tick);
+    answer_timer_.setInterval(kTickMs);
+    connect(&answer_timer_, &QTimer::timeout, this, &ModulePlayer::take_answer);
 }
 
 ModulePlayer::~ModulePlayer() {
     close();
+}
+
+bool ModulePlayer::settled(std::chrono::milliseconds wait) {
+    std::unique_lock lock(running().mutex);
+    return running().none.wait_for(lock, wait, [] { return running().threads == 0; });
 }
 
 void ModulePlayer::open(std::unique_ptr<music::Source> module, qint64 duration_ms) {
@@ -90,7 +150,19 @@ void ModulePlayer::open(std::unique_ptr<music::Source> module, qint64 duration_m
     state_->module = std::move(module);
     // the thread keeps the state alive; closing tells it to quit and never waits for it (a slow render must not hold
     // up the UI)
-    std::thread([state = state_] { state->run(); }).detach();
+    std::atexit(wait_for_renderers);
+    {
+        const std::lock_guard lock(running().mutex);
+        ++running().threads;
+    }
+    std::thread([state = state_]() mutable {
+        state->run();
+        state.reset();  // the source goes, too, before this thread counts as ended
+        const std::lock_guard lock(running().mutex);
+        if (--running().threads == 0) {
+            running().none.notify_all();
+        }
+    }).detach();
 
     if (!silent_) {
         const QAudioDevice device = QMediaDevices::defaultAudioOutput();
@@ -111,6 +183,7 @@ void ModulePlayer::open(std::unique_ptr<music::Source> module, qint64 duration_m
 
 void ModulePlayer::close() {
     timer_.stop();
+    answer_timer_.stop();
     stop_sink();
     if (state_) {
         {
@@ -195,42 +268,55 @@ void ModulePlayer::seek(qint64 ms) {
     if (!state_ || !can_seek_) {
         return;
     }
-    double went = 0;
-    {
-        const std::lock_guard lock(state_->module_mutex);
-        went = state_->module->seek(static_cast<double>(std::max<qint64>(0, ms)) / 1000.0);
-        state_->generation.fetch_add(1);
-    }
-    restart_from(went);
+    ms = std::max<qint64>(0, ms);
+    state_->ask(std::nullopt, static_cast<double>(ms) / 1000.0);
+    restart_from(ms);
 }
 
 bool ModulePlayer::select_song(int index) {
     if (!state_ || index < 0 || index >= songs_) {
         return false;
     }
-    bool started = false;
-    {
-        const std::lock_guard lock(state_->module_mutex);
-        started = state_->module->select_song(index);
-        state_->generation.fetch_add(1);
-    }
-    if (started) {
-        song_ = index;
-    }
-    restart_from(0);  // even when it didn't start: what was rendered ahead is gone
+    state_->ask(index, std::nullopt);
+    song_ = index;
+    restart_from(0);
     emit state_changed();
-    return started;
+    return true;
 }
 
-void ModulePlayer::restart_from(double seconds) {
-    const double went = seconds;
+/// The render thread carried out the last seek or song change: from now on it plays what follows it.
+void ModulePlayer::take_answer() {
+    if (!state_) {
+        answer_timer_.stop();
+        return;
+    }
+    double seconds = 0;
+    int song = 0;
     {
         const std::lock_guard lock(state_->mutex);
-        state_->ahead.clear();
-        state_->ended = false;
+        if (!state_->answered) {
+            return;
+        }
+        state_->answered = false;
+        seconds = state_->answer_seconds;
+        song = state_->answer_song;
     }
-    state_->wake.notify_all();
-    origin_ms_ = static_cast<qint64>(went * 1000.0 + 0.5);
+    answer_timer_.stop();
+    origin_ms_ = static_cast<qint64>(seconds * 1000.0 + 0.5);
+    if (playing_ && sink_ == nullptr) {
+        clock_base_ = written_;
+        clock_.start();  // the wait doesn't count
+    }
+    if (song != song_) {
+        song_ = song;  // the one asked for didn't start
+        emit state_changed();
+    }
+    emit position_changed();
+}
+
+void ModulePlayer::restart_from(qint64 ms) {
+    answer_timer_.start();
+    origin_ms_ = duration_ms_ > 0 ? std::min(ms, duration_ms_) : ms;
     written_ = 0;
     taken_ = 0;
     unheard_.clear();
@@ -278,8 +364,8 @@ void ModulePlayer::set_muted(bool muted) {
 }
 
 void ModulePlayer::tick() {
-    if (!state_ || !playing_) {
-        return;
+    if (!state_ || !playing_ || answer_timer_.isActive()) {
+        return;  // paused, or what plays next isn't known yet
     }
     // how many frames go out now: what the sink has room for, or what the clock says is due
     qint64 room = 0;

@@ -1,8 +1,13 @@
 #include "core/os.h"
 
 #include <cstdlib>
+#include <fstream>
+#include <string>
 #include <system_error>
 
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
 #include <unistd.h>
 
 namespace fileem::os {
@@ -12,6 +17,28 @@ namespace fs = std::filesystem;
 std::string env(const char* name) {
     const char* value = std::getenv(name);
     return value != nullptr ? value : "";
+}
+
+std::optional<std::uint64_t> available_memory() {
+#ifdef __APPLE__
+    std::uint64_t all = 0;
+    std::size_t size = sizeof all;
+    if (::sysctlbyname("hw.memsize", &all, &size, nullptr, 0) != 0 || all == 0) {
+        return std::nullopt;
+    }
+    return all / 2;
+#else
+    std::ifstream in("/proc/meminfo");
+    std::string name;
+    std::uint64_t kilobytes = 0;
+    std::string unit;
+    while (in >> name >> kilobytes && std::getline(in, unit)) {
+        if (name == "MemAvailable:") {
+            return kilobytes * 1024;
+        }
+    }
+    return std::nullopt;
+#endif
 }
 
 bool on_path(std::string_view program) {

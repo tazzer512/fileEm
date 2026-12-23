@@ -5,6 +5,7 @@
 #include <optional>
 #include <stdexcept>
 
+#include "core/formats.h"
 #include "core/preview_text.h"
 #include "core/text.h"
 
@@ -372,6 +373,43 @@ bool is_log(std::string_view file_name) {
         }
     }
     return std::string_view(name).substr(0, dot).ends_with(".log");
+}
+
+std::optional<std::u16string> cut_long_lines(std::u16string_view text, std::size_t always, std::size_t budget) {
+    const auto ends_line = [](char16_t c) { return c == u'\n' || c == u'\r' || c == u'\u2029'; };
+    std::optional<std::u16string> out;
+    for (std::size_t from = 0; from < text.size();) {
+        std::size_t to = from;
+        while (to < text.size() && !ends_line(text[to])) {
+            ++to;
+        }
+        const std::size_t length = to - from;
+        std::size_t keep = length;
+        if (length > always) {
+            keep = std::min(length, always + budget);
+            budget -= keep - always;
+        }
+        if (keep < length) {
+            if (keep > 0 && text[from + keep - 1] >= 0xD800 && text[from + keep - 1] <= 0xDBFF) {
+                --keep;  // never half a character
+            }
+            if (!out) {
+                out.emplace(text.substr(0, from));
+            }
+            out->append(text.substr(from, keep));
+            const std::string note = " (this line is " + formats::count(static_cast<std::int64_t>(length)) +
+                                     " characters long; only its start is shown)";
+            out->append(u" \u2026");
+            out->append(note.begin(), note.end());
+        } else if (out) {
+            out->append(text.substr(from, length));
+        }
+        if (to < text.size() && out) {
+            out->push_back(text[to]);
+        }
+        from = to + 1;
+    }
+    return out;
 }
 
 std::optional<std::string> edit_refusal(std::string_view loaded, bool truncated) {

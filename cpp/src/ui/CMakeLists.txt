@@ -3,6 +3,7 @@ add_library(fileem_ui STATIC
     app_setup.cpp
     dialogs.cpp
     elided_label.cpp
+    hang_log.cpp
     mac_keys.cpp
     mac_titlebar.cpp
     operation_ui.cpp

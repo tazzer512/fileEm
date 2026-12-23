@@ -41,6 +41,8 @@ struct Language;
 
 namespace fileem::ui {
 
+class RenderedView;
+
 class ImageCanvas;
 class ArchiveView;
 class TextHighlighter;
@@ -115,7 +117,7 @@ public:
     /// Whether the shown text is a Markdown file's (the render button shows).
     bool shows_markdown() const { return markdown_; }
     /// The rendered Markdown (also for tests).
-    QTextBrowser* markdown_view() const { return markdown_view_; }
+    QTextBrowser* markdown_view() const;
 
     // ---- the line filter: only the lines that match, wildcards (* ?), no regex, case ignored ----
     /// Opens the filter bar with its field focused (closing it shows every line again; the term is kept).
@@ -385,7 +387,7 @@ private:
     QToolButton* wrap_ = nullptr;  // text only: word wrap on or off
     QWidget* model_tools_ = nullptr;
     QToolButton* markdown_button_ = nullptr;  // Markdown files: rendered or as text
-    QTextBrowser* markdown_view_ = nullptr;
+    RenderedView* markdown_view_ = nullptr;
     bool markdown_ = false;           // the shown text is a Markdown file's (or a document's: document_)
     bool document_ = false;           // the rich text is a Word document's HTML
     QString rendered_tip_ = QStringLiteral("Show rendered");  // the rendered/text button's tip while the text shows
@@ -398,6 +400,7 @@ private:
     bool view_filtered_ = false;
     /// The whole text as edited: the view's text, or (filtered) the view's lines merged back into working_.
     QString current_text() const;
+    QString view_of(const QString& text);
     QToolButton* line_filter_button_ = nullptr;
     QWidget* line_filter_bar_ = nullptr;
     QLineEdit* line_filter_field_ = nullptr;
@@ -433,6 +436,8 @@ private:
     QToolButton* edit_button_ = nullptr;
     QToolButton* text_save_ = nullptr;
     QToolButton* edit_cancel_ = nullptr;
+    bool view_cut_ = false;           // lines too long to lay out show their start only (view_text_ is what shows)
+    QString view_text_;
     bool editable_ = false;
     QString edit_why_not_;
     bool editing_ = false;

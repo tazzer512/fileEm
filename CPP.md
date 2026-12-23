@@ -559,7 +559,7 @@ item); a new load cancels the one before. Pictures come from `img::decode` at 40
 at 2048), never enlarged and fitted to the pane until the user zooms; Ctrl+wheel and the buttons (Zoom out/in, Fit, 100%)
 zoom, a drag on the picture pans (no pan arrows: removed on request); text (UTF-8 then Latin-1, 256 KB, binary refused) zooms
 by font size. A longer text shows its first 256 KB with "… (reading the rest of the file)", and
-the rest is read in the background after it, 4 MB at a time (`preview::read_more`: pieces end at a line end and keep the start's encoding), up to 64 MB with a note
+the rest is read in the background after it, 1 MB at a time (`preview::read_more`: pieces end at a line end and keep the start's encoding), up to 64 MB with a note
 past that; each piece is added where the text ends while the scroll position, the cursor, the line filter and the find
 bar's current match stay; the quick edit is offered once the whole file is in. A new file or a reload drops the pieces
 (generation); tests make the sizes small with `PreviewWindow::set_whole_text_limits_for_tests` and act between
@@ -794,6 +794,20 @@ Showing the window hands the activation back to the main window and keys pressed
   opens a file: a player still opening is let go with `ui/media_player`'s `media::retire` and replaced, and `main()`
   leaves with `quick_exit` when such an open never ends. `ui/rendered_view` never opens what a document names. Tests:
   "[hang]" (`ui_hang_test`, `archives_7z_rar_test`, `preview_pane_test`), pipes standing in for dead mounts.
+  Large files: laying out one 20 MB line took 6.5 s, so `preview::cut_long_lines` gives the text view only the start of
+  very long lines (10,000 characters each, plus 100,000 for all of them together) with a note; the pane's `full_text_`
+  has everything, so the check, the line filter and the formatted view work on all of it, and such a view can't be
+  edited (`view_cut_`; `current_text()` never reads it back). `RenderedView` builds a document before showing it (filling
+  one that shows took 8 times the parsing) and renders at most the first 256 KB of a Markdown file, once. A PDF or
+  Outlook message may have any size that a third of the free memory holds (`os::available_memory`).
+  Music: a seek or a song change is a request to `ModulePlayer`'s render thread, the only one that touches the source;
+  `position()` and `song()` are what was asked for until it answers. The end of the app waits for these threads (at most
+  2 s, `ModulePlayer::settled`): the SID engine's tables were freed under one that still rendered.
+- **The hang log (2026-12-23)**: `ui/hang_log` writes to `hangs.log` in the config folder when the UI thread shows no sign
+  of life for 3 s: the time, the file last previewed, the UI thread's call stack (taken in a SIGURG handler; "no answer"
+  means it is stuck in the kernel) and each thread's state and processor time (Linux), then when it responds again. It
+  is never sent anywhere; past 256 KB it starts again (`hangs.log.old`). Frames are `file(+0xoffset)`: `addr2line -Cfe
+  <binary> 0xoffset` with the same build names them.
 - **PowerPoint and Excel (asked for 2026-12-08)**: also `preview::Kind::Office` (`pptx pptm ppsx ppsm potx
   potm`, `xlsx xlsm xltx xltm`; not the old binary formats). `core/office_docs` shares the XML pull reader with
   `core/docx` (`core/office_xml`) and gives the same HTML + plain text: a presentation slide by slide in the order of

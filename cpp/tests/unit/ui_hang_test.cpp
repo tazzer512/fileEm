@@ -9,11 +9,14 @@
 #include <QMediaPlayer>
 #include <QTest>
 #include <QTextDocument>
+#include <algorithm>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cstdlib>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <thread>
 
@@ -23,10 +26,13 @@
 
 #include "../fixtures/fixtures_qt.h"
 #include "img/decode.h"
+#include "img/music_source.h"
 #include "qt_app.h"
 #include "temp_dir.h"
 #include "ui/audio_view.h"
+#include "ui/hang_log.h"
 #include "ui/media_player.h"
+#include "ui/module_player.h"
 #include "ui/rendered_view.h"
 #include "ui/video_view.h"
 
@@ -190,7 +196,7 @@ TEST_CASE("a document's pictures and style sheets are never opened", "[ui][qt][p
     // Qt's own handler looks for "red@2x.png" next to it on a high-density screen: pictures are drawn by ours
     const QObject* handler = dynamic_cast<QObject*>(view.document()->documentLayout()->handlerForObject(QTextFormat::ImageObject));
     REQUIRE(handler != nullptr);
-    CHECK(handler->parent() == &view);
+    CHECK(handler->parent() == view.document());  // Qt's own belongs to the layout
 
     // the positive control: a picture written into the text itself shows, at its size
     QByteArray png;
@@ -207,4 +213,163 @@ TEST_CASE("a pipe named like a picture is refused, never waited for", "[img][han
     TempDir tmp;
     Unblock pipe(tmp.path() / "pipe.png");
     CHECK(ms_of([&] { CHECK_FALSE(img::decode(tmp.path() / "pipe.png", 100).has_value()); }) < kAtOnce);
+}
+
+namespace {
+
+/// Music whose renderer takes its time for whatever is asked of it while `slow` is set.
+class SlowSource : public music::Source {
+public:
+    explicit SlowSource(std::shared_ptr<std::atomic<bool>> slow) : slow_(std::move(slow)) {}
+    std::size_t render(int rate, float* out, std::size_t frames) override {
+        wait();
+        std::fill(out, out + frames * 2, 0.25f);
+        at_ += static_cast<double>(frames) / rate;
+        return frames;
+    }
+    double seek(double seconds) override {
+        wait();
+        return at_ = seconds - 0.25;  // a module goes to the nearest row
+    }
+    bool can_seek() const override { return true; }
+    double position() const override { return at_; }
+    int songs() const override { return 4; }
+    int song() const override { return song_; }
+    bool select_song(int index) override {
+        wait();
+        if (index == 3) {
+            return false;  // a damaged song
+        }
+        song_ = index;
+        at_ = 0;
+        return true;
+    }
+
+private:
+    void wait() const {
+        for (int i = 0; i < 300 && *slow_; ++i) {
+            std::this_thread::sleep_for(10ms);
+        }
+    }
+    std::shared_ptr<std::atomic<bool>> slow_;
+    double at_ = 0;
+    int song_ = 0;
+};
+
+}  // namespace
+
+TEST_CASE("seeking and changing song never wait for the music's renderer", "[ui][qt][audio][hang]") {
+    testing::qt_app();
+    auto slow = std::make_shared<std::atomic<bool>>(false);
+    ui::ModulePlayer player(true);
+    player.open(std::make_unique<SlowSource>(slow), 60'000);
+    player.play();
+    REQUIRE(wait_for([&] { return player.position() > 100; }));
+
+    *slow = true;
+    CHECK(ms_of([&] { player.seek(20'000); }) < kAtOnce);
+    CHECK(player.position() == 20'000);  // what was asked for, until the renderer says where it went
+    CHECK(ms_of([&] { player.seek(30'000); }) < kAtOnce);
+    CHECK(player.position() == 30'000);
+    *slow = false;
+    CHECK(wait_for([&] { return player.position() >= 29'750 && player.position() < 29'990; }));
+    CHECK(wait_for([&] { return player.position() > 30'100; }));  // and it plays on from there
+
+    *slow = true;
+    CHECK(ms_of([&] { CHECK(player.select_song(1)); CHECK(player.select_song(2)); }) < kAtOnce);
+    CHECK(player.song() == 2);
+    CHECK(player.position() == 0);
+    *slow = false;
+    CHECK(wait_for([&] { return player.position() > 100; }));
+    CHECK(player.song() == 2);
+
+    // one that doesn't start: the song goes back to the one that plays
+    CHECK(player.select_song(3));
+    CHECK(wait_for([&] { return player.song() == 2; }));
+    CHECK_FALSE(player.select_song(4));
+
+    // paused, a seek shows where it went too, and nothing plays
+    player.pause();
+    player.seek(10'000);
+    CHECK(wait_for([&] { return player.position() == 9'750; }));
+    std::this_thread::sleep_for(50ms);
+    QCoreApplication::processEvents();
+    CHECK(player.position() == 9'750);
+
+    *slow = true;
+    player.seek(5'000);
+    CHECK(ms_of([&] { player.close(); }) < kAtOnce);
+    *slow = false;
+}
+
+#ifdef __linux__
+namespace {
+/// Music that takes half a second for each piece, and leaves a file when it is let go.
+class LeavingSource : public SlowSource {
+public:
+    explicit LeavingSource(fs::path mark)
+        : SlowSource(std::make_shared<std::atomic<bool>>(false)), mark_(std::move(mark)) {}
+    ~LeavingSource() override { std::ofstream(mark_) << "gone"; }
+    std::size_t render(int rate, float* out, std::size_t frames) override {
+        std::this_thread::sleep_for(500ms);
+        return SlowSource::render(rate, out, frames);
+    }
+
+private:
+    fs::path mark_;
+};
+}  // namespace
+
+// Run by the next test in a process of its own.
+TEST_CASE("the program ends while music renders", "[.music-exit]") {
+    testing::qt_app();
+    const char* mark = std::getenv("FILEEM_TEST_MARK");
+    REQUIRE(mark != nullptr);
+    ui::ModulePlayer player(true);
+    player.open(std::make_unique<LeavingSource>(mark), 60'000);
+    std::this_thread::sleep_for(100ms);  // it renders now
+    CHECK_FALSE(ui::ModulePlayer::settled(0ms));
+    CHECK(ms_of([&] { player.close(); }) < kAtOnce);
+}
+
+TEST_CASE("the end of the program waits for the music's renderer", "[audio][hang]") {
+    // else what it renders with (the SID engine's tables) is freed under it: a crash
+    TempDir tmp;
+    const fs::path mark = tmp.path() / "mark";
+    const std::string self = fs::read_symlink("/proc/self/exe").string();
+    const std::string command =
+        "FILEEM_TEST_MARK='" + mark.string() + "' '" + self + "' '[.music-exit]' >/dev/null 2>&1";
+    CHECK(std::system(command.c_str()) == 0);
+    CHECK(fs::exists(mark));
+}
+#endif
+
+TEST_CASE("a window that stops responding leaves its stack in the hang log, a live one nothing", "[ui][qt][hang]") {
+    testing::qt_app();
+    TempDir tmp;
+    const fs::path file = tmp.path() / "hangs.log";
+    const auto log = [&] {
+        std::ifstream in(file);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    const ui::HangLog watch(file, 600ms);
+    ui::HangLog::doing("preview /somewhere/big.7z");
+    wait_for([] { return false; }, 1500);
+    CHECK(log().empty());
+
+    std::this_thread::sleep_for(1500ms);  // stuck
+    const std::string stuck = log();
+    CHECK(stuck.find("the window hasn't responded for") != std::string::npos);
+    CHECK(stuck.find("last: preview /somewhere/big.7z") != std::string::npos);
+    const auto stack = stuck.find("stack:\n");
+    REQUIRE(stack != std::string::npos);
+    CHECK(std::count(stuck.begin() + static_cast<std::ptrdiff_t>(stack), stuck.end(), '\n') > 5);
+    CHECK(stuck.find("responds again") == std::string::npos);
+    CHECK(wait_for([&] { return log().find("responds again") != std::string::npos; }));
+
+    // a log that got long starts again, the old one is kept
+    fs::resize_file(file, ui::HangLog::MAX_BYTES + 1);
+    std::this_thread::sleep_for(1500ms);
+    CHECK(fs::file_size(tmp.path() / "hangs.log.old") == ui::HangLog::MAX_BYTES + 1);
+    CHECK(log().size() < 100'000);
 }

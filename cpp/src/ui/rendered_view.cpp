@@ -3,6 +3,8 @@
 #include <QAbstractTextDocumentLayout>
 #include <QImage>
 #include <QPainter>
+#include <QPointer>
+#include <QTextCursor>
 #include <QTextDocument>
 #include <QTextFormat>
 #include <QTextObjectInterface>
@@ -82,6 +84,28 @@ private:
     }
 };
 
+/// What a document gets for the address of something in it: never null, or Qt opens that file after all.
+QVariant harmless_resource(int type, const QUrl& name) {
+    if (type == QTextDocument::ImageResource) {
+        QImage image = embedded_picture(name);
+        if (image.isNull()) {
+            image = QImage(1, 1, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+        }
+        return image;
+    }
+    return QByteArray("");  // a style sheet: none
+}
+
+/// A document that opens nothing, also while no view shows it (then Qt asks the document itself).
+class SafeDocument : public QTextDocument {
+public:
+    using QTextDocument::QTextDocument;
+
+protected:
+    QVariant loadResource(int type, const QUrl& name) override { return harmless_resource(type, name); }
+};
+
 }  // namespace
 
 RenderedView::RenderedView(QWidget* parent) : QTextBrowser(parent) {
@@ -89,20 +113,48 @@ RenderedView::RenderedView(QWidget* parent) : QTextBrowser(parent) {
     setOpenExternalLinks(false);
     setFrameShape(QFrame::NoFrame);
     setFocusPolicy(Qt::ClickFocus);
-    document()->setDocumentMargin(12);
-    document()->documentLayout()->registerHandler(QTextFormat::ImageObject, new PictureHandler(this));
+    show_new(new SafeDocument(this));
 }
 
 QVariant RenderedView::loadResource(int type, const QUrl& name) {
-    if (type == QTextDocument::ImageResource) {
-        QImage image = embedded_picture(name);
-        if (image.isNull()) {
-            image = QImage(1, 1, QImage::Format_ARGB32_Premultiplied);  // not null, or the file is opened after all
-            image.fill(Qt::transparent);
+    return harmless_resource(type, name);
+}
+
+void RenderedView::show_new(QTextDocument* made) {
+    const QPointer<QTextDocument> old = document();
+    made->setDefaultFont(old->defaultFont());
+    made->setDocumentMargin(12);
+    made->documentLayout()->registerHandler(QTextFormat::ImageObject, new PictureHandler(made));
+    setDocument(made);  // deletes the document the view came with, but none of ours
+    delete old.data();
+}
+
+void RenderedView::show_markdown(const QString& source) {
+    auto* made = new SafeDocument(this);
+    made->setUndoRedoEnabled(false);
+    if (source.size() <= MAX_RENDERED) {
+        made->setMarkdown(source, QTextDocument::MarkdownDialectGitHub);
+    } else {
+        // cut between two paragraphs, when there is a place
+        qsizetype end = source.lastIndexOf(QStringLiteral("\n\n"), MAX_RENDERED);
+        if (end < MAX_RENDERED / 2) {
+            end = MAX_RENDERED;
         }
-        return image;
+        made->setMarkdown(source.left(end), QTextDocument::MarkdownDialectGitHub);
+        QTextCursor cursor(made);
+        cursor.movePosition(QTextCursor::End);
+        cursor.insertBlock(QTextBlockFormat(), QTextCharFormat());
+        cursor.insertText(QStringLiteral("\u2026 (only the start of this long document is shown rendered; show it as text to "
+                                         "read all of it)"));
     }
-    return QByteArray("");  // a style sheet: none
+    show_new(made);
+}
+
+void RenderedView::show_html(const QString& html) {
+    auto* made = new SafeDocument(this);
+    made->setUndoRedoEnabled(false);
+    made->setHtml(html);
+    show_new(made);
 }
 
 }  // namespace fileem::ui

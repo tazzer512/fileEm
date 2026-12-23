@@ -143,8 +143,17 @@ TEST_CASE("what isn't a SID tune is refused with a reason, never thrown", "[sid]
     error.clear();
     CHECK_FALSE(load(fixtures::Bytes(sid::MAX_SID_BYTES + 1, 0), error));
     CHECK(error == "the file is too big for a SID tune");
-    // cut short at every length: refused or played, never a crash
+    // the header puts the music data past the end of the file: the library would read there
     const fixtures::Bytes whole = fixtures::psid("cut", "", "", 2);
+    fixtures::Bytes elsewhere = whole;
+    for (const std::size_t at : {whole.size() - 1, whole.size(), whole.size() + 1, std::size_t{0xFFFF}}) {
+        elsewhere[6] = static_cast<std::uint8_t>(at >> 8);
+        elsewhere[7] = static_cast<std::uint8_t>(at & 0xFF);
+        error.clear();
+        CHECK_FALSE(load(elsewhere, error));
+        CHECK(error == "the file is damaged: its music data is missing");
+    }
+    // cut short at every length: refused or played, never a crash
     for (std::size_t n = 1; n < whole.size(); ++n) {
         const fixtures::Bytes cut(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(n));
         std::string why;

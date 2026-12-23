@@ -68,6 +68,18 @@ std::vector<std::size_t> lines_at_level(const std::vector<std::string>& lines, s
 /// Log files by name: "*.log" and rotated ones ("*.log.1"), case ignored.
 bool is_log(std::string_view file_name);
 
+// ---- very long lines ----
+
+/// Laying out one line of 20 MB (a minified JSON file) holds up the window for seconds: such lines show their start.
+/// Every line shows at least LINE_ALWAYS characters, and all long lines together LONG_LINES_BUDGET more.
+inline constexpr std::size_t LINE_ALWAYS = 10'000;
+inline constexpr std::size_t LONG_LINES_BUDGET = 100'000;
+
+/// `text` (UTF-16, as the text view takes it) with its too long lines cut off, each ending in a note that says how
+/// long it is; nullopt when no line is too long. The number of lines stays the same.
+std::optional<std::u16string> cut_long_lines(std::u16string_view text, std::size_t always = LINE_ALWAYS,
+                                             std::size_t budget = LONG_LINES_BUDGET);
+
 // ---- the quick edit ----
 
 /// Why a text can't be edited in the preview, or nullopt when it can: only part of the file was read, or its

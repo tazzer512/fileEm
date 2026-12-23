@@ -26,6 +26,7 @@
 #include <charconv>
 #include "core/fs_util.h"
 #include "core/iwork.h"
+#include "ui/hang_log.h"
 #include "core/java_decompiler.h"
 #include "core/mesh_files.h"
 #include "core/model3mf.h"
@@ -33,6 +34,7 @@
 #include "core/archive_tree.h"
 #include "core/file_types.h"
 #include "core/office_docs.h"
+#include "core/os.h"
 #include "core/outlook_msg.h"
 #include "core/text.h"
 #include "ops/archive_formats.h"
@@ -72,6 +74,7 @@ std::atomic<bool> g_record_loads{false};
 std::atomic<std::size_t> g_piece_bytes{0};  // 0: preview::TEXT_PIECE_BYTES
 std::atomic<std::size_t> g_whole_bytes{0};  // 0: preview::MAX_WHOLE_TEXT_BYTES
 std::atomic<bool> g_hold_pieces{false};
+std::atomic<std::uint64_t> g_free_memory{0};  // 0: what the system says
 
 std::size_t piece_bytes() {
     const std::size_t n = g_piece_bytes.load();
@@ -146,8 +149,17 @@ std::optional<std::string> java_source(std::span<const std::uint8_t> bytes, cons
     return std::nullopt;
 }
 
-/// read_whole's limit for files read whatever their size.
-constexpr std::size_t NO_LIMIT = std::numeric_limits<std::size_t>::max();
+/// A PDF or an Outlook message is read whole, whatever its size, as long as it fits in the memory that is free: what
+/// reads it needs up to twice as much on top, and without the memory the whole computer comes to a stop.
+std::size_t whole_document_limit() {
+    const std::uint64_t set = g_free_memory.load();
+    const auto free = set != 0 ? std::optional(set) : os::available_memory();
+    return free ? static_cast<std::size_t>(*free / 3) : std::numeric_limits<std::size_t>::max();
+}
+
+std::string no_memory_for(const std::string& what) {
+    return what + " is too big to preview with the memory that is free now.";
+}
 
 /// A whole file, up to `limit` bytes; nullopt when it is bigger. Throws when it can't be read.
 std::optional<QByteArray> read_whole(const fs::path& path, std::size_t limit, const std::stop_token& stop) {
@@ -158,8 +170,11 @@ std::optional<QByteArray> read_whole(const fs::path& path, std::size_t limit, co
     QByteArray data;
     in.seekg(0, std::ios::end);
     if (const auto size = static_cast<std::streamoff>(in.tellg()); size > 0) {
+        if (static_cast<std::uint64_t>(size) > limit) {
+            return std::nullopt;  // known before reading any of it
+        }
         // grown in one step: a big file isn't copied over and over (a file that grows meanwhile still reads whole)
-        data.reserve(static_cast<qsizetype>(std::min<std::uint64_t>(static_cast<std::uint64_t>(size), limit)));
+        data.reserve(static_cast<qsizetype>(size));
     }
     in.clear();
     in.seekg(0, std::ios::beg);
@@ -363,6 +378,10 @@ void PreviewWindow::record_loads_for_tests(bool on) {
 void PreviewWindow::set_whole_text_limits_for_tests(std::size_t piece, std::size_t whole) {
     g_piece_bytes.store(piece);
     g_whole_bytes.store(whole);
+}
+
+void PreviewWindow::set_free_memory_for_tests(std::uint64_t bytes) {
+    g_free_memory.store(bytes);
 }
 
 void PreviewWindow::hold_pieces_for_tests(bool hold) {
@@ -797,6 +816,7 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
     const bool video = kind == preview::Kind::Video;
     const bool audio = kind == preview::Kind::Audio;
     pane_->show_message(QStringLiteral("Loading…"));
+    HangLog::doing("preview " + fs_util::to_utf8(e.path()));
     loading_ = true;
     Loader hook;
     {
@@ -935,8 +955,10 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                     out.html = std::move(doc->html);
                 }
             } else if (mail) {
-                const auto file = read_whole(path, NO_LIMIT, stop);  // any size: what is in it is shown
-                if (file) {
+                const auto file = read_whole(path, whole_document_limit(), stop);
+                if (!file) {
+                    out.why_not = no_memory_for("This Outlook message");
+                } else {
                     const auto bytes = std::span(reinterpret_cast<const std::uint8_t*>(file->constData()),
                                                  static_cast<std::size_t>(file->size()));
                     if (const auto message = outlook_msg::read(bytes)) {
@@ -944,8 +966,10 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                     }
                 }
             } else if (pdf) {
-                auto file = read_whole(path, NO_LIMIT, stop);  // any size: PDFium reads it from memory
-                if (file) {
+                auto file = read_whole(path, whole_document_limit(), stop);  // PDFium reads it from memory
+                if (!file) {
+                    out.why_not = no_memory_for("This PDF");
+                } else {
                     out.pdf = std::move(*file);
                 }
             } else if (picture) {
@@ -1005,7 +1029,9 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                                         ? QString()
                                         : QStringLiteral("Only ZIP, 7z and RAR archives can be extracted"));
             } else if (mail && !loaded.text) {
-                show_info(e, "Cannot read this Outlook message.");
+                show_info(e, loaded.why_not.empty() ? "Cannot read this Outlook message." : loaded.why_not);
+            } else if (pdf && !loaded.why_not.empty()) {
+                show_info(e, loaded.why_not);
             } else if (pdf || !loaded.pdf.isEmpty()) {
                 pane_->show_pdf(loaded.pdf);  // also a Pages '09 document's own pages
             } else if (word && !loaded.image.isNull()) {
@@ -1138,6 +1164,7 @@ void PreviewWindow::load_entry(std::optional<std::size_t> node, preview::ViewAs 
     // the job copies what it needs: never this window
     const fs::path archive = shown_->path();
     const std::string entry = n.entry;
+    HangLog::doing("preview " + fs_util::to_utf8(archive) + " : " + entry);
     const std::string name = n.name;
     const auto dot = name.rfind('.');
     const std::string extension = dot == std::string::npos || dot == 0 ? std::string() : text::to_lower(name.substr(dot + 1));

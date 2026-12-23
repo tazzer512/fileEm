@@ -11,6 +11,7 @@
 #include <QElapsedTimer>
 #include <QObject>
 #include <QTimer>
+#include <chrono>
 #include <memory>
 #include <span>
 #include <vector>
@@ -47,19 +48,25 @@ public:
     bool playing() const { return playing_; }
     /// The module played to its end (play() starts it again).
     bool at_end() const { return at_end_; }
-    /// Moves to `ms` from the start; only a source that can seek moves.
+    /// Moves to `ms` from the start; only a source that can seek moves. Done by the render thread: this never waits for
+    /// it, and position() is what was asked for until it answers.
     void seek(qint64 ms);
     bool can_seek() const { return can_seek_; }
     /// The songs (subtunes) in it, and which one plays (0-based); select_song starts another from its start, playing
     /// on when it was playing.
     int songs() const { return songs_; }
     int song() const { return song_; }
+    /// The render thread starts it, too; false when there is no such song.
     bool select_song(int index);
     qint64 position() const;
     qint64 duration() const { return duration_ms_; }
     void set_muted(bool muted);
     /// True when a sound device plays the module (false: silent).
     bool audible() const { return sink_ != nullptr; }
+
+    /// Whether no render thread runs any more, waiting for up to `wait`: a closed player's goes on until the piece it
+    /// renders is done. The app's end waits for it (at most 2 s), closing a player never does.
+    static bool settled(std::chrono::milliseconds wait);
 
     /// The samples heard since the last call (stereo frames, interleaved, at RATE), for the visualiser.
     std::span<const float> take_heard();
@@ -76,8 +83,9 @@ private:
     struct State;
     void tick();
     void stop_sink();
-    /// What was rendered ahead and written is dropped: the source now starts at `seconds`.
-    void restart_from(double seconds);
+    /// What was rendered ahead and written is dropped: the source goes on from `ms`, once the render thread is there.
+    void restart_from(qint64 ms);
+    void take_answer();
     void finish();
     qint64 heard_frames() const;
 
@@ -86,6 +94,7 @@ private:
     QAudioSink* sink_ = nullptr;
     QIODevice* io_ = nullptr;  // the sink's, while it is started
     QTimer timer_;
+    QTimer answer_timer_;  // runs while the render thread owes an answer to a seek or a song change
     QElapsedTimer clock_;  // silent: how long it has played since `clock_base_`
     qint64 clock_base_ = 0;
     bool playing_ = false;

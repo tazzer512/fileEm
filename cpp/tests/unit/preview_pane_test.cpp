@@ -15,6 +15,8 @@
 #include <QMouseEvent>
 #include <QPdfView>
 #include <QPlainTextEdit>
+#include <QTextDocument>
+#include <QPointer>
 #include <QWheelEvent>
 #include <QSet>
 #include <QMenu>
@@ -47,6 +49,7 @@
 #include "core/fs_util.h"
 #include "core/model3mf.h"
 #include "core/preview_text.h"
+#include "core/preview_lines.h"
 #include "core/preview_zoom.h"
 #include "core/session.h"
 #include "qt_app.h"
@@ -166,6 +169,7 @@ struct Fixture {
         ui::PreviewWindow::set_load_hook(nullptr);
         ui::PreviewWindow::set_whole_text_limits_for_tests(0, 0);
         ui::PreviewWindow::hold_pieces_for_tests(false);
+        ui::PreviewWindow::set_free_memory_for_tests(0);
         ui::PreviewWindow::record_loads_for_tests(false);
     }
     void start() {
@@ -2525,6 +2529,7 @@ TEST_CASE("a PDF shows its pages fitted to the width, zooms, and gives its facts
 }
 
 TEST_CASE("a PDF of any size is shown: no size limit", "[ui][qt][preview]") {
+    ui::PreviewWindow::set_free_memory_for_tests(4ull << 30);  // whatever else runs on this machine
     // 260 MB, past the 256 MB the preview once read at most ("Too large to preview."); the padding is a hole in the
     // file (a comment of zero bytes), so the disk isn't filled
     Fixture f;
@@ -3670,4 +3675,118 @@ TEST_CASE("a pipe is never opened for the preview, whatever its name", "[ui][qt]
     }
     f.select("real.txt");  // the positive control
     CHECK(wait_for([&] { return f.pane().text() == QStringLiteral("real"); }));
+}
+
+TEST_CASE("a PDF or Outlook message that doesn't fit in the free memory says so", "[ui][qt][preview][hang]") {
+    Fixture f;
+    write_bytes(f.dir / "a.pdf", fixtures::pdf(1));
+    write(f.dir / "b.msg", std::string(5000, 'x'));
+    f.start();
+    f.on();
+    ui::PreviewWindow::set_free_memory_for_tests(300);
+    for (const char* name : {"a.pdf", "b.msg"}) {
+        INFO(name);
+        f.select(name);
+        CHECK(wait_for([&] { return f.pane().message().startsWith(QString::fromLatin1(name)) &&
+                                    f.pane().message().contains(QStringLiteral("too big to preview with the memory")); }));
+    }
+    ui::PreviewWindow::set_free_memory_for_tests(4ull << 30);
+    f.select("a.pdf");  // the positive control
+    CHECK(wait_for([&] { return f.pane().pdf_pages() == 1; }));
+}
+
+TEST_CASE("a file that is one huge line shows its start; checks and Format have all of it", "[ui][qt][preview][hang]") {
+    Fixture f;
+    const WholeTextLimits limits(256 * 1024, 0);
+    std::string json = "[";
+    while (json.size() < 1200 * 1024) {
+        json += "{\"key\":\"value\",\"n\":12345},";
+    }
+    json += "0]";
+    write(f.dir / "min.json", json);
+    write(f.dir / "small.json", "{\"a\":1}");
+    f.start();
+    f.on();
+    f.select("min.json");
+    // the end of the line can't have been seen in the view: the check read the whole text
+    REQUIRE(wait_for([&] { return f.pane().check_text().contains(QStringLiteral("Valid JSON")); }, 20000));
+    CHECK(f.pane().text().size() < 120'000);
+    CHECK(f.pane().text().startsWith(QStringLiteral("[{\"key\":\"value\"")));
+    CHECK(f.pane().text().endsWith(QStringLiteral(" characters long; only its start is shown)")));
+    QToolButton* edit = f.pane().button(QStringLiteral("preview-edit"));
+    CHECK_FALSE(edit->isEnabled());  // a save from this view would lose the rest
+    CHECK(edit->toolTip().contains(QStringLiteral("too long to edit")));
+    // formatted it has ordinary lines: all of it shows, and it can be edited
+    f.pane().format_text(PreviewPane::FormatAction::View);
+    REQUIRE(wait_for([&] { return f.pane().text().size() > 1'000'000; }, 20000));
+    CHECK(f.pane().text().trimmed().endsWith(QStringLiteral("0\n]")));
+    CHECK(edit->isEnabled());
+    f.select("small.json");  // the next file is a normal one again
+    REQUIRE(wait_for([&] { return f.pane().text() == QStringLiteral("{\"a\":1}"); }));
+    CHECK(edit->isEnabled());
+}
+
+TEST_CASE("huge lines between others are cut the same way however the text comes in", "[ui][qt][preview][whole-text][hang]") {
+    Fixture f;
+    const WholeTextLimits limits(100 * 1024, 0);  // the huge lines span several pieces
+    const std::string content = long_text(200 * 1024) + "\n" + std::string(250 * 1024, 'a') + "\nbetween\n" +
+                                std::string(150 * 1024, 'b') + "\n" + long_text(150 * 1024) + "\n" + std::string(20'000, 'c');
+    write(f.dir / "mixed.txt", content);
+    f.start();
+    f.on();
+    const QString whole = QString::fromStdString(content);
+    const auto cut = preview::cut_long_lines(whole.toStdU16String());
+    REQUIRE(cut.has_value());
+    const QString expected = QString::fromStdU16String(*cut);
+    REQUIRE(expected.count(QLatin1Char('\n')) == whole.count(QLatin1Char('\n')));
+    f.select("mixed.txt");
+    CHECK(wait_for([&] { return f.pane().text() == expected; }, 20000));
+    // the line filter works on the whole text, and without it the view is as before
+    f.pane().button(QStringLiteral("preview-line-filter"))->click();
+    f.pane().set_line_filter(QStringLiteral("between"));
+    CHECK(wait_for([&] { return f.pane().text().startsWith(QStringLiteral("between")); }));
+    f.pane().set_line_filter({});
+    CHECK(wait_for([&] { return f.pane().text() == expected; }));
+}
+
+TEST_CASE("the rest of a long text comes in pieces small enough for the window", "[ui][qt][preview][whole-text][hang]") {
+    Fixture f;  // with the app's own piece size
+    std::string content;
+    while (content.size() < 3 * 1024 * 1024) {
+        content += "a short line of text\n";
+    }
+    write(f.dir / "short-lines.txt", content);
+    f.start();
+    f.on();
+    int most = 0;
+    auto* view = f.pane().findChild<QPlainTextEdit*>(QStringLiteral("preview-text"));
+    REQUIRE(view != nullptr);
+    QObject::connect(view->document(), &QTextDocument::contentsChange, view,
+                     [&most](int, int, int added) { most = std::max(most, added); });
+    f.select("short-lines.txt");
+    REQUIRE(wait_for([&] { return f.pane().text().size() == static_cast<qsizetype>(content.size()); }, 20000));
+    CHECK(most > 0);
+    CHECK(most <= 1100 * 1024);
+}
+
+TEST_CASE("a big Markdown file is rendered once, its start only", "[ui][qt][preview][markdown][hang]") {
+    Fixture f;
+    const WholeTextLimits limits(100 * 1024, 0);
+    ui::PreviewWindow::hold_pieces_for_tests(true);
+    std::string md;
+    for (int i = 0; md.size() < 700 * 1024; ++i) {
+        md += "## Head " + std::to_string(i) + "\n\nSome *text* in a paragraph.\n\n";
+    }
+    write(f.dir / "big.md", md);
+    f.start();
+    f.on();
+    f.select("big.md");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Markdown; }));
+    const QPointer<QTextDocument> rendered = f.pane().markdown_view()->document();
+    CHECK(f.pane().markdown_text().startsWith(QStringLiteral("Head 0")));
+    CHECK(f.pane().markdown_text().endsWith(QStringLiteral("show it as text to read all of it)")));
+    ui::PreviewWindow::hold_pieces_for_tests(false);
+    f.preview().resume_pieces_for_tests();
+    REQUIRE(wait_for([&] { return f.pane().text() == QString::fromStdString(md); }, 20000));  // the text has it all
+    CHECK(rendered == f.pane().markdown_view()->document());  // not rendered again for each piece
 }

@@ -725,8 +725,9 @@ void PreviewPane::update_image_tools() {
                                     : QStringLiteral("Shown as: %1").arg(QString::fromLatin1(preview::view_name(view_as_))));
     message_offer_->setVisible(view_as_offered_ && content_ == Content::Message);
     edit_button_->setVisible(text && !editing_);
-    edit_button_->setEnabled(editable_);
-    edit_button_->setToolTip(!editable_ ? (edit_why_not_.isEmpty() ? QStringLiteral("This file can't be edited here")
+    edit_button_->setEnabled(editable_ && !view_cut_);
+    edit_button_->setToolTip(editable_ && view_cut_ ? QStringLiteral("A line of this text is too long to edit here")
+                             : !editable_ ? (edit_why_not_.isEmpty() ? QStringLiteral("This file can't be edited here")
                                                                     : edit_why_not_)
                                         : QStringLiteral("Edit"));
     text_save_->setVisible(text && editing_);
@@ -947,7 +948,7 @@ void PreviewPane::show_text(const QString& text) {
         text_->setFocus(Qt::OtherFocusReason);
     }
     line_filter_bar_->hide();
-    text_->setPlainText(text);
+    text_->setPlainText(view_of(text));
     stack_->setCurrentWidget(text_);
     original_ = QImage();
     rotation_ = 0;
@@ -970,7 +971,7 @@ void PreviewPane::show_document(const QString& html, const QString& plain, file_
     rendered_tip_ = rendered_tip;
     // Word, Presentation or Spreadsheet; a certificate's own icon
     markdown_button_->setIcon(icon_name != nullptr ? mdi::icon_named(icon_name) : mdi::for_category(icon));
-    markdown_view_->document()->setHtml(html);
+    markdown_view_->show_html(html);
     set_markdown_rendered(markdown_rendered_);
 }
 
@@ -980,7 +981,7 @@ void PreviewPane::show_markdown(const QString& source) {
     document_ = false;
     rendered_tip_ = QStringLiteral("Show rendered");
     markdown_button_->setIcon(mdi::icon_named("mdi2l-language-markdown-outline"));
-    markdown_view_->document()->setMarkdown(source, QTextDocument::MarkdownDialectGitHub);
+    markdown_view_->show_markdown(source);
     set_markdown_rendered(markdown_rendered_);
 }
 
@@ -1300,7 +1301,22 @@ QString PreviewPane::line_filter_count() const {
     return line_filter_count_->text();
 }
 
+/// What the text view shows of `text`: all of it, or with its very long lines cut off (view_cut_).
+QString PreviewPane::view_of(const QString& text) {
+    auto cut = preview::cut_long_lines({reinterpret_cast<const char16_t*>(text.utf16()), static_cast<std::size_t>(text.size())});
+    view_cut_ = cut.has_value();
+    view_text_ = cut ? QString::fromStdU16String(*cut) : QString();
+    return cut ? view_text_ : text;
+}
+
+QTextBrowser* PreviewPane::markdown_view() const {
+    return markdown_view_;
+}
+
 QString PreviewPane::current_text() const {
+    if (view_cut_) {
+        return working_;  // never edited: the view doesn't hold all of it
+    }
     // the raw text: toPlainText would turn non-breaking spaces into spaces in lines nobody touched
     QString raw = text_->document()->toRawText();
     raw.replace(QChar::ParagraphSeparator, QLatin1Char('\n'));
@@ -1358,6 +1374,12 @@ void PreviewPane::apply_line_filter() {
     }
     line_filter_count_->setText(by_text ? count : QString());
     log_level_count_->setText(level_count);
+    if (editing_) {
+        view_cut_ = false;  // an edit is made from the view: that holds everything
+        view_text_.clear();
+    } else {
+        shown = view_of(shown);
+    }
     if (text_->toPlainText() != shown || text_->document()->isEmpty()) {
         text_->setPlainText(shown);
     }
@@ -1408,6 +1430,11 @@ QString PreviewPane::log_level_count() const {
 PreviewPane::~PreviewPane() {
     check_job_.cancel();
     format_job_.cancel();
+    // The views are deleted after this object's own members: what they still say then (a PDF document tells that it
+    // closes) must not reach it any more.
+    for (QObject* child : findChildren<QObject*>()) {
+        child->disconnect(this);
+    }
 }
 
 void PreviewPane::set_check_kind(std::optional<text_check::Kind> kind) {
@@ -1529,7 +1556,7 @@ QMenu* PreviewPane::format_menu() {
         view->setChecked(formatted_view_);
         view->setToolTip(QStringLiteral("Shows the file formatted; the file is not changed"));
         QAction* save = add(QStringLiteral("Format and save"), QStringLiteral("format-save"), FormatAction::Save);
-        save->setEnabled(editable_);
+        save->setEnabled(editable_ && !view_cut_);
         save->setToolTip(editable_ ? QStringLiteral("Formats the file and saves it")
                                    : (edit_why_not_.isEmpty() ? QStringLiteral("This file can't be changed here")
                                                               : edit_why_not_));
@@ -1545,7 +1572,7 @@ void PreviewPane::format_text(FormatAction action) {
         leave_formatted_view();
         return;
     }
-    if ((action == FormatAction::Edit) != editing_ || (action == FormatAction::Save && !editable_)) {
+    if ((action == FormatAction::Edit) != editing_ || (action == FormatAction::Save && (!editable_ || view_cut_))) {
         return;
     }
     const QString base = action == FormatAction::Edit ? current_text() : full_text_;
@@ -1675,7 +1702,7 @@ void PreviewPane::set_editable(bool editable, const QString& why_not) {
 }
 
 void PreviewPane::start_edit() {
-    if (content_ != Content::Text || !editable_ || editing_) {
+    if (content_ != Content::Text || !editable_ || view_cut_ || editing_) {
         return;
     }
     editing_ = true;  // also while filtered: the save merges the shown lines back into the whole text
@@ -1760,7 +1787,7 @@ void PreviewPane::finish_edit(const QString& saved) {
     text_->setReadOnly(true);
     show_edit_look();
     if (markdown_) {
-        markdown_view_->document()->setMarkdown(saved, QTextDocument::MarkdownDialectGitHub);
+        markdown_view_->show_markdown(saved);
     }
     apply_line_filter();
     update_image_tools();
@@ -1776,14 +1803,15 @@ void PreviewPane::append_text(const QString& more, qsizetype drop) {
         leave_formatted_view();  // it was made from part of the file
     }
     schedule_check(300);  // the whole text again once the pieces stop coming
-    drop = std::clamp<qsizetype>(drop, 0, full_text_.size());
+    const qsizetype before = full_text_.size();
+    drop = std::clamp<qsizetype>(drop, 0, before);
     full_text_.chop(drop);
     full_text_ += more;
     working_ = full_text_;
-    if (markdown_ && !document_) {
+    if (markdown_ && !document_ && before <= RenderedView::MAX_RENDERED) {  // else its start shows already
         QScrollBar* bar = markdown_view_->verticalScrollBar();
         const int at = bar->value();
-        markdown_view_->document()->setMarkdown(full_text_, QTextDocument::MarkdownDialectGitHub);
+        markdown_view_->show_markdown(full_text_);
         bar->setValue(at);
     }
     // what the reader sees stays put
@@ -1795,15 +1823,26 @@ void PreviewPane::append_text(const QString& more, qsizetype drop) {
     if (view_filtered_) {
         apply_line_filter();  // the new lines that match join the view
     } else {
+        // what shows now and what is to show are the same up to `same`: only what follows is replaced
+        const QString old_view = view_cut_ ? view_text_ : QString();
+        const qsizetype old_size = view_cut_ ? old_view.size() : before;
+        const QString view = view_of(full_text_);
+        const auto common = [&view](const QString& other) {
+            return static_cast<qsizetype>(std::mismatch(view.cbegin(), view.cend(), other.cbegin(), other.cend()).first -
+                                          view.cbegin());
+        };
+        const qsizetype same = !old_view.isEmpty() ? common(old_view)
+                               : view_cut_         ? std::min(common(full_text_), before - drop)
+                                                   : before - drop;
         QTextDocument* doc = text_->document();
         const bool undo = doc->isUndoRedoEnabled();
         doc->setUndoRedoEnabled(false);  // nobody undoes reading
         QTextCursor end(doc);
         end.movePosition(QTextCursor::End);
-        if (drop > 0) {
-            end.movePosition(QTextCursor::Left, QTextCursor::KeepAnchor, static_cast<int>(drop));
+        if (old_size > same) {
+            end.movePosition(QTextCursor::Left, QTextCursor::KeepAnchor, static_cast<int>(old_size - same));
         }
-        end.insertText(more);  // replaces the note
+        end.insertText(view.mid(same));  // replaces the note
         doc->setUndoRedoEnabled(undo);
         doc->setModified(false);
         if (find_open()) {
@@ -1862,6 +1901,8 @@ void PreviewPane::reset_text_file() {
     full_text_.clear();
     working_.clear();
     view_filtered_ = false;
+    view_cut_ = false;
+    view_text_.clear();
     view_lines_.clear();
     view_shown_.clear();
     text_->setReadOnly(true);

@@ -218,3 +218,16 @@ TEST_CASE("Tab indents with the file's own indentation, Shift+Tab takes one step
     CHECK(outdent_width("        x", "\t") == 4);  // spaces in a tab-indented file: a tab's width of them
     CHECK(outdent_width("", "  ") == 0);
 }
+
+TEST_CASE("only very long lines are cut, with a note, and never half a character", "[preview][lines][hang]") {
+    CHECK_FALSE(cut_long_lines(u"").has_value());
+    CHECK_FALSE(cut_long_lines(u"short\nlines\n", 5, 0).has_value());
+    const std::u16string note = u" \u2026 (this line is 8 characters long; only its start is shown)";
+    CHECK(cut_long_lines(u"a\n12345678\nb\n", 5, 0) == u"a\n12345" + note + u"\nb\n");
+    CHECK(cut_long_lines(u"12345678", 5, 2) == u"1234567" + note);
+    // the budget is for all lines together: the first takes 3, one is left for the second
+    CHECK(cut_long_lines(u"12345678\r12345678", 5, 4) == u"12345678\r123456" + note);
+    CHECK_FALSE(cut_long_lines(u"12345678", 5, 3).has_value());
+    // U+1F600 is two units: cut before it, not in it
+    CHECK(cut_long_lines(u"1234\U0001F600\U0001F600", 5, 0) == u"1234" + note);
+}

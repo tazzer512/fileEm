@@ -21,8 +21,9 @@ enum class Kind { Image, Psd, Raw, ImageIo, Video, Audio, Module, Sid, Pdf, Mail
 
 /// Text is shown up to this much; the window says when a file is longer.
 inline constexpr std::size_t MAX_TEXT_BYTES = 256 * 1024;
-/// The rest of a longer text is read after its start in pieces of this size...
-inline constexpr std::size_t TEXT_PIECE_BYTES = 4 * 1024 * 1024;
+/// The rest of a longer text is read after its start in pieces of this size (the window takes in one at a time: 4 MB
+/// of short lines held it up for over a second)...
+inline constexpr std::size_t TEXT_PIECE_BYTES = 1024 * 1024;
 /// ...up to this much in all; the window says when a file is longer still.
 inline constexpr std::size_t MAX_WHOLE_TEXT_BYTES = 64 * 1024 * 1024;
 

@@ -78,6 +78,8 @@ public:
     /// The rest of a long text is read in pieces of `piece` bytes up to `whole` in all (0, 0: the real ones, preview::TEXT_PIECE_BYTES and
     /// MAX_WHOLE_TEXT_BYTES). Tests make them small instead of writing 64 MB.
     static void set_whole_text_limits_for_tests(std::size_t piece, std::size_t whole);
+    /// The memory that counts as free for a PDF or an Outlook message (0: what the system says).
+    static void set_free_memory_for_tests(std::uint64_t bytes);
     /// Holds the next piece of a long text until resume_pieces_for_tests (tests act between pieces).
     static void hold_pieces_for_tests(bool hold);
     void resume_pieces_for_tests();
