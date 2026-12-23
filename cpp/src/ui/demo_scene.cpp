@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <random>
 
 #include "ui/dancer.h"
 #include "ui/visuals.h"
@@ -41,6 +42,8 @@ QColor blend(const QColor& a, const QColor& b, double t) {
 
 }  // namespace
 
+DemoScene::DemoScene() : DemoScene(std::random_device{}()) {}
+
 void DemoScene::step(double seconds, std::span<const float> levels) {
     seconds = std::clamp(seconds, 0.0, 0.25);
     time_ += seconds;
@@ -60,8 +63,14 @@ void DemoScene::step(double seconds, std::span<const float> levels) {
         beat_length_ = std::clamp(mix(beat_length_, since_beat_, 0.4), 0.3, 1.0);
         since_beat_ = 0;
         beat_ = 1;
+        wireframes_.kick();
     }
+    const int before = shot();
     dance_ += seconds / beat_length_;
+    if (shot() != before) {
+        wireframes_.deal();  // every shot has its own, changed while the picture is covered
+    }
+    wireframes_.step(seconds, beat_);
 }
 
 void DemoScene::paint(QPainter& p, const QRect& area, const QString& title, int colours) {
@@ -89,6 +98,9 @@ void DemoScene::draw(QPainter& p, int width, const QString& title, int colours) 
     QColor word = ink;
     p.setRenderHint(QPainter::Antialiasing, false);
     p.setPen(Qt::NoPen);
+    const auto wires = [&](const QColor& a, const QColor& b, const QColor& other) {
+        wireframes_.paint(p, QSizeF(width, kHeight), beat_, {a, b, other});
+    };
     switch (shot()) {
         case 0: {  // close by, before a light that wanders
             const double turn = time_ * 0.4;
@@ -99,6 +111,7 @@ void DemoScene::draw(QPainter& p, int width, const QString& title, int colours) 
             light.setColorAt(0.35, blend(pale, bright, 0.15));
             light.setColorAt(1, blend(bright, pale, 0.3 * beat_));
             p.fillRect(all, light);
+            wires(hot, deep, cool);
             const double height = mix(300, 345, into);
             const double floor = 18 + height;
             draw_figure(p, dance_ - 0.7, middle, floor, height, blend(bright, pale, 0.45));
@@ -109,6 +122,7 @@ void DemoScene::draw(QPainter& p, int width, const QString& title, int colours) 
         case 1: {  // torn into teeth
             p.fillRect(all, deep.lighter(100 + static_cast<int>(35 * beat_)));
             word = pale;
+            wires(bright, hot, cool);
             draw_torn(p, middle, 226, 208, pale, blend(pale, deep, 0.55));
             break;
         }
@@ -123,6 +137,7 @@ void DemoScene::draw(QPainter& p, int width, const QString& title, int colours) 
                 p.setBrush(odd ? hot : blend(hot, bright, 0.75 + 0.25 * beat_));
                 p.drawEllipse(QPointF(middle, 112), r, r);
             }
+            wires(ink, pale, deep);
             draw_figure(p, dance_ - 0.4, middle, 230, 214, pale);
             draw_figure(p, dance_, middle, 230, 214, ink);
             break;
@@ -130,6 +145,7 @@ void DemoScene::draw(QPainter& p, int width, const QString& title, int colours) 
         case 3: {  // a long trail, every after-image another colour
             p.fillRect(all, ink);
             word = pale;
+            wires(bright, cool, hot);
             constexpr int kTrail = 7;
             const std::array<QColor, 3> ramp{hot, cool, bright};
             for (int i = kTrail; i >= 1; --i) {
@@ -149,6 +165,7 @@ void DemoScene::draw(QPainter& p, int width, const QString& title, int colours) 
                 const QRectF panel(i * third, 0, third + 1, kHeight);
                 p.setClipRect(panel);
                 p.fillRect(panel, blend(back.at(n), pale, 0.2 * beat_));
+                wires(front.at(n), front.at(n), front.at(n));  // they fly through all three, in each one's ink
                 const double height = std::min(206.0, third * 1.9);
                 const double floor = (kHeight + height) / 2 + 8;
                 const double when = dance_ - (i == 1 ? 0 : 0.5);  // they answer her half a beat later

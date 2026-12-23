@@ -30,6 +30,7 @@ add_library(fileem_ui STATIC
     visuals.cpp
     dancer.cpp
     demo_scene.cpp
+    wireframes.cpp
     properties_window.cpp
     search_window.cpp
     base64_window.cpp

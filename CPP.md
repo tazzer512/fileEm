@@ -629,7 +629,8 @@ Showing the window hands the activation back to the main window and keys pressed
   the **visuals** (asked for 2026-12-23; `ui/visuals`: bars coloured by height from green to red, a wave for every
   channel, coloured levels in blocks; `ui/demo_scene`: an Amiga-style scene, drawn 240 lines high and enlarged, moved
   only by the music: five shots of eight beats that fade into each other, with a dancer in silhouette, `ui/dancer`, our
-  own figure with a pose for each of 16 beats, legs worked out from where the feet stand, and hair that trails)
+  own figure with a pose for each of 16 beats, legs worked out from where the feet stand, and hair that trails; behind her fly
+  three to five wireframe solids, `ui/wireframes`, drawn by lot for every shot, that swell and turn away on the beat)
   and off; a click in the picture goes to the visual's next colour scheme (three each). Session: `preview.visual`,
   `preview.colours.<visual>` (`preview.visualiser` is read from before). The waves are the speakers' (`push`), or the
   channels `ModulePlayer::channels_heard` gives, kept only while the waves show: a SID's three voices worked out from

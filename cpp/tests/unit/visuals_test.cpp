@@ -3,8 +3,10 @@
 #include <QPainter>
 #include <QTest>
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 #include "qt_app.h"
@@ -12,6 +14,7 @@
 #include "ui/demo_scene.h"
 #include "ui/spectrum_view.h"
 #include "ui/visuals.h"
+#include "ui/wireframes.h"
 using namespace fileem;
 using ui::Visual;
 
@@ -164,7 +167,7 @@ TEST_CASE("the dancer's figure keeps its feet on the floor, moves, and comes rou
 
 TEST_CASE("the demo goes through all its shots, each a picture of its own", "[ui][qt][preview][audio]") {
     testing::qt_app();
-    ui::DemoScene scene;
+    ui::DemoScene scene(7);
     const std::vector<float> none(32, 0.0F);
     std::vector<QImage> seen;
     for (int i = 0; i < 3000 && static_cast<int>(seen.size()) < ui::DemoScene::SHOTS; ++i) {
@@ -183,6 +186,87 @@ TEST_CASE("the demo goes through all its shots, each a picture of its own", "[ui
         seen.push_back(image);
     }
     CHECK(seen.size() == static_cast<std::size_t>(ui::DemoScene::SHOTS));
+}
+
+TEST_CASE("the wireframes are whole solids", "[ui][preview][audio]") {
+    using Kind = ui::Wireframes::Kind;
+    const auto corners_and_lines = [](Kind kind) {
+        const auto& m = ui::Wireframes::mesh(kind);
+        return std::pair(m.points.size(), m.lines.size());
+    };
+    CHECK(corners_and_lines(Kind::Tetrahedron) == std::pair<std::size_t, std::size_t>(4, 6));
+    CHECK(corners_and_lines(Kind::Cube) == std::pair<std::size_t, std::size_t>(8, 12));
+    CHECK(corners_and_lines(Kind::Octahedron) == std::pair<std::size_t, std::size_t>(6, 12));
+    CHECK(corners_and_lines(Kind::Icosahedron) == std::pair<std::size_t, std::size_t>(12, 30));
+    CHECK(corners_and_lines(Kind::Dodecahedron) == std::pair<std::size_t, std::size_t>(20, 30));
+    for (int k = 0; k < ui::Wireframes::KINDS; ++k) {
+        const auto& m = ui::Wireframes::mesh(static_cast<Kind>(k));
+        for (const auto& c : m.points) {
+            CHECK(std::hypot(c[0], c[1], c[2]) < 1.0001);
+        }
+        for (const auto& [from, to] : m.lines) {
+            CHECK((from != to && from >= 0 && to >= 0));
+            CHECK(std::max(from, to) < static_cast<int>(m.points.size()));
+        }
+    }
+}
+
+TEST_CASE("the wireframes fly about by lot and stay in the picture", "[ui][qt][preview][audio]") {
+    testing::qt_app();
+    const std::array<QColor, 3> colours{Qt::red, Qt::green, Qt::blue};
+    const auto picture_of = [&](const ui::Wireframes& w) {
+        QImage image(320, 240, QImage::Format_RGB32);
+        image.fill(Qt::black);
+        QPainter p(&image);
+        w.paint(p, QSizeF(320, 240), 0, colours);
+        return image;
+    };
+    QImage black(320, 240, QImage::Format_RGB32);
+    black.fill(Qt::black);
+    ui::Wireframes one(1);
+    CHECK(picture_of(one) == picture_of(ui::Wireframes(1)));
+    CHECK(picture_of(one) != picture_of(ui::Wireframes(2)));
+    for (int round = 0; round < 50; ++round) {
+        const QImage before = picture_of(one);
+        CHECK(before != black);
+        const int count = static_cast<int>(one.solids().size());
+        CHECK((count >= ui::Wireframes::FEWEST && count <= ui::Wireframes::MOST));
+        for (std::size_t i = 1; i < one.solids().size(); ++i) {
+            CHECK(one.solids()[i].kind != one.solids()[i - 1].kind);
+        }
+        for (int i = 0; i < 100; ++i) {
+            one.step(0.1, 0.5);
+            for (const auto& s : one.solids()) {
+                CHECK((std::abs(s.at[0]) <= 1 && std::abs(s.at[1]) <= 1 && s.at[2] >= 0 && s.at[2] <= 1));
+            }
+            if (i % 10 == 0) {
+                one.kick();
+            }
+        }
+        CHECK(picture_of(one) != before);
+        one.deal();
+    }
+}
+
+TEST_CASE("every shot of the demo has wireframes of its own", "[ui][qt][preview][audio]") {
+    ui::DemoScene scene(3);
+    const std::vector<float> none(32, 0.0F);
+    const auto looks = [&] {  // what a solid keeps while it flies
+        std::vector<double> out;
+        for (const auto& s : scene.wireframes().solids()) {
+            out.push_back(s.radius);
+        }
+        return out;
+    };
+    int changes = 0;
+    for (int i = 0; i < 1500; ++i) {
+        const int shot = scene.shot();
+        const std::vector<double> before = looks();
+        scene.step(1 / 30.0, none);
+        CHECK((looks() != before) == (scene.shot() != shot));
+        changes += scene.shot() != shot ? 1 : 0;
+    }
+    CHECK(changes >= 5);
 }
 
 TEST_CASE("the demo's dancer steps on the beat, and stands still without music", "[ui][qt][preview][audio]") {
