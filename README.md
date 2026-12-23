@@ -76,7 +76,7 @@ build/linux-gcc-debug/src/app/fileem [FOLDER]
   whole file up to 64 MB, its start first and the rest read after it; zoom changes the font), and details for folders and other files. It loads in the
   background, so browsing stays instant; quick selection changes only load the last one. Closing it
   (or F3 / Escape) switches it off; whether it's on, docked, its size and position are remembered.
-  It also plays videos (a paused frame saves as a picture) and music (MP3, FLAC, Ogg, WAV and more, Amiga and PC tracker modules: ProTracker MOD, OctaMED, XM, S3M, IT and more, and Commodore 64 SID tunes with their songs; with its tags and an equaliser-style visualiser you can turn off), shows PDFs, Word, PowerPoint, Excel, Pages and Numbers files, compiled Java classes as Java source, the folders and files in archives (ZIP, 7z, RAR, tar) as a tree to browse, with the selected file inside previewed below it (text or a picture), boxes to tick, and buttons and a right-click menu that extract the ticked or selected files and folders here or to a folder you name (ZIP, 7z, RAR), certificates decoded (common name, expiry, serial, fingerprints), Outlook messages and 3MF, STL and OBJ models (a 3D view
+  It also plays videos (a paused frame saves as a picture) and music (MP3, FLAC, Ogg, WAV and more, Amiga and PC tracker modules: ProTracker MOD, OctaMED, XM, S3M, IT and more, and Commodore 64 SID tunes with their songs; with its tags and a visualiser: its button goes through bars, a wave for every channel, coloured levels, an Amiga-style demo scene and off, and a click in it changes the colours. A SID tune goes on to its next song and then to the next tune in the folder, unless its repeat button is on), shows PDFs, Word, PowerPoint, Excel, Pages and Numbers files, compiled Java classes as Java source, the folders and files in archives (ZIP, 7z, RAR, tar) as a tree to browse, with the selected file inside previewed below it (text or a picture), boxes to tick, and buttons and a right-click menu that extract the ticked or selected files and folders here or to a folder you name (ZIP, 7z, RAR), certificates decoded (common name, expiry, serial, fingerprints), Outlook messages and 3MF, STL and OBJ models (a 3D view
   you can turn). A button at the bottom shows a text file as something else (plain text, raw bytes, Markdown, a log,
   JSON …), ASP.NET pages and UTF-16 text included, and a file without a preview offers to show it as text or raw. It turns pictures and saves them turned (JPEGs without re-encoding), and has word wrap and a find bar
   for text and an information popup with a picture's or video's details. Log files are coloured by level, and a
@@ -140,8 +140,8 @@ build/linux-gcc-debug/src/app/fileem [FOLDER]
 - **Clipboard** uses the OS clipboard, so files can be copied/pasted to and from Finder, Nautilus or
   Dolphin.
 - **Properties** dialog with background folder-size calculation.
-- **Themes**, each with a light and a dark mode, picked from the palette button in the toolbar (the
-  button next to it switches light/dark): **Classic**, **Windows 11** (Fluent: mica, rounded
+- **Themes**, each with a light and a dark mode, picked from the palette button in the toolbar:
+  **Classic**, **Windows 11** (Fluent: mica, rounded
   corners, accent underlines), **macOS** (Finder: striped rows, solid blue selection, segmented
   tabs; on Linux also the red/yellow/green title-bar buttons under Wayland, and the toolbar's icons from the
   WhiteSur icon theme when it is installed), **Adwaita** (GNOME Files) and **Aurora**, fileEm's own northern-lights theme with gradient

@@ -283,7 +283,6 @@ TEST_CASE("the toolbar has icon buttons, in order, with their text and tooltips"
         {"dual", "mdi2v-view-split-vertical"},
         {"tools", "mdi2t-tools"},  // the Tools menu (2026-12-08)
         {"theme", "mdi2p-palette-outline"},
-        {"mode", "mdi2t-theme-light-dark"},
         {"about", "mdi2i-information-variant"},
     };
     std::vector<std::string> order;

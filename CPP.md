@@ -50,6 +50,7 @@ build/linux-gcc-debug/src/app/fileem          # the app, with your own settings 
 - Warnings are errors for our targets only (`cmake/Warnings.cmake`: `-Wall -Wextra -Wpedantic
   -Werror`); third-party code from FetchContent is not
   affected. The build must stay warning free.
+- `ctest -R "source files stay small"` keeps files at 1000 lines at most (`tests/file_sizes.cmake`; `AGENTS.md`).
 - `ctest --preset <p> -L unit`: the Catch2 tests, one ctest test per test case.
   `-L bdd`: the Gherkin scenarios (see below). `ctest --preset <p> -R <name> --output-on-failure`
   reruns one test and prints it in full.
@@ -82,7 +83,9 @@ cpp/
     img/       fileem_img: no Qt (image decoding; M5); fileem_img_qt: the QImageReader adapter
     platform/  fileem_platform: QtCore (shell, trash, volumes, watcher; M4)
     ui/        fileem_ui: QtWidgets (main_window, explorer_side, folder_tree + tree_model, file_tab, file_table +
-               file_list_model, address_bar, snapshot; everything visible)
+               file_list_model, address_bar, snapshot; everything visible). Big classes have a source file per
+               subject: main_window{,_files,_menus,_places,_session,_toolbar}, preview_window{,_entries,_save},
+               preview_pane{,_text,_media}; preview_load{,_models} read and decode what the preview shows
     app/       main.cpp -> the `fileem` executable
   tests/
     fixtures/  image file builders (RawFixtures port, PSD/Netpbm/lying headers); fuzz/ libFuzzer targets
@@ -335,8 +338,8 @@ in view is not decoded (the running decode is stopped), a file that has no pictu
 
 `fileem` shows one side: the folder tree, and next to it the tab (address bar, filter box, the Details list, status
 line); the toolbar has icon buttons (Back, Forward, Up, Refresh, New folder, Cut, Copy, Paste, Rename, Delete,
-Properties, New tab, the bookmark toggle, then View, Preview, hidden files, two sides, Tools, the palette and
-light/dark buttons and About; see "Icons" below) (M8 added tabs, the second side and the F-key bar, M12 the preview, M15 the themes).
+Properties, New tab, the bookmark toggle, then View, Preview, hidden files, two sides, Tools, the palette
+button (themes, light and dark) and About; see "Icons" below) (M8 added tabs, the second side and the F-key bar, M12 the preview, M15 the themes).
 **Still to do**: the release checklist (see "Open items").
 
 - **Tools (asked for 2026-12-08)**: the toolbar's `tools` button (`mdi2t-tools`, an instant-popup menu,
@@ -606,8 +609,15 @@ Showing the window hands the activation back to the main window and keys pressed
   spectrum (`ui/spectrum_view` over the toolkit-free `core/spectrum`): the samples the player plays come through a
   `QAudioBufferOutput` (Qt 6.8), are mixed to mono into a 2048-frame window, Hann-windowed and FFT'd into 32 bands spaced
   on a log scale from 40 Hz to 16 kHz on a 60 dB scale; bars jump up and fall back, peak caps hold 0.6 s. Its timer
-  runs only while it is shown and something moves; turned off (session `preview.visualiser`, on by default, kept for
-  the next file and start) it is hidden and analyses nothing. The information button shows title, artist, album, year,
+  runs only while it is shown and something moves; turned off it is hidden and analyses nothing. The button goes through
+  the **visuals** (asked for 2026-12-23; `ui/visuals`: bars, a wave for every channel, coloured levels with red at the
+  top; `ui/demo_scene`: an Amiga-style scene with a dancer, drawn 180 lines high and enlarged, moved only by the music)
+  and off; a click in the picture goes to the visual's next colour scheme (three each). Session: `preview.visual`,
+  `preview.colours.<visual>` (`preview.visualiser` is read from before). The waves are the speakers' (`push`), or the
+  channels `ModulePlayer::channels_heard` gives, kept only while the waves show: a SID's three voices worked out from
+  what the tune writes to the chip (`img/sid_voices`), a module's tracks from the module once more per track with the
+  others muted (at most 16 tracks and about 48 MB, at a quarter of the rate; else left and right). Tests: `visuals_test`.
+  The information button shows title, artist, album, year,
   genre, track, duration, codec, bit rate, sample rate and channels (`img::info::describe_audio`; rate and channels come
   from the samples, so after playing starts). Known gap: Qt's player drops a date tag that is a bare year ("1987").
   Tests: `spectrum_test`, `preview_pane_test` (`[audio]`), `rotate_test` (`describe_audio`); they play WAVs that
@@ -635,12 +645,17 @@ Showing the window hands the activation back to the main window and keys pressed
   `preview::Kind::Sid`, played in the same music view by the same `ui/module_player` (which renders any
   `img/music_source`). libsidplayfp 2.9.0 with reSIDfp (GPL 2 or later; fileEm is GPL 3) is fetched as its release
   source and built as our static `fileem_libsidplayfp` (`cmake/Libsidplayfp.cmake`: its configure isn't run; config.h,
-  siddefs-fp.h and sidversion.h are written there; only the reSIDfp builder, the internal MD5; the C64 driver binaries
+  siddefs-fp.h and sidversion.h are written there; reSIDfp behind our own builder, the internal MD5; the C64 driver binaries
   come prebuilt in the release). `img/sid` wraps it: the load job reads (at most 128 KB) and parses the tune; reSIDfp
   resamples (`RESAMPLE_INTERPOLATE`) to 48 kHz mono, played on both sides. **No C64 ROMs** are used or shipped: PSID
   tunes run on libsidplayfp's own driver; a tune that needs BASIC says so ("Cannot play this SID tune: it needs the
   C64's BASIC, which isn't included"). A SID tune has no end and the file says nothing of its length (no HVSC
-  Songlengths database), so it plays until stopped: no slider, the time is the time played. A file with more songs
+  Songlengths database): a song ends after `sid::SONG_SECONDS` (3 minutes), or after 5 seconds of silence. The slider
+  seeks (asked for 2026-12-23; `ui/seek_slider`: a click beside the handle goes there, in videos too): the emulator can't jump, so it runs the C64 to the place without the sound chip, which is
+  nearly all of the work (`img/sid_chip`, compiled with libsidplayfp for its inner headers), and the last second with it;
+  back means from the start. A newer request interrupts a seek. A song that ends is followed by the next one, the last
+  one by the next SID tune in the file list (`DockHost::next_tune`; not when something else is selected); the repeat
+  button (`preview-audio-repeat`, session `preview.repeat_song`) keeps the song. A file with more songs
   (subtunes) shows previous / next song buttons (`preview-audio-previous-song`, `-next-song`, round) and "2 / 14"; a
   song starts from its start and plays on when the last was playing. The heading is "author · PSID · year" (the year
   from the release line); the information adds Released, SID chip (MOS 6581 / 8580), Clock (PAL / NTSC) and "Song 2 of

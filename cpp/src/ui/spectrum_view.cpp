@@ -1,14 +1,20 @@
 #include "ui/spectrum_view.h"
 
+#include <QMouseEvent>
 #include <QPainter>
 #include <algorithm>
-#include <cmath>
+#include <utility>
+
+#include "ui/demo_scene.h"
 
 namespace fileem::ui {
 
 namespace {
 
 constexpr int kFrameMs = 33;  // about 30 frames a second
+constexpr std::size_t kWaveSamples = 1024;  // kept for each speaker...
+constexpr int kWaveRate = 12000;            // ...at about this rate: 85 ms, half of which shows
+constexpr int kMostSpeakers = 8;
 
 }  // namespace
 
@@ -23,21 +29,101 @@ SpectrumView::SpectrumView(QWidget* parent) : QWidget(parent) {
     });
 }
 
+SpectrumView::~SpectrumView() = default;
+
+void SpectrumView::set_visual(Visual v) {
+    visual_ = v;
+    if (v == Visual::Demo && demo_ == nullptr) {
+        demo_ = std::make_unique<DemoScene>();
+    }
+    setCursor(v == Visual::Off ? Qt::ArrowCursor : Qt::PointingHandCursor);
+    setToolTip(visual_name(v) + QStringLiteral(". Click for other colours"));
+    update();
+}
+
+void SpectrumView::set_colours(Visual v, int colours) {
+    colours_[static_cast<std::size_t>(v)] = std::clamp(colours, 0, visuals::COLOURS - 1);
+    update();
+}
+
+void SpectrumView::mousePressEvent(QMouseEvent* event) {
+    if (event->button() != Qt::LeftButton || visual_ == Visual::Off) {
+        QWidget::mousePressEvent(event);
+        return;
+    }
+    set_colours(visual_, (colours(visual_) + 1) % visuals::COLOURS);
+    emit colours_changed();
+}
+
+void SpectrumView::set_waves(std::vector<visuals::Wave> waves) {
+    waves_ = std::move(waves);
+}
+
+std::vector<visuals::Wave> SpectrumView::waves() const {
+    if (!waves_.empty()) {
+        return waves_;
+    }
+    std::vector<visuals::Wave> out;
+    for (std::size_t i = 0; i < speakers_.size(); ++i) {
+        const QString name = speakers_.size() == 1   ? QStringLiteral("Mono")
+                             : speakers_.size() == 2 ? (i == 0 ? QStringLiteral("Left") : QStringLiteral("Right"))
+                                                     : QStringLiteral("Channel %1").arg(i + 1);
+        out.push_back({name, speakers_[i]});
+    }
+    return out;
+}
+
+void SpectrumView::keep_speakers(std::span<const float> interleaved, int channels, int rate) {
+    if (channels < 1 || rate < 1) {
+        return;
+    }
+    const auto every = static_cast<std::size_t>(channels);
+    const auto kept = static_cast<std::size_t>(std::min(channels, kMostSpeakers));
+    if (speakers_.size() != kept) {
+        speakers_.assign(kept, {});
+    }
+    const auto step = static_cast<std::size_t>(std::max(1, rate / kWaveRate));
+    for (std::size_t f = 0; f + every <= interleaved.size(); f += every) {
+        if (++thin_ < step) {
+            continue;
+        }
+        thin_ = 0;
+        for (std::size_t c = 0; c < kept; ++c) {
+            speakers_[c].push_back(interleaved[f + c]);
+        }
+    }
+    for (auto& s : speakers_) {
+        if (s.size() > kWaveSamples) {
+            s.erase(s.begin(), s.end() - static_cast<std::ptrdiff_t>(kWaveSamples));
+        }
+    }
+}
+
+void SpectrumView::forget_waves() {
+    waves_.clear();
+    speakers_.clear();
+}
+
 void SpectrumView::push(std::span<const float> interleaved, int channels, int rate) {
     if (!isVisible()) {
         return;  // off: nothing is analysed
     }
     analyzer_.push(interleaved, channels, rate);
+    if (visual_ == Visual::Waves) {
+        keep_speakers(interleaved, channels, rate);
+    }
     wake();
 }
 
 void SpectrumView::silence() {
     analyzer_.silence();
+    forget_waves();
     wake();  // the bars fall back, then the timer stops
 }
 
 void SpectrumView::clear() {
     analyzer_.clear();
+    forget_waves();
     timer_.stop();
     update();
 }
@@ -55,6 +141,9 @@ void SpectrumView::wake() {
 
 void SpectrumView::step(double seconds) {
     analyzer_.update(seconds);
+    if (visual_ == Visual::Demo && demo_ != nullptr) {
+        demo_->step(seconds, analyzer_.levels());
+    }
     update();
     if (analyzer_.settled()) {
         timer_.stop();
@@ -74,32 +163,22 @@ void SpectrumView::hideEvent(QHideEvent* event) {
 
 void SpectrumView::paintEvent(QPaintEvent*) {
     QPainter p(this);
-    const auto& levels = analyzer_.levels();
-    const auto& peaks = analyzer_.peaks();
-    const int n = static_cast<int>(levels.size());
     const QRectF area = QRectF(rect()).adjusted(8, 6, -8, -6);
-    if (n == 0 || area.width() < n || area.height() < 4) {
-        return;
-    }
-    const double gap = area.width() / n >= 6 ? 2.0 : 0.0;
-    const double bar = (area.width() - gap * (n - 1)) / n;
-    const double cap = std::max(2.0, area.height() / 60);
-    QColor base = palette().color(QPalette::Highlight);
-    QColor faint = base;
-    faint.setAlphaF(0.12F);
-    QColor peak_colour = palette().color(QPalette::WindowText);
-    peak_colour.setAlphaF(0.7F);
-    for (int i = 0; i < n; ++i) {
-        const double x = area.left() + i * (bar + gap);
-        p.fillRect(QRectF(x, area.top(), bar, area.height()), faint);  // the empty bar, so the layout always shows
-        const double h = std::clamp(static_cast<double>(levels[static_cast<std::size_t>(i)]), 0.0, 1.0) * area.height();
-        if (h > 0.5) {
-            p.fillRect(QRectF(x, area.bottom() - h, bar, h), base);
-        }
-        const double ph = std::clamp(static_cast<double>(peaks[static_cast<std::size_t>(i)]), 0.0, 1.0) * area.height();
-        if (ph > 0.5) {
-            p.fillRect(QRectF(x, std::max(area.top(), area.bottom() - ph - cap), bar, cap), peak_colour);
-        }
+    switch (visual_) {
+        case Visual::Bars:
+            visuals::paint_bars(p, area, analyzer_, palette(), colours(visual_));
+            break;
+        case Visual::Waves:
+            visuals::paint_waves(p, area, waves(), colours(visual_));
+            break;
+        case Visual::Levels:
+            visuals::paint_levels(p, area, analyzer_, colours(visual_));
+            break;
+        case Visual::Demo:
+            demo_->paint(p, area.toRect(), title_, colours(visual_));
+            break;
+        case Visual::Off:
+            break;
     }
 }
 

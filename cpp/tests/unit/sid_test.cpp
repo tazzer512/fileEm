@@ -86,7 +86,7 @@ TEST_CASE("a PSID tune: what it says about itself", "[sid]") {
     CHECK(f.chips == 1);
     CHECK(tune->songs() == 3);
     CHECK(tune->song() == 0);
-    CHECK_FALSE(tune->can_seek());  // no length, no seeking
+    CHECK(tune->can_seek());
 }
 
 TEST_CASE("a SID tune plays its songs: the C64's code sets the SID's pitch", "[sid]") {
@@ -116,10 +116,88 @@ TEST_CASE("a SID tune plays its songs: the C64's code sets the SID's pitch", "[s
     // another rate: the same song, from its start, at the same pitch
     const double again = pitch(render(*tune, 44100, 1.0), 44100);
     CHECK(std::abs(again - 511.2) < 12);
-    CHECK(tune->seek(30) == tune->position());  // no seeking: it stays
     std::vector<float> buf(64);
     CHECK(tune->render(0, buf.data(), 32) == 0);
     CHECK(tune->render(48000, nullptr, 32) == 0);
+}
+
+TEST_CASE("a SID tune goes to any place in its song and sounds the same from there", "[sid]") {
+    std::string error;
+    auto tune = load(fixtures::psid("Two tones", "", "", 2), error);
+    REQUIRE(tune);
+    REQUIRE(tune->select_song(1));
+    CHECK(std::abs(tune->seek(12) - 12) < 0.2);
+    CHECK(tune->position() == tune->seek(12));  // there already
+    const std::vector<float> there = render(*tune, 48000, 0.5);
+    CHECK(std::abs(pitch(there, 48000) - 511.2) < 12);
+    CHECK(peak_to_peak(there) > 0.1);
+    // back: from the start again
+    CHECK(std::abs(tune->seek(4) - 4) < 0.2);
+    CHECK(tune->song() == 1);
+    CHECK(std::abs(pitch(render(*tune, 48000, 0.5), 48000) - 511.2) < 12);
+    // left on the way when something newer waits
+    int asked = 0;
+    const double left_at = tune->seek(170, [&] { return ++asked > 20; });
+    CHECK(left_at > 4.5);
+    CHECK(left_at < 10);
+}
+
+TEST_CASE("a SID song ends: after its longest time, or once it is silent", "[sid]") {
+    std::string error;
+    auto tune = load(fixtures::psid("Long", "", "", 1), error);
+    REQUIRE(tune);
+    CHECK(sid::song_seconds() == sid::SONG_SECONDS);
+    CHECK(sid::SONG_SECONDS == 180);
+    sid::set_song_seconds_for_tests(8);
+    CHECK(tune->seek(1e9) <= 8);
+    CHECK(tune->seek(7.5) > 7.4);
+    std::vector<float> buf(2 * 4096);
+    std::size_t frames = 0;
+    for (std::size_t n = 1; n > 0;) {
+        n = tune->render(48000, buf.data(), 4096);
+        frames += n;
+        REQUIRE(frames < 48000);
+    }
+    CHECK(frames > 0);
+    CHECK(tune->render(48000, buf.data(), 4096) == 0);
+    sid::set_song_seconds_for_tests(0);
+
+    fixtures::Bytes quiet = fixtures::psid("Quiet", "", "", 1);
+    quiet[quiet.size() - 6] = 0x40;  // the gate stays shut: no sound at all
+    auto silent = load(quiet, error);
+    REQUIRE(silent);
+    frames = 0;
+    for (std::size_t n = 1; n > 0;) {
+        n = silent->render(48000, buf.data(), 4096);
+        frames += n;
+        REQUIRE(frames < 48000 * (sid::SILENT_SECONDS + 1));
+    }
+    CHECK(frames >= 48000 * sid::SILENT_SECONDS);
+}
+
+TEST_CASE("a SID tune's three voices apart: the one that plays moves, at its pitch", "[sid]") {
+    std::string error;
+    auto tune = load(fixtures::psid("Tone", "", "", 1), error);
+    REQUIRE(tune);
+    std::vector<float> buf(2 * 4096);
+    tune->render(48000, buf.data(), 4096);
+    CHECK(tune->channel_samples().empty());  // not asked for
+    REQUIRE(tune->want_channels(true) == 3);
+    std::vector<std::vector<float>> voices(3);
+    for (int i = 0; i < 6; ++i) {
+        REQUIRE(tune->render(48000, buf.data(), 4096) == 4096);
+        const auto apart = tune->channel_samples();
+        REQUIRE(apart.size() == 3 * 4096 / music::Source::CHANNEL_STEP);
+        for (std::size_t k = 0; k < apart.size(); ++k) {
+            voices[k % 3].push_back(apart[k]);
+        }
+    }
+    // the tune wrote its notes before the voices were kept: they were followed all along
+    CHECK(peak_to_peak(voices[0]) > 1.5);
+    CHECK(std::abs(pitch(voices[0], 12000) - 255.6) < 12);
+    CHECK(peak_to_peak(voices[1]) == 0);
+    CHECK(peak_to_peak(voices[2]) == 0);
+    CHECK(tune->want_channels(false) == 0);
 }
 
 TEST_CASE("a SID tune's texts are Latin-1, shown as UTF-8", "[sid]") {

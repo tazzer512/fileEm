@@ -5,6 +5,7 @@
 #include <QAudioSink>
 #include <QMediaDevices>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
@@ -49,11 +50,17 @@ extern "C" void wait_for_renderers() {
 /// What the player shares with its render thread. Never destroyed while the thread may still wake: the thread holds a
 /// reference too.
 struct ModulePlayer::State {
+    std::atomic<bool> hurry{false};         // a newer request or the end waits: a long seek is left on the way
     std::unique_ptr<music::Source> module;  // the render thread's alone: it renders, seeks and changes songs
 
     std::mutex mutex;  // the rest; never held while the source works
     std::condition_variable wake;
     std::vector<float> ahead;  // rendered, not yet written: stereo frames, interleaved
+    bool channels_wanted = false;
+    int channels = 0;           // how many the source gives apart...
+    std::vector<float> apart;   // ...their samples, interleaved, since the last request...
+    std::size_t apart_from = 0;  // ...from this one on
+    std::size_t rendered = 0;    // frames since the last request
     bool ended = false;        // the module rendered its last frame
     bool quit = false;
     std::optional<int> song_wanted;  // first this, then the seek
@@ -75,11 +82,39 @@ struct ModulePlayer::State {
             answered = false;
             ahead.clear();
             ended = false;
+            hurry = true;
+            forget_channels();
         }
         wake.notify_all();
     }
 
+    /// Locked: what was kept of the channels belongs to what played before.
+    void forget_channels() {
+        apart.clear();
+        apart_from = 0;
+        rendered = 0;
+    }
+
+    /// Locked: `samples` of the channels were rendered with the last `frames` frames.
+    void keep_channels(std::span<const float> samples, std::size_t frames) {
+        constexpr std::size_t kMost = 4 * ModulePlayer::RATE / music::Source::CHANNEL_STEP;
+        if (channels > 0) {
+            const auto each = static_cast<std::size_t>(channels);
+            if (apart.empty()) {
+                apart_from = rendered / music::Source::CHANNEL_STEP;
+            }
+            apart.insert(apart.end(), samples.begin(), samples.end());
+            if (apart.size() / each > 2 * kMost) {
+                const std::size_t drop = apart.size() / each - kMost;
+                apart.erase(apart.begin(), apart.begin() + static_cast<std::ptrdiff_t>(drop * each));
+                apart_from += drop;
+            }
+        }
+        rendered += frames;
+    }
+
     void run() {
+        bool keeps = false;  // whether the source was asked to keep its channels
         std::vector<float> chunk(kChunk * 2);
         std::unique_lock lock(mutex);
         for (;;) {
@@ -92,12 +127,14 @@ struct ModulePlayer::State {
             const unsigned asked = generation;
             const auto song = std::exchange(song_wanted, std::nullopt);
             const auto seek = std::exchange(seek_wanted, std::nullopt);
+            hurry = false;
+            const bool wants = channels_wanted;
             lock.unlock();
             if (song || seek) {
                 if (song) {
                     module->select_song(*song);  // when it doesn't start, the answer says which song it is
                 }
-                const double went = seek ? module->seek(*seek) : 0.0;
+                const double went = seek ? module->seek(*seek, [this] { return hurry.load(); }) : 0.0;
                 const int now = module->song();
                 lock.lock();
                 if (asked == generation) {
@@ -107,11 +144,20 @@ struct ModulePlayer::State {
                 }
                 continue;
             }
+            if (wants != keeps) {
+                keeps = wants;
+                const int apart_now = module->want_channels(wants);
+                lock.lock();
+                channels = apart_now;
+                apart.clear();
+                continue;
+            }
             const std::size_t n = module->render(ModulePlayer::RATE, chunk.data(), kChunk);
             lock.lock();
             if (asked != generation) {
                 continue;  // a request came in between
             }
+            keep_channels(module->channel_samples(), n);
             ahead.insert(ahead.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(n * 2));
             if (n < kChunk) {
                 ended = true;
@@ -148,6 +194,7 @@ void ModulePlayer::open(std::unique_ptr<music::Source> module, qint64 duration_m
     song_ = module->song();
     state_ = std::make_shared<State>();
     state_->module = std::move(module);
+    state_->channels_wanted = channels_wanted_;
     // the thread keeps the state alive; closing tells it to quit and never waits for it (a slow render must not hold
     // up the UI)
     std::atexit(wait_for_renderers);
@@ -189,6 +236,7 @@ void ModulePlayer::close() {
         {
             const std::lock_guard lock(state_->mutex);
             state_->quit = true;
+            state_->hurry = true;
         }
         state_->wake.notify_all();
         state_.reset();
@@ -436,6 +484,36 @@ void ModulePlayer::finish() {
     unheard_.clear();
     emit state_changed();
     emit position_changed();
+    emit finished();
+}
+
+void ModulePlayer::set_channels_wanted(bool on) {
+    channels_wanted_ = on;
+    if (state_) {
+        const std::lock_guard lock(state_->mutex);
+        state_->channels_wanted = on;  // from the next piece rendered on
+    }
+}
+
+std::vector<std::vector<float>> ModulePlayer::channels_heard(std::size_t samples) const {
+    if (!state_ || answer_timer_.isActive()) {
+        return {};
+    }
+    const auto heard = static_cast<std::size_t>(std::max<qint64>(0, heard_frames())) / music::Source::CHANNEL_STEP;
+    const std::lock_guard lock(state_->mutex);
+    const auto each = static_cast<std::size_t>(state_->channels);
+    std::vector<std::vector<float>> out(each, std::vector<float>(samples, 0.0F));
+    for (std::size_t i = 0; i < samples && each > 0; ++i) {
+        const std::size_t back = samples - i;
+        if (heard < back || heard - back < state_->apart_from) {
+            continue;
+        }
+        const std::size_t at = (heard - back - state_->apart_from) * each;
+        for (std::size_t c = 0; c < each && at + c < state_->apart.size(); ++c) {
+            out[c][i] = state_->apart[at + c];
+        }
+    }
+    return out;
 }
 
 std::span<const float> ModulePlayer::take_heard() {

@@ -1,12 +1,13 @@
 #pragma once
 // The preview's music player: Qt Multimedia's player decodes the file (FFmpeg) on its own threads and plays
 // it; the samples it plays also come here (QAudioBufferOutput) for the visualiser. The view shows what the file says it
-// is (cover, title, artist, album), the visualiser's bars (spectrum_view; the equaliser button turns them off, kept for
-// the next file) and the player's bar: play / pause, the position slider, the time and mute. A file opens paused.
+// is (cover, title, artist, album), the visualiser (spectrum_view; the equaliser button goes through what it can show, and
+// off; kept for the next file) and the player's bar: play / pause, the position slider, the time and mute. A file opens paused.
 // A tracker module or a C64 SID tune plays through ui/module_player (libopenmpt, libsidplayfp) instead, in
 // the same view: its samples come to the visualiser when they are heard, and its facts are its own (format, tracker,
 // channels, patterns; a SID tune's release, chip and clock). A file with more than one song (a SID tune's subtunes) gets
-// buttons for the previous and next song; a SID tune has no length, so it shows the time played only.
+// buttons for the previous and next song. A SID tune's song that ends is followed by the next one in the file, and after
+// the last one tune_finished() lets the window go on to the next file; with the repeat button on, the song starts again.
 
 #include <QImage>
 #include <QLabel>
@@ -20,6 +21,7 @@
 #include "img/info.h"
 #include "img/sid.h"
 #include "img/tracker.h"
+#include "ui/visuals.h"
 
 class QAudioBuffer;
 class QAudioOutput;
@@ -59,6 +61,10 @@ public:
     void previous_song();
     void next_song();
 
+    /// The repeat button (SID tunes): the song that plays starts again at its end. Holds for the next file.
+    void set_repeat(bool on);
+    bool repeat() const { return repeat_; }
+
     void play();
     void pause();
     void toggle_play();
@@ -69,9 +75,10 @@ public:
     void set_muted(bool muted);
     bool muted() const { return muted_; }
 
-    /// The visualiser shows (the equaliser button); the choice holds for the next file.
-    void set_visualiser(bool on);
-    bool visualiser() const { return visualiser_; }
+    /// What the visualiser shows (the equaliser button goes to the next); the choice holds for the next file.
+    void set_visual(Visual v);
+    Visual visual() const { return visual_; }
+    bool visualiser() const { return visual_ != Visual::Off; }
     SpectrumView* spectrum() const { return spectrum_; }
 
     /// What the player knows about the open file (tags, length, codec, format).
@@ -93,10 +100,17 @@ signals:
     void facts_changed();
     /// The file can't be played; `error` says why.
     void failed(const QString& error);
-    /// The equaliser button turned the visualiser on or off.
-    void visualiser_changed(bool on);
+    /// The equaliser button chose what the visualiser shows, or a click its colours.
+    void visual_changed();
+
+    /// The repeat button was pressed.
+    void repeat_changed(bool on);
+    /// The last song of a SID tune played to its end.
+    void tune_finished();
 
 private:
+    void song_finished();
+    void show_channels();
     enum class Rendered { None, Module, Sid };
     void make_player();
     void update_controls();
@@ -111,6 +125,8 @@ private:
     QToolButton* previous_song_ = nullptr;
     QLabel* song_label_ = nullptr;
     QToolButton* next_song_ = nullptr;
+    QToolButton* repeat_button_ = nullptr;
+    bool repeat_ = false;
     QAudioOutput* audio_ = nullptr;  // null when silent (tests)
     QLabel* cover_label_ = nullptr;
     QLabel* heading_ = nullptr;
@@ -125,7 +141,7 @@ private:
     QString name_;
     QImage cover_;
     bool muted_ = false;
-    bool visualiser_ = true;
+    Visual visual_ = Visual::Bars;
     int sample_rate_ = 0;  // from the samples played (the tags don't say)
     int channels_ = 0;
     std::vector<float> scratch_;  // a buffer's samples as floats

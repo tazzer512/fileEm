@@ -1,0 +1,157 @@
+// The music visualiser's pictures: every visual draws, in three colour schemes that differ, and moves with the music.
+#include <QImage>
+#include <QPainter>
+#include <QTest>
+#include <catch2/catch_test_macros.hpp>
+#include <array>
+#include <cmath>
+#include <vector>
+
+#include "qt_app.h"
+#include "ui/demo_scene.h"
+#include "ui/spectrum_view.h"
+#include "ui/visuals.h"
+using namespace fileem;
+using ui::Visual;
+
+namespace {
+
+constexpr std::array kShown{Visual::Bars, Visual::Waves, Visual::Levels, Visual::Demo};
+
+/// Stereo: 200 Hz on the left, 1500 Hz on the right.
+std::vector<float> two_tones(std::size_t frames) {
+    std::vector<float> out;
+    for (std::size_t i = 0; i < frames; ++i) {
+        const double t = static_cast<double>(i) / 48000;
+        out.push_back(static_cast<float>(0.8 * std::sin(6.283185307179586 * 200 * t)));
+        out.push_back(static_cast<float>(0.8 * std::sin(6.283185307179586 * 1500 * t)));
+    }
+    return out;
+}
+
+QImage picture(ui::SpectrumView& view) {
+    return view.grab().toImage().convertToFormat(QImage::Format_RGB32);
+}
+
+}  // namespace
+
+TEST_CASE("every visual draws the music, in three colour schemes a click goes through", "[ui][qt][preview][audio]") {
+    testing::qt_app();
+    ui::SpectrumView view;
+    view.resize(400, 200);
+    view.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&view));
+    int chosen = 0;
+    QObject::connect(&view, &ui::SpectrumView::colours_changed, &view, [&] { ++chosen; });
+    for (const Visual v : kShown) {
+        INFO(ui::visual_id(v).toStdString());
+        CHECK(ui::visual_of(ui::visual_id(v)) == v);
+        view.clear();
+        view.set_visual(v);
+        const QImage still = picture(view);
+        view.push(two_tones(8192), 2, 48000);
+        view.step_for_tests(0.05);
+        CHECK(picture(view) != still);
+        std::vector<QImage> schemes;
+        for (int i = 0; i < ui::visuals::COLOURS; ++i) {
+            CHECK(view.colours(v) == i);
+            schemes.push_back(picture(view));
+            QTest::mouseClick(&view, Qt::LeftButton);
+        }
+        CHECK(view.colours(v) == 0);  // round again
+        CHECK(schemes[0] != schemes[1]);
+        CHECK(schemes[1] != schemes[2]);
+        CHECK(schemes[0] != schemes[2]);
+        CHECK(picture(view) == schemes[0]);
+    }
+    CHECK(chosen == 4 * ui::visuals::COLOURS);
+    CHECK(ui::visual_of(QStringLiteral("nonsense")) == Visual::Bars);
+}
+
+TEST_CASE("the waves are the speakers' own, or the channels given", "[ui][qt][preview][audio]") {
+    testing::qt_app();
+    ui::SpectrumView view;
+    view.resize(300, 150);
+    view.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&view));
+    view.set_visual(Visual::Waves);
+    view.push(two_tones(48000), 2, 48000);
+    const auto waves = view.waves();
+    REQUIRE(waves.size() == 2);
+    CHECK(waves[0].name == QStringLiteral("Left"));
+    CHECK(waves[0].samples.size() == 1024);  // never more than what shows
+    const auto crossings = [](const std::vector<float>& s) {
+        int n = 0;
+        for (std::size_t i = 1; i < s.size(); ++i) {
+            n += (s[i - 1] < 0) != (s[i] < 0) ? 1 : 0;
+        }
+        return n;
+    };
+    CHECK(crossings(waves[1].samples) > 4 * crossings(waves[0].samples));  // each its own tone
+    view.set_waves({{QStringLiteral("Voice 1"), {0.0F, 1.0F}}, {QStringLiteral("Voice 2"), {}}, {QStringLiteral("Voice 3"), {}}});
+    CHECK(view.waves().size() == 3);
+    static_cast<void>(picture(view));  // channels without samples draw as empty lanes
+    view.silence();
+    CHECK(view.waves().empty());
+}
+
+TEST_CASE("the coloured levels go from green over yellow and orange to red at the top", "[ui][qt][preview][audio]") {
+    const auto hue = [](double height) { return ui::visuals::level_colour(height, 0).hsvHue(); };
+    CHECK(hue(1.0) < 6);
+    CHECK((hue(0.82) > 20 && hue(0.82) < 40));   // orange
+    CHECK((hue(0.65) > 45 && hue(0.65) < 65));   // yellow
+    CHECK((hue(0.0) > 120 && hue(0.0) < 160));   // green
+}
+
+TEST_CASE("the demo's dancer steps on the beat, and stands still without music", "[ui][qt][preview][audio]") {
+    testing::qt_app();
+    ui::DemoScene scene;
+    const std::vector<float> quiet(32, 0.1F);
+    const std::vector<float> loud(32, 0.9F);
+    const auto shot = [&] {
+        QImage image(480, 270, QImage::Format_RGB32);
+        QPainter p(&image);
+        scene.paint(p, image.rect(), QStringLiteral("A title"), 0);
+        return image;
+    };
+    const QImage first = shot();
+    CHECK(shot() == first);  // painting moves nothing
+    int beats = 0;
+    for (int i = 0; i < 120; ++i) {  // 4 seconds, a beat every half of one
+        scene.step(1 / 30.0, i % 15 < 3 ? loud : quiet);
+        beats += scene.beat() == 1 ? 1 : 0;
+    }
+    CHECK(beats >= 7);  // the first may be too soon to be one
+    CHECK(beats <= 8);
+    CHECK(scene.dance() > 6);
+    CHECK(scene.dance() < 10);
+    CHECK(shot() != first);
+    for (const QSize size : {QSize(17, 17), QSize(2000, 40), QSize(40, 2000)}) {  // odd panes
+        QImage image(size, QImage::Format_RGB32);
+        QPainter p(&image);
+        scene.paint(p, image.rect(), QString(), 2);
+    }
+}
+
+// By hand, to look at them: FILEEM_PICTURES=<folder> fileem_unit_tests "[.pictures]"
+TEST_CASE("the visuals as pictures", "[.pictures]") {
+    testing::qt_app();
+    const QString folder = qEnvironmentVariable("FILEEM_PICTURES");
+    REQUIRE_FALSE(folder.isEmpty());
+    ui::SpectrumView view;
+    view.resize(640, 360);
+    view.set_title(QStringLiteral("Comic Bakery"));
+    view.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&view));
+    for (const Visual v : kShown) {
+        view.set_visual(v);
+        for (int i = 0; i < ui::visuals::COLOURS; ++i) {
+            for (int step = 0; step < 24; ++step) {
+                view.push(two_tones(1600), 2, 48000);
+                view.step_for_tests(1 / 30.0);
+            }
+            REQUIRE(view.grab().save(QStringLiteral("%1/%2-%3.png").arg(folder, ui::visual_id(v)).arg(i)));
+            QTest::mouseClick(&view, Qt::LeftButton);
+        }
+    }
+}

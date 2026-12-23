@@ -119,6 +119,9 @@ public:
     std::vector<FileEntry> selected_entries() const { return table_->selected_entries(); }
     /// What the preview shows: the focused item when it is selected, else the first selected one.
     std::optional<FileEntry> preview_entry() const;
+    /// When `file` alone is selected: selects the first item shown after it that `wanted` takes. Its path, else empty.
+    std::filesystem::path select_next(const std::filesystem::path& file,
+                                      const std::function<bool(const FileEntry&)>& wanted);
     void select_all();
     void focus_table();
     void edit_address() { address_->edit(); }

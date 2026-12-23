@@ -313,8 +313,8 @@ signals:
     void audio_facts_changed();
     /// The shown music file can't be played.
     void audio_failed(const QString& error);
-    /// The music visualiser was turned on or off (its button).
-    void visualiser_changed(bool on);
+    /// Another picture of the music visualiser, or other colours, was chosen.
+    void visual_changed();
     /// Save the paused video's frame as a picture.
     void save_frame_clicked();
     /// The 3D view can't draw on the graphics card: the model has to be shown as a picture.
@@ -329,6 +329,7 @@ protected:
     /// Tab while editing: indents the selected lines, or inserts the indentation at the cursor; Shift+Tab (`back`)
     /// takes one step from the start of the current or selected lines. One step to undo.
     void indent_edit(bool back);
+    static bool is_indent_key(const QKeyEvent& k);
     void hideEvent(QHideEvent* event) override;
 
 private:

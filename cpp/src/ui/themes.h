@@ -25,7 +25,6 @@ void apply(theme::Family family, bool dark);
 void apply(theme::Family family);
 /// Keeps the family, switches the mode.
 void apply(bool dark);
-void toggle();
 
 /// The current theme's colour tokens (`token: colour` of its .colors sheet; Classic dark: Primer Dark's, Classic
 /// light: none), read once per theme change.

@@ -45,6 +45,9 @@ public:
         std::function<void(const std::filesystem::path& archive, const std::vector<std::string>& entries,
                            const std::filesystem::path& target)>
             extract_entries;
+        /// The SID tune `file` played to its end: selects the next one after it in the file list, unless something else is
+        /// selected by now. Its path; empty when there is none.
+        std::function<std::filesystem::path(const std::filesystem::path& file)> next_tune;
     };
 
     /// `owner` is only looked at (its icon, where the window first opens); the window is a top-level one of its
@@ -89,6 +92,7 @@ public:
     using Loader = std::function<void(const std::filesystem::path&, const std::stop_token&)>;
     /// Called first in a load's job (on its thread) with the file; tests block in it to hold the load.
     static void set_load_hook(Loader hook);
+    static Loader load_hook();
     bool settling() const { return settle_.isActive(); }
     /// Whether a turned picture is being saved.
     bool saving() const { return saving_; }
@@ -127,6 +131,8 @@ private:
     /// The shown video's information, from what its player knows so far.
     void show_video_info();
     void show_audio_info();
+    /// After the shown SID tune: the next one in the file list, playing.
+    void play_next_tune();
     void save_frame();
     /// Previews the archive entry `node` of the shown archive's tree below it (nullopt: nothing selected).
     void load_entry(std::optional<std::size_t> node, preview::ViewAs view = preview::ViewAs::Auto);
@@ -150,6 +156,7 @@ private:
     bool exiting_ = false;
     bool loading_ = false;
     bool saving_ = false;
+    std::filesystem::path play_when_shown_;  // the next tune: plays as soon as it shows
     QSize last_size_;
     QPoint last_pos_;
 

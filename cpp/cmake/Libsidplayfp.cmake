@@ -78,9 +78,11 @@ foreach(f EventScheduler player psiddrv mixer reloc65 sidemu
         sidplayfp/SidTuneInfo
         sidtune/MUS sidtune/p00 sidtune/prg sidtune/PSID sidtune/SidTuneBase sidtune/SidTuneTools
         utils/iniParser utils/md5Factory utils/SidDatabase utils/MD5/MD5
-        builders/residfp-builder/residfp-builder builders/residfp-builder/residfp-emu)
+        )
     list(APPEND _sid_sources "${_sid}/${f}.cpp")
 endforeach()
+# in place of the release's builder: ours can skip through a tune (src/img/sid_chip.h)
+list(APPEND _sid_sources "${CMAKE_CURRENT_LIST_DIR}/../src/img/sid_chip.cpp" "${CMAKE_CURRENT_LIST_DIR}/../src/img/sid_voices.cpp")
 foreach(f Dac EnvelopeGenerator ExternalFilter Filter Filter6581 Filter8580 FilterModelConfig FilterModelConfig6581
         FilterModelConfig8580 Integrator6581 Integrator8580 OpAmp SID Spline WaveformCalculator WaveformGenerator
         resample/SincResampler)
@@ -93,8 +95,8 @@ target_compile_features(fileem_libsidplayfp PRIVATE cxx_std_20)
 target_compile_definitions(fileem_libsidplayfp PRIVATE HAVE_CONFIG_H)
 # siddefs-fp.h is included as "siddefs-fp.h" from the reSIDfp folder and as "residfp/siddefs-fp.h" from the builder
 target_include_directories(fileem_libsidplayfp PRIVATE
-    "${_sid_gen}/private" "${_sid_gen}/private/residfp" "${_sid_gen}" "${_sid}" "${_sid}/builders/residfp-builder")
-# users include <sidplayfp/sidplayfp.h> and <builders/residfp-builder/residfp.h> (SYSTEM: its warnings aren't ours);
+    "${_sid_gen}/private" "${_sid_gen}/private/residfp" "${_sid_gen}" "${_sid}" "${_sid}/builders/residfp-builder" "${CMAKE_CURRENT_LIST_DIR}/../src")
+# users include <sidplayfp/sidplayfp.h> (SYSTEM: its warnings aren't ours);
 # sidplayfp.h includes the generated sidversion.h
 target_include_directories(fileem_libsidplayfp SYSTEM INTERFACE "${_sid}" "${_sid_gen}")
 set_target_properties(fileem_libsidplayfp PROPERTIES

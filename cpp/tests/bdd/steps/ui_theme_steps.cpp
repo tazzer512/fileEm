@@ -341,13 +341,6 @@ const fileem::bdd::Step uses_light("the main window uses the Windows 11 light st
     expect_theme(theme::Family::Windows, false, &w.app().main_window());
 });
 
-const fileem::bdd::Step click_mode("I click the light/dark button", [](World& w, const StepArgs&) {
-    QAction* a = w.app().main_window().toolbar_action(QStringLiteral("mode"));
-    expect(a != nullptr && a->isEnabled(), "there is no light/dark button");
-    a->trigger();
-    w.app().wait_idle();
-});
-
 const fileem::bdd::Step uses_dark("the main window uses the Windows 11 dark styling and not the light one",
                                   [](World& w, const StepArgs&) {
                                       MainWindow& mw = w.app().main_window();

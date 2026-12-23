@@ -20,3 +20,8 @@ add_subdirectory(bdd)
 if(FILEEM_FUZZ)
     add_subdirectory(fuzz)
 endif()
+
+# No source file grows too big (AGENTS.md, "Keep source files small").
+add_test(NAME "source files stay small"
+    COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/file_sizes.cmake)
+set_tests_properties("source files stay small" PROPERTIES LABELS unit)

@@ -50,7 +50,7 @@ Feature: Themes, session restore, properties and About
     Given fileEm is showing <tmp>
     When I pick "Windows 11" from the palette button
     Then the main window uses the Windows 11 light styling
-    When I click the light/dark button
+    When I pick "Dark" from the palette button
     Then the main window uses the Windows 11 dark styling and not the light one
     When I pick "Aurora" from the palette button
     Then the theme is Aurora, still dark

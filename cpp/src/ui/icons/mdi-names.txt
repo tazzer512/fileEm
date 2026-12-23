@@ -90,6 +90,7 @@ mdi2p-plus
 mdi2p-plus-box-outline
 mdi2r-refresh
 mdi2r-rename-box
+mdi2r-repeat
 mdi2r-rotate-left
 mdi2r-rotate-right
 mdi2s-server-network
@@ -102,7 +103,6 @@ mdi2s-star
 mdi2s-stop
 mdi2t-tab-plus
 mdi2t-table
-mdi2t-theme-light-dark
 mdi2t-tools
 mdi2u-usb-flash-drive
 mdi2v-view-agenda-outline

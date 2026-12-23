@@ -29,7 +29,6 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 22> kSymboli
     {"mdi2v-view-split-vertical", "view-dual-symbolic"},
     {"mdi2t-tools", "preferences-other-symbolic"},
     {"mdi2p-palette-outline", "preferences-desktop-appearance-symbolic"},
-    {"mdi2t-theme-light-dark", "weather-clear-night-symbolic"},
     {"mdi2i-information-variant", "help-about-symbolic"},
 }};
 }  // namespace

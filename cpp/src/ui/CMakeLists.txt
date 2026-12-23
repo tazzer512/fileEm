@@ -12,12 +12,20 @@ add_library(fileem_ui STATIC
     module_player.cpp
     archive_view.cpp
     preview_pane.cpp
+    preview_pane_media.cpp
+    preview_pane_text.cpp
     media_player.cpp
     rendered_view.cpp
     video_view.cpp
     model_view.cpp
     preview_window.cpp
+    preview_window_entries.cpp
+    preview_window_save.cpp
+    preview_load.cpp
+    preview_load_models.cpp
     spectrum_view.cpp
+    visuals.cpp
+    demo_scene.cpp
     properties_window.cpp
     search_window.cpp
     base64_window.cpp
@@ -34,6 +42,11 @@ add_library(fileem_ui STATIC
     file_table.cpp
     folder_tree.cpp
     main_window.cpp
+    main_window_files.cpp
+    main_window_menus.cpp
+    main_window_places.cpp
+    main_window_session.cpp
+    main_window_toolbar.cpp
     mdi.cpp
     system_icons.cpp
     menu_model.cpp

@@ -155,3 +155,33 @@ TEST_CASE("the module extensions are libopenmpt's, Audio, and Amiga prefixes nam
     CHECK(file_types::module_prefix("xm.tune") == "");  // only the Amiga's three
     CHECK(file_types::module_prefix("mod") == "");
 }
+
+TEST_CASE("a module's channels apart: together they are the music, also after a seek", "[tracker]") {
+    std::string error;
+    auto m = load(fixtures::protracker_mod("apart", 32), error);
+    REQUIRE(m);
+    const int channels = m->facts().channels;
+    REQUIRE(channels == 4);
+    std::vector<float> buf(2 * 4096);
+    REQUIRE(m->render(48000, buf.data(), 4096) == 4096);
+    CHECK(m->channel_samples().empty());  // not asked for
+    REQUIRE(m->want_channels(true) == channels);
+    for (const bool moved : {false, true}) {
+        if (moved) {
+            m->seek(1.0);
+        }
+        double loudest = 0;
+        for (int i = 0; i < 6; ++i) {
+            REQUIRE(m->render(48000, buf.data(), 4096) == 4096);
+            const auto apart = m->channel_samples();
+            REQUIRE(apart.size() == static_cast<std::size_t>(channels) * 1024);
+            for (const float v : apart) {
+                loudest = std::max(loudest, std::abs(static_cast<double>(v)));
+            }
+        }
+        CHECK(loudest > 0.05);
+    }
+    CHECK(m->want_channels(false) == 0);
+    REQUIRE(m->render(48000, buf.data(), 4096) > 0);
+    CHECK(m->channel_samples().empty());
+}

@@ -631,6 +631,21 @@ void FileTab::restore_selection(const std::vector<fs::path>& paths, bool scroll)
     }
 }
 
+fs::path FileTab::select_next(const fs::path& file, const std::function<bool(const FileEntry&)>& wanted) {
+    if (selected_paths() != std::vector<fs::path>{file}) {
+        return {};
+    }
+    const int rows = model_.rowCount();
+    for (int row = table_->focused_row() + 1; row < rows; ++row) {
+        if (wanted(model_.entry(row))) {
+            table_->select_only(row);
+            ensure_visible(row);
+            return model_.entry(row).path();
+        }
+    }
+    return {};
+}
+
 void FileTab::select_all() {
     table_->stop_typing();
     table_->stop_marking();

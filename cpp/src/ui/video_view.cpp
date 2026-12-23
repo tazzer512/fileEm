@@ -13,6 +13,7 @@
 #include "ui/mdi.h"
 #include "ui/media_player.h"
 #include "ui/qt_text.h"
+#include "ui/seek_slider.h"
 
 namespace fileem::ui {
 
@@ -41,7 +42,7 @@ VideoView::VideoView(QWidget* parent) : QWidget(parent) {
     row->setContentsMargins(6, 2, 6, 0);
     row->setSpacing(4);
     play_ = tool(this, "mdi2p-play", QStringLiteral("Play"), QStringLiteral("preview-video-play"));
-    position_ = new QSlider(Qt::Horizontal, this);
+    position_ = new SeekSlider(Qt::Horizontal, this);
     position_->setObjectName(QStringLiteral("preview-video-position"));
     position_->setAccessibleName(QStringLiteral("Position"));
     position_->setFocusPolicy(Qt::NoFocus);
@@ -75,7 +76,7 @@ VideoView::VideoView(QWidget* parent) : QWidget(parent) {
         }
     });
     connect(mute_, &QToolButton::clicked, this, [this] { set_muted(!muted()); });
-    // dragging the slider seeks as it goes; a click on the groove jumps there
+    // dragging the slider seeks as it goes, and so does a click beside its handle
     connect(position_, &QSlider::sliderMoved, this, [this](int ms) { seek(ms); });
     connect(position_, &QSlider::actionTriggered, this, [this](int action) {
         if (action != QAbstractSlider::SliderMove && action != QAbstractSlider::SliderNoAction) {

@@ -47,6 +47,21 @@ A full build recompiles many Qt-heavy files, each taking about 1 GB of memory: o
 with at most 2 jobs at low priority (`nice -n 19 ionice -c3 cmake --build --preset <p> -j2`, `ctest ... -j2`), and
 build one preset at a time. A change to a widely included header (`main_window.h`) rebuilds most of the UI.
 
+## Keep source files small
+
+One file, one subject. **A source or test file (`.cpp`, `.h`, `.mm`) has at most 1000 lines**: the test
+`source files stay small` (`cpp/tests/file_sizes.cmake`) fails above that. Aim for 500, and split before you add:
+
+- A new kind of preview, dialog, command group or format gets **files of its own**, never another block in a big one.
+  Reading and decoding goes into `core`, `img` or `ui/preview_load*`; the widget only shows the result.
+- A class that grows is split by subject: a helper class of its own if it can stand alone, else a second source file for
+  the same class (`preview_pane_text.cpp`, `main_window_files.cpp`). Shared helpers go into a small header
+  (`main_window_helpers.h`), never copied.
+- Tests are split the same way (`preview_audio_test.cpp`), with the shared fixture in a header.
+- Files that were already bigger are listed in `file_sizes.cmake` with their size. They **may not grow**: when you
+  change one, move something out and lower its number (or remove the line). Never raise a number or add a file to the
+  list to get the test green.
+
 ## Tests are mandatory
 
 The test suite is how this project stays working through changes, refactorings and new features.
@@ -186,6 +201,9 @@ Details in `CPP.md`.
   message with the "text" and "raw" buttons, never to an empty pane.
 - C++ archive ticks: Extract takes the ticked rows, else the selected ones; a folder ticked whole is one path, so a
   folder and its files are never both extracted.
+- C++ music visuals: a new one is a `Visual` with three colour schemes (`ui/visuals`, or a class of its own like
+  `ui/demo_scene`), it moves only by the music's step, never by a timer of its own. SID tunes: `img/sid_chip.cpp` is
+  compiled with libsidplayfp (its inner headers), so a new libsidplayfp version means checking it against `residfp-emu`.
 - C++ operation icons: `operation_icon(kind)` is the one place; a new kind of operation gets its icon there (a test goes
   through every kind).
 - C++ Tools menu: the toolbar's `tools` button holds helpers in windows of their own (`ui/base64_window`),

@@ -5,7 +5,9 @@
 #include <cmath>
 #include <exception>
 #include <libopenmpt/libopenmpt.hpp>
+#include <libopenmpt/libopenmpt_ext.hpp>
 #include <ostream>
+#include <vector>
 
 namespace fileem::tracker {
 
@@ -14,6 +16,17 @@ struct Module::Impl {
     /// the module, which keeps a reference to it.
     std::ostream quiet{nullptr};
     std::unique_ptr<openmpt::module> mod;
+
+    // For the channels apart: the module once more for every channel, with the others silent. libopenmpt mixes them
+    // before anything can be taken from it. At a low rate, so all of them together cost less than the music itself.
+    std::vector<std::byte> bytes;  // kept only when there is room for that
+    std::vector<std::unique_ptr<openmpt::module_ext>> tracks;
+    std::vector<float> channels;  // of the last render()
+    std::vector<float> track;     // one track's
+    void drop_tracks() {
+        tracks.clear();
+        channels.clear();
+    }
 };
 
 namespace {
@@ -37,6 +50,9 @@ std::string meta(const openmpt::module& m, const char* key) {
         return {};
     }
 }
+
+/// The most memory the modules for the separate channels may take, about (a module's bytes for each).
+constexpr std::size_t kMaxTrackBytes = 48u * 1024 * 1024;
 
 }  // namespace
 
@@ -96,6 +112,10 @@ std::unique_ptr<Module> Module::load(std::span<const std::uint8_t> data, std::st
     } catch (const std::exception&) {
         // what it couldn't count stays 0
     }
+    if (f.channels > 0 && f.channels <= MAX_CHANNELS && data.size() * static_cast<std::size_t>(f.channels) <= kMaxTrackBytes) {
+        const auto* bytes = reinterpret_cast<const std::byte*>(data.data());
+        out->impl_->bytes.assign(bytes, bytes + data.size());
+    }
     return out;
 }
 
@@ -104,15 +124,76 @@ std::size_t Module::render(int rate, float* out, std::size_t frames) {
         return 0;
     }
     try {
-        return impl_->mod->read_interleaved_stereo(rate, frames, out);
+        const std::size_t n = impl_->mod->read_interleaved_stereo(rate, frames, out);
+        const std::size_t some = n / CHANNEL_STEP;
+        const std::size_t tracks = impl_->tracks.size();
+        impl_->channels.assign(some * tracks, 0.0F);
+        impl_->track.resize(some);
+        for (std::size_t t = 0; t < tracks; ++t) {
+            const std::size_t got = impl_->tracks[t]->read(rate / static_cast<int>(CHANNEL_STEP), some, impl_->track.data());
+            for (std::size_t i = 0; i < got; ++i) {
+                impl_->channels[i * tracks + t] = impl_->track[i];
+            }
+        }
+        return n;
     } catch (const std::exception&) {
+        impl_->channels.clear();
         return 0;  // a module that breaks while playing ends there
     }
 }
 
-double Module::seek(double seconds) {
+int Module::want_channels(bool on) {
+    impl_->drop_tracks();
+    if (!on || impl_->bytes.empty()) {
+        return 0;
+    }
     try {
-        return impl_->mod->set_position_seconds(std::isfinite(seconds) ? std::max(0.0, seconds) : 0.0);
+        for (int t = 0; t < facts_.channels; ++t) {
+            auto m = std::make_unique<openmpt::module_ext>(impl_->bytes.data(), impl_->bytes.size(), impl_->quiet);
+            m->set_repeat_count(0);
+            auto* mixer = static_cast<openmpt::ext::interactive*>(m->get_interface(openmpt::ext::interactive_id));
+            if (mixer == nullptr) {
+                impl_->drop_tracks();
+                return 0;
+            }
+            for (int other = 0; other < facts_.channels; ++other) {
+                mixer->set_channel_mute_status(other, other != t);
+            }
+            impl_->tracks.push_back(std::move(m));
+        }
+        follow(position());
+    } catch (const std::exception&) {
+        impl_->drop_tracks();
+    }
+    return static_cast<int>(impl_->tracks.size());
+}
+
+/// Brings the tracks to where the module is.
+void Module::follow(double seconds) {
+    constexpr int kRate = 12000;
+    std::vector<float> dropped(4096);
+    for (const auto& t : impl_->tracks) {
+        t->set_position_seconds(seconds);  // to the start of its row
+        const double behind = seconds - t->get_position_seconds();
+        for (auto left = static_cast<std::size_t>(std::clamp(behind, 0.0, 2.0) * kRate); left > 0;) {
+            const std::size_t got = t->read(kRate, std::min(left, dropped.size()), dropped.data());
+            if (got == 0) {
+                break;
+            }
+            left -= got;
+        }
+    }
+}
+
+std::span<const float> Module::channel_samples() const {
+    return impl_->channels;
+}
+
+double Module::seek(double seconds, const std::function<bool()>&) {
+    try {
+        const double went = impl_->mod->set_position_seconds(std::isfinite(seconds) ? std::max(0.0, seconds) : 0.0);
+        follow(went);
+        return went;
     } catch (const std::exception&) {
         return position();
     }

@@ -18,6 +18,7 @@
 #include "ui/module_player.h"
 #include "ui/qt_text.h"
 #include "ui/spectrum_view.h"
+#include "ui/seek_slider.h"
 
 namespace fileem::ui {
 
@@ -127,7 +128,7 @@ AudioView::AudioView(QWidget* parent) : QWidget(parent) {
     row->setContentsMargins(6, 2, 6, 2);
     row->setSpacing(4);
     play_ = tool(bar, "mdi2p-play", QStringLiteral("Play"), QStringLiteral("preview-audio-play"));
-    position_ = new QSlider(Qt::Horizontal, bar);
+    position_ = new SeekSlider(Qt::Horizontal, bar);
     position_->setObjectName(QStringLiteral("preview-audio-position"));
     position_->setAccessibleName(QStringLiteral("Position"));
     position_->setFocusPolicy(Qt::NoFocus);
@@ -136,10 +137,9 @@ AudioView::AudioView(QWidget* parent) : QWidget(parent) {
     time_->setObjectName(QStringLiteral("preview-audio-time"));
     time_->setForegroundRole(QPalette::PlaceholderText);
     mute_ = tool(bar, "mdi2v-volume-high", QStringLiteral("Mute"), QStringLiteral("preview-audio-mute"));
-    visualiser_button_ = tool(bar, "mdi2e-equalizer", QStringLiteral("Hide the visualiser"),
+    visualiser_button_ = tool(bar, "mdi2e-equalizer", QString(),
                               QStringLiteral("preview-audio-visualiser"));
     visualiser_button_->setCheckable(true);
-    visualiser_button_->setChecked(true);
     // a file with more songs (a SID tune's subtunes): the previous and next one, and which plays
     previous_song_ = tool(bar, "mdi2s-skip-previous", QStringLiteral("Previous song"),
                           QStringLiteral("preview-audio-previous-song"));
@@ -147,10 +147,14 @@ AudioView::AudioView(QWidget* parent) : QWidget(parent) {
     song_label_->setObjectName(QStringLiteral("preview-audio-song"));
     song_label_->setForegroundRole(QPalette::PlaceholderText);
     next_song_ = tool(bar, "mdi2s-skip-next", QStringLiteral("Next song"), QStringLiteral("preview-audio-next-song"));
+    repeat_button_ = tool(bar, "mdi2r-repeat", QString(), QStringLiteral("preview-audio-repeat"));
+    repeat_button_->setCheckable(true);
+    set_repeat(false);
     row->addWidget(play_);
     row->addWidget(previous_song_);
     row->addWidget(song_label_);
     row->addWidget(next_song_);
+    row->addWidget(repeat_button_);
     row->addWidget(position_, 1);
     row->addWidget(time_);
     row->addWidget(mute_);
@@ -160,12 +164,18 @@ AudioView::AudioView(QWidget* parent) : QWidget(parent) {
     connect(play_, &QToolButton::clicked, this, &AudioView::toggle_play);
     connect(previous_song_, &QToolButton::clicked, this, &AudioView::previous_song);
     connect(next_song_, &QToolButton::clicked, this, &AudioView::next_song);
-    connect(mute_, &QToolButton::clicked, this, [this] { set_muted(!muted()); });
-    connect(visualiser_button_, &QToolButton::toggled, this, [this](bool on) {
-        set_visualiser(on);
-        emit visualiser_changed(on);
+    connect(repeat_button_, &QToolButton::toggled, this, [this](bool on) {
+        set_repeat(on);
+        emit repeat_changed(on);
     });
-    // dragging the slider seeks as it goes; a click on the groove jumps there
+    connect(module_, &ModulePlayer::finished, this, &AudioView::song_finished);
+    connect(mute_, &QToolButton::clicked, this, [this] { set_muted(!muted()); });
+    connect(visualiser_button_, &QToolButton::clicked, this, [this] {
+        set_visual(static_cast<Visual>((static_cast<int>(visual_) + 1) % VISUALS));
+        emit visual_changed();
+    });
+    connect(spectrum_, &SpectrumView::colours_changed, this, &AudioView::visual_changed);
+    // dragging the slider seeks as it goes, and so does a click beside its handle
     connect(position_, &QSlider::sliderMoved, this, [this](int ms) { seek(ms); });
     connect(position_, &QSlider::actionTriggered, this, [this](int action) {
         if (action != QAbstractSlider::SliderMove && action != QAbstractSlider::SliderNoAction) {
@@ -180,13 +190,15 @@ AudioView::AudioView(QWidget* parent) : QWidget(parent) {
         update_controls();
     });
     connect(module_, &ModulePlayer::ticked, this, [this] {
-        if (visualiser_ && rendered_ != Rendered::None) {
+        if (visualiser() && rendered_ != Rendered::None) {
+            show_channels();
             const std::span<const float> heard = module_->take_heard();
             if (!heard.empty()) {
                 spectrum_->push(heard, 2, ModulePlayer::RATE);
             }
         }
     });
+    set_visual(Visual::Bars);
     make_player();
     update_controls();
 }
@@ -316,7 +328,7 @@ void AudioView::open_sid(std::unique_ptr<sid::Tune> tune, const QString& name) {
     f.chip = t.chip;
     f.clock = t.clock;
     f.subsongs = t.songs;
-    open_rendered(std::move(tune), Rendered::Sid, 0, name);  // no length: it plays until stopped
+    open_rendered(std::move(tune), Rendered::Sid, sid::song_seconds() * 1000, name);  // the longest it plays
     rendered_facts_ = f;
     update_heading();
     update_controls();
@@ -354,6 +366,33 @@ void AudioView::next_song() {
         module_->select_song((song() + 1) % songs());
         update_controls();
         emit facts_changed();
+    }
+}
+
+void AudioView::set_repeat(bool on) {
+    repeat_ = on;
+    {
+        const QSignalBlocker quiet(repeat_button_);
+        repeat_button_->setChecked(on);
+    }
+    const QString tip = on ? QStringLiteral("This song repeats. Click to go on to the next song at its end")
+                           : QStringLiteral("Repeat this song");
+    repeat_button_->setToolTip(tip);
+    repeat_button_->setText(tip);
+    repeat_button_->setAccessibleName(QStringLiteral("Repeat this song"));
+}
+
+void AudioView::song_finished() {
+    if (rendered_ != Rendered::Sid) {
+        return;
+    }
+    if (repeat_) {
+        play();  // at its end: from the start
+    } else if (song() + 1 < songs()) {
+        next_song();
+        play();
+    } else {
+        emit tune_finished();
     }
 }
 
@@ -439,16 +478,31 @@ void AudioView::set_muted(bool muted) {
     update_controls();
 }
 
-void AudioView::set_visualiser(bool on) {
-    visualiser_ = on;
-    {
-        const QSignalBlocker quiet(visualiser_button_);
-        visualiser_button_->setChecked(on);
-    }
-    visualiser_button_->setToolTip(on ? QStringLiteral("Hide the visualiser") : QStringLiteral("Show the visualiser"));
-    visualiser_button_->setText(visualiser_button_->toolTip());
-    visualiser_button_->setAccessibleName(visualiser_button_->toolTip());
+void AudioView::set_visual(Visual v) {
+    visual_ = v;
+    const bool on = v != Visual::Off;
+    visualiser_button_->setChecked(on);
+    const Visual next = static_cast<Visual>((static_cast<int>(v) + 1) % VISUALS);
+    const QString tip = QStringLiteral("Visualiser: %1. Click for: %2").arg(visual_name(v), visual_name(next));
+    visualiser_button_->setToolTip(tip);
+    visualiser_button_->setText(tip);
+    visualiser_button_->setAccessibleName(tip);
+    module_->set_channels_wanted(v == Visual::Waves);
+    spectrum_->set_visual(v);
     spectrum_->setVisible(on);  // hidden, it analyses and draws nothing
+}
+
+void AudioView::show_channels() {
+    if (visual_ != Visual::Waves) {
+        return;
+    }
+    auto heard = module_->channels_heard(1024);
+    std::vector<visuals::Wave> waves;
+    for (std::size_t i = 0; i < heard.size(); ++i) {
+        const QString name = rendered_ == Rendered::Sid ? QStringLiteral("Voice %1") : QStringLiteral("Channel %1");
+        waves.push_back({name.arg(i + 1), std::move(heard[i])});
+    }
+    spectrum_->set_waves(std::move(waves));
 }
 
 img::info::AudioFacts AudioView::facts() const {
@@ -497,6 +551,7 @@ void AudioView::update_heading() {
     if (f.year > 0) {
         parts << QString::number(f.year);
     }
+    spectrum_->set_title(heading_->text() + (f.artist.empty() ? QString() : QStringLiteral(" - ") + qstr(f.artist)));
     subheading_->setText(parts.join(QStringLiteral(" · ")));
     subheading_->setVisible(!parts.isEmpty());
 }
@@ -516,7 +571,7 @@ void AudioView::take_buffer(const QAudioBuffer& buffer) {
         channels_ = channels;
         emit facts_changed();  // the sample rate and channels show in the information
     }
-    if (!visualiser_ || !playing()) {
+    if (!visualiser() || !playing()) {
         return;
     }
     const auto count = static_cast<std::size_t>(buffer.sampleCount());
@@ -552,11 +607,14 @@ void AudioView::update_controls() {
     position_->setPageStep(static_cast<int>(std::max<qint64>(1000, length / 10)));
     if (!open) {
         time_->setText(QString());
-    } else if (length == 0 && rendered_ != Rendered::None) {
-        time_->setText(qstr(img::info::clock(position())));  // no length (a SID tune): the time played
     } else {
         time_->setText(qstr(img::info::clock(position()) + " / " + img::info::clock(length)));
     }
+    // the longest it plays: the file doesn't say when its music ends
+    time_->setToolTip(rendered_ == Rendered::Sid ? QStringLiteral("SID files don't say how long a song is: it ends after "
+                                                                  "3 minutes, or when it falls silent")
+                                                 : QString());
+    repeat_button_->setVisible(open && rendered_ == Rendered::Sid);
     const bool many = open && songs() > 1;
     previous_song_->setVisible(many);
     song_label_->setVisible(many);

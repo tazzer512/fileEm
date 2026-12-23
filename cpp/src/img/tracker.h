@@ -51,15 +51,18 @@ public:
     /// returns how many it rendered, fewer at the end (it plays once, without repeating) and 0 past it.
     std::size_t render(int rate, float* out, std::size_t frames) override;
     /// Moves to `seconds` from the start (clamped to the module); returns where it went.
-    double seek(double seconds) override;
+    double seek(double seconds, const std::function<bool()>& stop = {}) override;
     bool can_seek() const override { return true; }
     /// Where the next rendered frame is, in seconds.
     double position() const override;
+    int want_channels(bool on) override;
+    std::span<const float> channel_samples() const override;
 
 private:
     struct Impl;
     explicit Module(std::unique_ptr<Impl> impl);
     std::unique_ptr<Impl> impl_;
+    void follow(double seconds);
     Facts facts_;
 };
 

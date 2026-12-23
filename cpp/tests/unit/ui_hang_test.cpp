@@ -227,7 +227,7 @@ public:
         at_ += static_cast<double>(frames) / rate;
         return frames;
     }
-    double seek(double seconds) override {
+    double seek(double seconds, const std::function<bool()>& = {}) override {
         wait();
         return at_ = seconds - 0.25;  // a module goes to the nearest row
     }

@@ -33,6 +33,12 @@ add_executable(fileem_unit_tests
     packaging_test.cpp
     places_test.cpp
     preview_pane_test.cpp
+    preview_archive_test.cpp
+    preview_audio_test.cpp
+    preview_documents_test.cpp
+    preview_edit_test.cpp
+    preview_media_test.cpp
+    preview_text_test.cpp
     ui_hang_test.cpp
     preview_test.cpp
     preview_lines_test.cpp
@@ -50,6 +56,7 @@ add_executable(fileem_unit_tests
     spectrum_test.cpp
     tracker_test.cpp
     sid_test.cpp
+    visuals_test.cpp
     search_history_test.cpp
     recent_files_test.cpp
     search_results_test.cpp

@@ -1,7 +1,7 @@
 #include "img/sid.h"
 
 #include <algorithm>
-#include <builders/residfp-builder/residfp.h>
+#include <atomic>
 #include <exception>
 #include <sidplayfp/SidConfig.h>
 #include <sidplayfp/SidInfo.h>
@@ -10,11 +10,13 @@
 #include <sidplayfp/sidplayfp.h>
 #include <vector>
 
+#include "img/sid_chip.h"
+
 namespace fileem::sid {
 
 struct Tune::Impl {
     sidplayfp engine;
-    ReSIDfpBuilder builder{"fileEm"};
+    ChipBuilder builder;
     std::unique_ptr<SidTune> tune;
     std::vector<short> mono;  // what the engine renders, before it becomes float stereo
 };
@@ -83,7 +85,13 @@ std::string clock_name(SidTuneInfo::clock_t clock) {
     }
 }
 
+std::atomic<int> g_song_seconds{0};  // 0: SONG_SECONDS
+
 constexpr int kDefaultRate = 48000;
+constexpr std::size_t kSkipFrames = 4096;    // a step of a seek
+constexpr double kSettleSeconds = 1.0;       // rendered with its sound before the place a seek goes to
+constexpr int kSilence = 160;                // a chunk whose samples differ by less is silent (of 65536): a voice
+                                             // whose gate is shut still leaks about 70
 
 /// A PSID or RSID file that ends before its own C64 data. libsidplayfp trusts the data's place in the header and would
 /// read past the end of the file.
@@ -100,6 +108,15 @@ bool cut_short(std::span<const std::uint8_t> data) {
 }
 
 }  // namespace
+
+int song_seconds() {
+    const int tests = g_song_seconds.load();
+    return tests > 0 ? tests : SONG_SECONDS;
+}
+
+void set_song_seconds_for_tests(int seconds) {
+    g_song_seconds.store(seconds);
+}
 
 Tune::Tune(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 
@@ -196,11 +213,19 @@ bool Tune::start(int index, int rate) {
     }
     song_ = index;
     rendered_ = 0;
+    silent_ = 0;
     return true;
 }
 
 bool Tune::select_song(int index) {
     return start(index, rate_ != 0 ? rate_ : kDefaultRate);
+}
+
+int Tune::want_channels(bool on) {
+    keep_voices_ = on;
+    voices_.clear();
+    impl_->builder.keep_voices(on ? CHANNEL_STEP : 0);
+    return on ? 3 * facts_.chips : 0;
 }
 
 std::size_t Tune::render(int rate, float* out, std::size_t frames) {
@@ -210,22 +235,60 @@ std::size_t Tune::render(int rate, float* out, std::size_t frames) {
     if (rate != rate_ && !start(song_, rate)) {
         return 0;  // the song starts again at the new rate
     }
-    Impl& i = *impl_;
-    i.mono.resize(frames);
-    std::size_t n = 0;
-    try {
-        n = i.engine.play(i.mono.data(), static_cast<uint_least32_t>(frames));
-    } catch (const std::exception&) {
+    const auto second = static_cast<unsigned long long>(rate);
+    const unsigned long long end = static_cast<unsigned long long>(song_seconds()) * second;
+    if (rendered_ >= end || silent_ >= SILENT_SECONDS * second) {
         return 0;
     }
-    n = std::min(n, frames);
+    // the engine takes no short pieces: what is rendered past the song's end is dropped
+    const std::size_t n = std::min<std::size_t>(run(frames), static_cast<std::size_t>(end - rendered_));
+    Impl& i = *impl_;
+    if (keep_voices_) {
+        i.builder.take_voices(n / CHANNEL_STEP, static_cast<std::size_t>(facts_.chips), voices_);
+    }
     for (std::size_t k = 0; k < n; ++k) {
         const float v = static_cast<float>(i.mono[k]) / 32768.0f;
         out[2 * k] = v;
         out[2 * k + 1] = v;
     }
+    if (n > 0) {
+        const auto [low, high] = std::minmax_element(i.mono.begin(), i.mono.begin() + static_cast<std::ptrdiff_t>(n));
+        silent_ = *high - *low < kSilence ? silent_ + n : 0;
+    }
     rendered_ += n;
     return n;
+}
+
+std::size_t Tune::run(std::size_t frames) {
+    Impl& i = *impl_;
+    i.mono.resize(frames);
+    try {
+        return std::min<std::size_t>(i.engine.play(i.mono.data(), static_cast<uint_least32_t>(frames)), frames);
+    } catch (const std::exception&) {
+        return 0;
+    }
+}
+
+double Tune::seek(double seconds, const std::function<bool()>& stop) {
+    const auto target = static_cast<unsigned long long>(std::clamp(seconds, 0.0, double(song_seconds())) * rate_);
+    if (target < rendered_ && !start(song_, rate_)) {
+        return position();
+    }
+    silent_ = 0;
+    const auto settle = static_cast<unsigned long long>(kSettleSeconds * rate_);
+    impl_->builder.skip(rendered_ + settle < target);
+    while (rendered_ + kSkipFrames <= target && !(stop && stop())) {
+        if (rendered_ + settle >= target) {
+            impl_->builder.skip(false);
+        }
+        const std::size_t n = run(kSkipFrames);
+        if (n == 0) {
+            break;
+        }
+        rendered_ += n;
+    }
+    impl_->builder.skip(false);
+    return position();
 }
 
 double Tune::position() const {

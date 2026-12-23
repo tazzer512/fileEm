@@ -37,7 +37,7 @@ public:
     ~ModulePlayer() override;
 
     /// Plays `source` from its start, paused; the player owns it now (its render thread uses it). `duration_ms`: its
-    /// length (0: it plays until stopped, like a SID tune).
+    /// length (0: not known).
     void open(std::unique_ptr<music::Source> source, qint64 duration_ms);
     /// Stops and forgets the module.
     void close();
@@ -71,11 +71,18 @@ public:
     /// The samples heard since the last call (stereo frames, interleaved, at RATE), for the visualiser.
     std::span<const float> take_heard();
 
+    /// Its channels apart (a module's tracks, a SID's voices): kept only while wanted. channels_heard: the newest
+    /// `samples` heard of each, at RATE / music::Source::CHANNEL_STEP; empty when the source can't give them.
+    void set_channels_wanted(bool on);
+    std::vector<std::vector<float>> channels_heard(std::size_t samples) const;
+
 signals:
     /// position() moved (while playing, a few times a second).
     void position_changed();
     /// Playing, paused or at the end.
     void state_changed();
+    /// It played to its end (after state_changed()).
+    void finished();
     /// Samples went out (while playing, every few milliseconds): take_heard() may have some.
     void ticked();
 
@@ -100,6 +107,7 @@ private:
     bool playing_ = false;
     bool at_end_ = false;
     bool muted_ = false;
+    bool channels_wanted_ = false;
     qint64 duration_ms_ = 0;
     bool can_seek_ = false;
     int songs_ = 1;

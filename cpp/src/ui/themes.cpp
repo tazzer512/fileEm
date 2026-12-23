@@ -96,10 +96,6 @@ void apply(bool use_dark) {
     apply(state().family, use_dark);
 }
 
-void toggle() {
-    apply(!state().dark);
-}
-
 QString resource(const std::string& name) {
     QFile f(QStringLiteral(":/themes/") + QString::fromStdString(name));
     if (!f.open(QIODevice::ReadOnly)) {

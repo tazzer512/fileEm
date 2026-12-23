@@ -185,7 +185,7 @@ TEST_CASE("every theme draws its scroll bars' handle in its own colour, on a cle
     ui::themes::apply(theme::Family::Classic, false);
 }
 
-TEST_CASE("the palette button and the light/dark button restyle the open windows and go into the session",
+TEST_CASE("the palette button's themes and modes restyle the open windows and go into the session",
           "[theme][ui]") {
     Fixture f;
     ui::MainWindow& w = f.start();
@@ -200,7 +200,8 @@ TEST_CASE("the palette button and the light/dark button restyle the open windows
     CHECK(own.styleSheet() == QStringLiteral("QLabel { margin: 3px; }"));
     CHECK(w.services().session->get("theme.name") == "windows");
 
-    w.toolbar_action(QStringLiteral("mode"))->trigger();
+    CHECK(w.toolbar_action(QStringLiteral("mode")) == nullptr);  // the menu has both modes: no button of their own
+    f.menu_item("theme-dark")->trigger();
     CHECK(ui::themes::dark());
     CHECK(ui::themes::family() == theme::Family::Windows);
     CHECK(w.palette().color(QPalette::Window) == window_color(theme::Family::Windows, true));
@@ -213,11 +214,11 @@ TEST_CASE("the palette button and the light/dark button restyle the open windows
     CHECK(ui::themes::applied_sheets().empty());
 }
 
-TEST_CASE("the palette menu marks the current theme, also after the light/dark button", "[theme][ui]") {
+TEST_CASE("the palette menu marks the current theme, also after another change of it", "[theme][ui]") {
     Fixture f;
     ui::MainWindow& w = f.start();
     ui::themes::apply(theme::Family::Adwaita, false);
-    w.toolbar_action(QStringLiteral("mode"))->trigger();
+    ui::themes::apply(true);
     w.theme_menu();
     CHECK(f.menu_item("theme-adwaita")->isChecked());
     CHECK(f.menu_item("theme-dark")->isChecked());
