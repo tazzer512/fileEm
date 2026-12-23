@@ -29,6 +29,7 @@ namespace fileem::ui::preview_load {
 /// What a load hands back: a picture, or the start of a text file; either may be missing.
 struct Loaded {
     QImage image;
+    QByteArray moving;     // a moving picture's file (`image` is its first frame)
     std::optional<preview::Text> text;
     img::info::Info info;  // pictures: the summary and the popup's rows
     QByteArray pdf;        // a PDF's bytes
@@ -69,6 +70,8 @@ struct EntryLoaded {
 inline constexpr std::size_t kMaxEntryBytes = 32u * 1024 * 1024;
 /// A picture in an archive is shown at most this many pixels wide or high.
 inline constexpr int kEntryPictureSide = 2048;
+/// The same for the preview picture a document or model carries.
+inline constexpr int kOwnPictureSide = 4096;
 /// Shows the bytes of the entry `entry` of `archive`, as `view`.
 EntryLoaded load_entry(const std::filesystem::path& archive, const std::string& entry, std::span<const std::uint8_t> data,
                        preview::ViewAs view, const std::stop_token& stop);

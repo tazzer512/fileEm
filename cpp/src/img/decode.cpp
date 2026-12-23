@@ -11,6 +11,7 @@
 #include "img/netpbm.h"
 #include "img/psd.h"
 #include "img/raw.h"
+#include "img/tga.h"
 
 namespace fileem::img {
 
@@ -85,6 +86,8 @@ std::optional<Image> decode_any(Source& source, std::string_view ext, int max_si
             return jpeg2000::read(source, max_side, stop, stats);
         case Format::Netpbm:
             return netpbm::read(source, max_side, stop);
+        case Format::Tga:
+            return tga::read(source, max_side, stop);
     }
     return std::nullopt;
 }
@@ -104,6 +107,8 @@ std::optional<Format> format_of(std::string_view extension) {
         return Format::Jpeg2000;
     if (netpbm::is_netpbm(ext))
         return Format::Netpbm;
+    if (tga::is_tga(ext))
+        return Format::Tga;
     return std::nullopt;
 }
 

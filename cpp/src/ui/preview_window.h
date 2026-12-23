@@ -117,6 +117,8 @@ private:
     void show_as(preview::ViewAs view);
     void show_entry_as(preview::ViewAs view);
     void stop_loading();
+    /// A folder: what is in it, counted in a job.
+    void summarise_folder(const FileEntry& folder, std::uint64_t gen);
     /// The rest of a long text, read piece by piece after its start shows and added as it comes.
     void read_next_piece(std::uint64_t gen);
     void show_info(const FileEntry& e, const std::string& reason);

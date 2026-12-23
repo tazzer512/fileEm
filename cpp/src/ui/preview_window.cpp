@@ -51,6 +51,7 @@
 #include "ui/spectrum_view.h"
 #include "ui/video_view.h"
 #include "ui/qt_text.h"
+#include "core/image_extensions.h"
 
 namespace fileem::ui {
 
@@ -542,7 +543,7 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
     const preview::Kind kind = preview_load::kind_for(e, view);
     kind_ = kind;
     if (kind == preview::Kind::Folder) {
-        pane_->show_message(qstr(e.name() + "\nFolder"));
+        summarise_folder(e, gen);
         return;
     }
     const bool video = kind == preview::Kind::Video;
@@ -630,11 +631,18 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
                 pane_->show_image(loaded.image);  // a document without text: the picture of its first page
                 pane_->set_info(qstr(loaded.info.summary), qt_rows(loaded.info));
                 pane_->set_save_possible(false, qstr(office_name(e.extension()) + " can't be saved turned"));
-            } else if (picture) {
+            } else if (picture && !loaded.text) {
                 if (loaded.image.isNull()) {
                     show_info(e, pv::no_picture_reason(kind));
                 } else {
-                    pane_->show_image(loaded.image);
+                    if (loaded.moving.isEmpty()) {
+                        pane_->show_image(loaded.image);
+                    } else {
+                        pane_->show_moving_image(loaded.image, loaded.moving);
+                    }
+                    if (image_ext::is_drawing(e.extension())) {
+                        pane_->set_view_as(view, true);  // it is text, too
+                    }
                     pane_->set_info(qstr(loaded.info.summary), qt_rows(loaded.info));
                     pane_->set_save_possible(img::can_save_rotation(e.extension()),
                                              QStringLiteral("Only JPEG, PNG and BMP pictures can be saved turned"));

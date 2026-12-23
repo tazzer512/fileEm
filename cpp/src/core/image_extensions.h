@@ -7,8 +7,16 @@
 
 namespace fileem::image_ext {
 
+/// A drawing: made of text, drawn at any size.
+inline bool is_drawing(std::string_view e) {
+    return e == "svg";
+}
 inline bool is_common(std::string_view e) {
-    return e == "png" || e == "jpg" || e == "jpeg" || e == "gif" || e == "bmp";
+    return e == "png" || e == "jpg" || e == "jpeg" || e == "gif" || e == "bmp" || e == "webp" || e == "tif" ||
+           e == "tiff" || e == "ico" || is_drawing(e);
+}
+inline bool is_tga(std::string_view e) {
+    return e == "tga";
 }
 inline bool is_psd(std::string_view e) {
     return e == "psd" || e == "psb";

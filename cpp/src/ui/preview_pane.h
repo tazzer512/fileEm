@@ -45,6 +45,7 @@ class RenderedView;
 
 class ImageCanvas;
 class ArchiveView;
+class MovingPicture;
 class TextHighlighter;
 class ModelView;
 class VideoView;
@@ -94,6 +95,10 @@ public:
     ArchiveView* archive_view() const { return archive_view_; }
     /// Shows a picture fitted to the pane (never enlarged).
     void show_image(const QImage& image);
+    /// The same for one that moves: `first` shows, then the frames of `file` (its bytes), with a pause button.
+    void show_moving_image(const QImage& first, const QByteArray& file);
+    /// (Also for tests.)
+    MovingPicture* moving() const { return moving_; }
     /// Shows text at the size the last text was read at.
     void show_text(const QString& text);
     /// A Markdown file's text: rendered (the default), or as text after the button. The choice is kept
@@ -359,6 +364,8 @@ private:
     void apply_zoom();
     void set_tools_enabled(bool on);
     void update_image_tools();
+    void update_moving_button();
+    void show_frame(const QImage& image);
     QToolButton* make_button(mdi::Name icon, const QString& tip, const QString& id);
 
     QLabel* title_ = nullptr;
@@ -368,6 +375,8 @@ private:
     QLabel* message_ = nullptr;
     QWidget* message_page_ = nullptr;   // the message and the buttons under it
     QWidget* message_offer_ = nullptr;
+    MovingPicture* moving_ = nullptr;
+    QToolButton* moving_button_ = nullptr;
     QToolButton* view_as_button_ = nullptr;
     preview::ViewAs view_as_ = preview::ViewAs::Auto;
     bool view_as_offered_ = false;

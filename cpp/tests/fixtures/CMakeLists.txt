@@ -1,6 +1,6 @@
 # Test file builders. fileem_fixtures has no Qt (fuzz seeds use it); fileem_fixtures_qt adds the
 # pictures that need a real encoder.
-add_library(fileem_fixtures STATIC fixtures.cpp)
+add_library(fileem_fixtures STATIC fixtures.cpp pictures.cpp)
 target_include_directories(fileem_fixtures PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 fileem_warnings(fileem_fixtures)
 

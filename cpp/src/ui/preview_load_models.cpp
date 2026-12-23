@@ -27,6 +27,7 @@
 #include "ops/archive_formats.h"
 #include "ops/zip_entries.h"
 #include "ui/dialogs.h"
+#include "img/qt_decoder.h"
 
 namespace fileem::ui::preview_load {
 
@@ -149,9 +150,8 @@ void load_model3d(const fs::path& path, bool gpu, const std::stop_token& stop, L
     }
     if (!best.empty()) {
         if (const auto bytes = ops::zip_entries::read(path, best, 32 * 1024 * 1024)) {
-            QImage thumb;
-            if (thumb.loadFromData(bytes->data(), static_cast<int>(bytes->size()))) {
-                out.image = thumb.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+            if (const QImage thumb = img::picture_of(*bytes, kOwnPictureSide); !thumb.isNull()) {
+                out.image = thumb;
                 out.info.summary = "The file's own preview picture";
             }
         }

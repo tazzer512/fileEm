@@ -30,7 +30,7 @@ const std::set<std::string_view>& text_extensions() {
         "ts",   "tsx",  "jsx", "java",     "kt",         "kts",       "groovy",     "gradle",   "scala", "py",   "rb",
         "go",   "rs",   "c",   "h",        "cpp",        "hpp",       "cc",         "cs",       "swift", "m",    "php",
         "pl",   "lua",  "sh",  "bash",     "zsh",        "fish",      "bat",        "cmd",      "ps1",   "sql",  "r",
-        "tex",  "srt",  "vtt", "diff",     "patch",      "gitignore", "dockerfile", "makefile", "svg",
+        "tex",  "srt",  "vtt", "diff",     "patch",      "gitignore", "dockerfile", "makefile",
         // ASP.NET and classic ASP
         "aspx", "ascx", "asax", "ashx", "asmx", "master", "cshtml", "vbhtml", "razor", "asp", "jsp", "vb"};
     return set;
@@ -51,7 +51,7 @@ bool valid_utf8(std::string_view s) {
 Kind kind_of(std::string_view e, bool directory) {
     if (directory)
         return Kind::Folder;
-    if (image_ext::is_common(e))
+    if (image_ext::is_common(e) || image_ext::is_tga(e))
         return Kind::Image;
     if (image_ext::is_psd(e))
         return Kind::Psd;

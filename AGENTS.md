@@ -142,7 +142,7 @@ Details in `CPP.md`.
   through `ops::rewrite_file` (temp sibling, flush, rename), in an I/O job. Videos play through `ui/video_view`
   (`QMediaPlayer` into a `QVideoSink`, frames drawn on the picture canvas, never `QVideoWidget`); a paused frame is saved with `ops::write_new_file` (never
   replaces a file); tests use
-  `fixtures::mjpeg_avi`, never video files. Qt Multimedia (FFmpeg plugin) and Qt Pdf (PDF previews: `QPdfView` over a `QPdfDocument` read from bytes the load job read, never from a path on the UI thread) are required: `aqt ... -m qtmultimedia qtpdf qtshadertools`.
+  `fixtures::mjpeg_avi`, never video files. Qt Multimedia (FFmpeg plugin) and Qt Pdf (PDF previews: `QPdfView` over a `QPdfDocument` read from bytes the load job read, never from a path on the UI thread) are required: `aqt ... -m qtmultimedia qtpdf qtshadertools qtimageformats`.
 - C++ search: `core/search_results` (texts, columns, order) + `ui/search_window` (one job per search whose listener
   queues results and posts one drain at a time; the window drops the run on stop, restart and destruction). Result
   commands call `MainWindow`'s owner-taking `rename` / `delete_paths` / `show_properties`. Tests hold a walk with
@@ -204,6 +204,9 @@ Details in `CPP.md`.
 - C++ music visuals: a new one is a `Visual` with three colour schemes (`ui/visuals`, or a class of its own like
   `ui/demo_scene`), it moves only by the music's step, never by a timer of its own. SID tunes: `img/sid_chip.cpp` is
   compiled with libsidplayfp (its inner headers), so a new libsidplayfp version means checking it against `residfp-emu`.
+- C++ pictures from inside another file (an archive, a document, a data address): `img::picture_of`, never
+  `QImage::fromData` or `loadFromData`: Qt goes by the content, and an SVG among them opens the files it names
+  (`core/svg_safe`).
 - C++ operation icons: `operation_icon(kind)` is the one place; a new kind of operation gets its icon there (a test goes
   through every kind).
 - C++ Tools menu: the toolbar's `tools` button holds helpers in windows of their own (`ui/base64_window`),

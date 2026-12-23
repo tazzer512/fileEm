@@ -48,7 +48,7 @@ const std::unordered_map<std::string, Category>& by_extension() {
             }
         };
         reg(Category::Image,
-            "jpg jpeg png gif bmp webp svg tif tiff ico heic heif raw cr2 cr3 nef nrw arw srf sr2 dng pef orf "
+            "jpg jpeg png gif bmp webp svg tif tiff ico tga heic heif raw cr2 cr3 nef nrw arw srf sr2 dng pef orf "
             "rw2 raf srw erf kdc dcr 3fr mef mos iiq rwl psd xcf avif jp2 j2k j2c jpc jpf jpx ppm pgm pbm pnm");
         reg(Category::Audio, "mp3 wav flac ogg oga m4a aac wma opus mid midi aiff");
         reg(Category::Audio, kModules);  // played as modules

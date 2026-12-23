@@ -1,5 +1,7 @@
 #include "ui/rendered_view.h"
 
+#include "img/qt_decoder.h"
+
 #include <QAbstractTextDocumentLayout>
 #include <QImage>
 #include <QPainter>
@@ -15,6 +17,8 @@ namespace fileem::ui {
 namespace {
 
 constexpr int kPlaceholderSide = 16;
+constexpr int kPictureSide = 4096;
+constexpr std::size_t kMostDrawn = 5000;
 
 /// The picture in a "data:" address; null when there is none.
 QImage embedded_picture(const QUrl& url) {
@@ -27,7 +31,11 @@ QImage embedded_picture(const QUrl& url) {
         return {};
     }
     const QByteArray data = QByteArray::fromPercentEncoding(all.mid(comma + 1));
-    return QImage::fromData(all.left(comma).trimmed().toLower().endsWith(";base64") ? QByteArray::fromBase64(data) : data);
+    const QByteArray bytes =
+        all.left(comma).trimmed().toLower().endsWith(";base64") ? QByteArray::fromBase64(data) : data;
+    // on the UI thread: drawings stay small
+    return img::picture_of({reinterpret_cast<const std::uint8_t*>(bytes.constData()), static_cast<std::size_t>(bytes.size())},
+                           kPictureSide, kMostDrawn);
 }
 
 /// Draws the pictures of a document in place of Qt's own handler, which opens a picture's address as a file when it has

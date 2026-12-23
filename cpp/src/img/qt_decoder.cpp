@@ -8,6 +8,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <exception>
+#include <string>
+#include <utility>
 
 namespace fileem::img {
 
@@ -67,14 +70,25 @@ int exif_of(QImageIOHandler::Transformations t) {
     return 1;
 }
 
+constexpr int kDrawingSide = 2048;  // a drawing's longer side, at most
+
 class QtDecoder final : public CommonDecoder {
 public:
+    explicit QtDecoder(std::size_t max_drawn = svg_safe::MAX_DRAWN) : max_drawn_(max_drawn) {}
+
     std::optional<CommonDecoded> decode(Source& source, int max_side) override {
         SourceDevice device(source);
         if (!device.open(QIODevice::ReadOnly)) {
             return std::nullopt;
         }
         QImageReader reader(&device);    // the format comes from the content, not from a name
+        const QByteArray format = reader.format();
+        if (format.startsWith("svg")) {
+            return draw(source, format, max_side);  // before anything else is asked: that would read the drawing
+        }
+        if (format == "ico" || format == "cur") {
+            biggest(reader);
+        }
         reader.setAutoTransform(false);  // img applies the orientation itself (and swaps full sizes)
         QSize size = reader.size();
         const QSize full = size;
@@ -95,6 +109,11 @@ public:
         if (qimage.isNull() || rgba_bytes(qimage.width(), qimage.height()) == 0) {
             return std::nullopt;
         }
+        return pixels_of(qimage, full, orientation);
+    }
+
+private:
+    static std::optional<CommonDecoded> pixels_of(QImage qimage, const QSize& full, int orientation) {
         qimage = qimage.convertToFormat(QImage::Format_RGBA8888);
         if (qimage.isNull()) {
             return std::nullopt;
@@ -115,6 +134,48 @@ public:
         out.orientation = orientation;
         return out;
     }
+
+    /// An icon file holds the same icon at several sizes: the biggest one.
+    static void biggest(QImageReader& reader) {
+        int best = 0;
+        qint64 most = 0;
+        for (int i = 0; i < std::min(reader.imageCount(), 64) && reader.jumpToImage(i); ++i) {
+            const QSize size = reader.size();
+            const qint64 pixels = static_cast<qint64>(size.width()) * size.height();
+            if (pixels > most) {
+                most = pixels;
+                best = i;
+            }
+        }
+        reader.jumpToImage(best);
+    }
+
+    /// A drawing has no pixels of its own: drawn as big as asked for, so it is sharp in a big window too.
+    std::optional<CommonDecoded> draw(Source& source, const QByteArray& format, int max_side) const {
+        if (format != "svg" || source.size() > svg_safe::MAX_BYTES) {
+            return std::nullopt;  // (a compressed one, svgz, could unpack to anything)
+        }
+        std::string text(static_cast<std::size_t>(source.size()), '\0');
+        source.read(0, text.size(), reinterpret_cast<std::uint8_t*>(text.data()));
+        const auto safe = svg_safe::prepare(text, max_drawn_);
+        if (!safe) {
+            return std::nullopt;
+        }
+        QByteArray bytes = QByteArray::fromStdString(*safe);
+        QBuffer buffer(&bytes);
+        buffer.open(QIODevice::ReadOnly);
+        QImageReader reader(&buffer, "svg");
+        const QSize size = reader.size();
+        if (size.isEmpty()) {
+            return std::nullopt;
+        }
+        const int side = max_side > 0 ? std::min(max_side, kDrawingSide) : kDrawingSide;
+        reader.setScaledSize(size.scaled(side, side, Qt::KeepAspectRatio).expandedTo(QSize(1, 1)));
+        const QImage image = reader.read();
+        return image.isNull() ? std::nullopt : pixels_of(image, size, 1);
+    }
+
+    std::size_t max_drawn_;
 };
 
 }  // namespace
@@ -123,6 +184,22 @@ std::shared_ptr<CommonDecoder> make_qt_decoder() {
     // Qt's own limit (256 MB by default) is raised to ours: the size check above is the real guard
     QImageReader::setAllocationLimit(static_cast<int>(MAX_DECODE_BYTES >> 20));
     return std::make_shared<QtDecoder>();
+}
+
+QImage picture_of(std::span<const std::uint8_t> bytes, int max_side, std::size_t max_drawn) {
+    try {
+        MemSource source(bytes);
+        const auto decoded = QtDecoder(max_drawn).decode(source, max_side);
+        if (!decoded) {
+            return {};
+        }
+        const Image fitted = fit(decoded->image, max_side);
+        const Image image = oriented(fitted, decoded->orientation);
+        return QImage(image.rgba.data(), image.width, image.height, image.width * 4, QImage::Format_RGBA8888)
+            .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    } catch (const std::exception&) {
+        return {};
+    }
 }
 
 void install_qt_decoder() {

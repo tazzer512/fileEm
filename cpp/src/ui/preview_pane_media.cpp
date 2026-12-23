@@ -7,6 +7,7 @@
 #include <QPdfView>
 #include <algorithm>
 #include <utility>
+#include <QTransform>
 
 #include "core/preview_lines.h"
 #include "core/preview_zoom.h"
@@ -17,6 +18,7 @@
 #include "ui/model_view.h"
 #include "ui/rendered_view.h"
 #include "ui/video_view.h"
+#include "ui/moving_picture.h"
 
 namespace fileem::ui {
 
@@ -155,6 +157,7 @@ void PreviewPane::release_model() {
 }
 
 void PreviewPane::stop_media() {
+    moving_->stop();
     if (video_->is_open()) {
         video_->close();
     }
@@ -267,6 +270,25 @@ void PreviewPane::apply_zoom() {
         f.setPointSizeF(pv::TEXT_POINTS * zoom_);
         text_->setFont(f);
     }
+}
+
+// ---- a moving picture ----
+
+void PreviewPane::show_moving_image(const QImage& first, const QByteArray& file) {
+    show_image(first);
+    if (jobs_ != nullptr) {
+        moving_->start(*jobs_, file, first.size());
+    }
+    update_image_tools();
+}
+
+void PreviewPane::show_frame(const QImage& image) {
+    if (content_ != Content::Image) {
+        return;
+    }
+    original_ = image;
+    image_ = rotation_ == 0 ? original_ : original_.transformed(QTransform().rotate(90.0 * rotation_));
+    canvas_->set_image(image_);
 }
 
 }  // namespace fileem::ui

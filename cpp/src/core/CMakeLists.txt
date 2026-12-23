@@ -28,7 +28,9 @@ add_library(fileem_core STATIC
     mesh_files.cpp
     model3mf.cpp
     orbit_camera.cpp
+    folder_summary.cpp
     measure.cpp
+    svg_safe.cpp
     nav_history.cpp
     natural_order.cpp
     os.cpp

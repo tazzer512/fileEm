@@ -20,15 +20,15 @@ signed with a Developer ID.
   `cmake/Libsidplayfp.cmake`, the same way, for C64 SID tunes) are fetched by CMake at pinned tags (needs network and git on the first configure; no system zlib, bzip2,
   minizip, libarchive or liblzma headers are used). libarchive's configure checks add about 3 minutes to a first configure.
 - **Qt without sudo** (Linux): `pip install aqtinstall`, then
-  `aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtmultimedia qtpdf qtshadertools -O ~/Qt` (to add the modules to
-  an existing install: `-m qtmultimedia qtpdf qtshadertools --noarchives`). CMake finds
+  `aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtmultimedia qtpdf qtshadertools qtimageformats -O ~/Qt` (to add the modules to
+  an existing install: `-m qtmultimedia qtpdf qtshadertools qtimageformats --noarchives`). CMake finds
   `~/Qt/6.8.*/gcc_64` by itself; otherwise set `QT_ROOT` (or `QT_ROOT_DIR`, which
   `install-qt-action` sets) or `CMAKE_PREFIX_PATH`.
 - **vcpkg instead** (`-DFILEEM_SYSTEM_QT=OFF`, with `CMAKE_TOOLCHAIN_FILE` of vcpkg): `vcpkg.json`
   lists the planned dependencies (qtbase, catch2, minizip-ng, openjpeg, zlib-ng). Building qtbase
   from source takes long without a binary cache, so CI uses the official Qt binaries.
 - macOS (Apple Silicon, macOS 13.3+: floating-point `std::to_chars` needs it): Xcode's command line tools, `brew install cmake ninja`, and Qt through aqtinstall:
-  `aqt install-qt mac desktop 6.8.3 clang_64 -m qtmultimedia qtpdf qtshadertools -O ~/Qt` (CMake finds `~/Qt/6.8.*/macos`).
+  `aqt install-qt mac desktop 6.8.3 clang_64 -m qtmultimedia qtpdf qtshadertools qtimageformats -O ~/Qt` (CMake finds `~/Qt/6.8.*/macos`).
 - Linux, running the app: Qt's own libraries come with the aqtinstall download; the system needs
   `libxkbcommon`, `libfontconfig`, `libegl1`/`libgl1`.
 
@@ -297,6 +297,8 @@ tool's, none is built), because xz refuses it under `-fsanitize`, which had brok
 PowerPoint or Excel package (the input split at NUL bytes into the parts the reader asks for) or the archive tree's
 text): it found one bug, fixed with a regression test in `office_docs_test` — a sheet cell closed after its row wrote
 through the row that had ended (a null map); then 1,816,815 runs in 300 s, nothing more.
+`fuzz_tga` and `fuzz_svg` (2026-12-23, 300 s each): TGA 3,620,033 runs, clean; SVG found markup that hid a link from
+the check (fixed, `svg_safe_test`), then 3,952,415 runs, clean. A survey of 3,000 SVGs found on a system: all accepted.
 `fuzz_preview_files` (2026-12-22; the first byte picks compiled classes, STL, OBJ, Pages or Numbers messages, `index.xml`
 or a file as text and raw) ran 98,813 inputs in two processes of 75 seconds: no findings.
 
@@ -601,6 +603,20 @@ Showing the window hands the activation back to the main window and keys pressed
   needs (it also pulls in Qt Quick and QML: the Linux dist folder grows to about 112 MB); macdeployqt adds them on
   macOS. Tests play a Motion-JPEG AVI that `fixtures::mjpeg_avi` writes (one colour per frame), so no video files and
   no encoder are needed.
+- **More pictures (2026-12-23)**: WebP, TIFF and ICO (its biggest size) decode through Qt's plugins
+  (`image_ext::is_common`; aqt module `qtimageformats`), TGA through `img/tga`, as previews and thumbnails. **SVG** is a picture too, drawn as big
+  as the preview wants it (at most 2048 pixels); "Show as…" gives its text, and one that can't be drawn shows its text.
+  Before anything draws it, `core/svg_safe` blanks links to other files (Qt opens them: a pipe would hang the job) and
+  refuses drawings that nest, repeat or use themselves too much. It reads the markup as strictly as it judges it:
+  style sheet instructions are blanked (Qt opens those too), and malformed tags, attribute defaults in a DOCTYPE and
+  unusual encodings are refused, so a link can't hide in what two readers see differently. Qt tells pictures by their content, so a drawing can hide
+  behind any name: bytes from archives and documents go through `img::picture_of`, never `QImage::fromData`.
+  **Moving GIF and WebP** pictures play (`img/animation`, `ui/moving_picture`): frames are decoded in jobs a few ahead
+  (at most about 48 MB), shown at the picture's own pace while the pane is seen; `preview-moving` pauses.
+  Tests: `picture_formats_test`, `svg_safe_test`, `preview_pictures_test`.
+- **Folders (2026-12-23)**: the preview counts a folder in a job (`core/folder_summary`): the files and folders in it, the
+  size of everything, the eight largest files; links aren't followed, it reports as it goes and stops after a million
+  items or 30 seconds.
 - **Music (asked for 2026-12-10)**: the Audio category but MIDI (`mp3 flac ogg oga opus wav m4a aac wma
   aiff`) is `preview::Kind::Audio`, played by `ui/audio_view` (a page of the pane's stack, `PreviewPane::Content::Audio`):
   `QMediaPlayer` as for videos, opened paused. It shows the cover picture (if the file has one), the title

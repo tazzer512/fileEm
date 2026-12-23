@@ -155,4 +155,13 @@ Bytes psd_jpeg_thumbnail(const Bytes& jpeg);
 /// A Netpbm file: the text header, then the pixel bytes.
 Bytes netpbm(const std::string& header, const Bytes& pixels = {});
 
+// ---- pictures (pictures.cpp) ----
+/// A GIF of w x h: a frame of one colour (0xRRGGBB) for each of `colours`, shown `hundredths` of a second each; it starts
+/// over `again` times (0: always, -1: it doesn't say, so it plays once).
+Bytes gif(int w, int h, const std::vector<std::uint32_t>& colours, int hundredths, int again = 0);
+/// A Targa picture of one colour (0xRRGGBB): its lower half black, stored from the bottom up, plain or run-length packed.
+Bytes tga(int w, int h, std::uint32_t colour, bool packed);
+/// An icon file that holds the given PNG pictures (their sizes are `sides`).
+Bytes ico(const std::vector<std::pair<int, Bytes>>& pngs);
+
 }  // namespace fileem::fixtures

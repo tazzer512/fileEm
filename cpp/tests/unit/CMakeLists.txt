@@ -57,6 +57,10 @@ add_executable(fileem_unit_tests
     tracker_test.cpp
     sid_test.cpp
     visuals_test.cpp
+    svg_safe_test.cpp
+    folder_summary_test.cpp
+    picture_formats_test.cpp
+    preview_pictures_test.cpp
     search_history_test.cpp
     recent_files_test.cpp
     search_results_test.cpp

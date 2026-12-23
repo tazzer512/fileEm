@@ -89,6 +89,11 @@ int main(int argc, char** argv) {
     put(out / "tracker", "a.mod", protracker_mod("seed", 8));
     put(out / "tracker", "a.med", octamed_mmd0(8));
     put(out / "sid", "a.sid", psid("seed", "fuzz", "2026", 2));
+    put(out / "tga", "plain.tga", tga(6, 4, 0xc83c14, false));
+    put(out / "tga", "packed.tga", tga(200, 4, 0xc83c14, true));
+    put(out / "tga", "palette.tga", {0, 1, 1, 0, 0, 2, 0, 24, 0, 0, 0, 0, 2, 0, 1, 0, 8, 0x30, 0, 0, 255, 255, 0, 0, 0, 1});
+    put(out / "svg", "a.svg", text("<!DOCTYPE svg [<!ENTITY n \"x\">]><svg><style>.a{fill:url(#p)}</style><pattern id=\"p\"><rect/>"
+                                   "</pattern><use href=\"#p\"/><image xlink:href=\"a.png\" fill='url(#p)'/></svg>"));
     put(out / "netpbm", "a.ppm", netpbm("P6\n2 1\n255\n", {255, 0, 0, 0, 0, 255}));
     put(out / "netpbm", "t.ppm", text("P3\n# made by hand\n2 1\n255\n255 0 0  0 0 255\n"));
     put(out / "netpbm", "g16.pgm", netpbm("P5\n2 1\n65535\n", {0xc8, 0xc8, 0, 0}));

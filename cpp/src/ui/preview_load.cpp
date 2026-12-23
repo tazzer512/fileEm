@@ -45,6 +45,9 @@
 #include "ops/archive_listing.h"
 #include "ops/zip_entries.h"
 #include "ui/dialogs.h"
+#include "core/image_extensions.h"
+#include "img/animation.h"
+#include "img/qt_decoder.h"
 
 namespace fileem::ui::preview_load {
 
@@ -193,9 +196,8 @@ void load_iwork(const fs::path& path, bool numbers, const std::stop_token& stop,
         return;
     }
     if (!result.picture.empty()) {
-        QImage image;
-        if (image.loadFromData(result.picture.data(), static_cast<int>(result.picture.size()))) {
-            out.image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        if (const QImage image = img::picture_of(result.picture, kOwnPictureSide); !image.isNull()) {
+            out.image = image;
             out.info.summary = "The file's own preview picture";
             return;
         }
@@ -266,6 +268,15 @@ void load_picture(const Request& r, const std::stop_token& stop, Loaded& out) {
                           QImage::Format_RGBA8888);
         out.image = view.convertToFormat(QImage::Format_ARGB32_Premultiplied);
         out.info = img::info::describe(e, decoded->full_width, decoded->full_height, head_of(path));
+        const std::string ext = e.extension();
+        if ((ext == "gif" || ext == "webp") && img::max_file_size(img::Format::Common) >= static_cast<std::uint64_t>(e.size())) {
+            const auto bytes = read_whole(path, static_cast<std::size_t>(img::max_file_size(img::Format::Common)), stop);
+            if (bytes && img::Animation::moves(*bytes)) {
+                out.moving = *bytes;
+            }
+        }
+    } else if (image_ext::is_drawing(e.extension())) {
+        out.text = preview::read_text(path, preview::MAX_TEXT_BYTES);  // it can't be drawn: its text
     }
 }
 
@@ -424,13 +435,8 @@ EntryLoaded load_entry(const fs::path& archive, const std::string& entry, std::s
     }
     const bool automatic = view == preview::ViewAs::Auto;
     if (automatic && preview::kind_of(extension, false) == preview::Kind::Image) {
-        QImage image;
-        if (image.loadFromData(data.data(), static_cast<int>(data.size()))) {
-            if (image.width() > kEntryPictureSide || image.height() > kEntryPictureSide) {
-                image = image.scaled(kEntryPictureSide, kEntryPictureSide, Qt::KeepAspectRatio,
-                                     Qt::SmoothTransformation);
-            }
-            out.image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        if (const QImage image = img::picture_of(data, kEntryPictureSide); !image.isNull()) {
+            out.image = image;
             return out;
         }
     }

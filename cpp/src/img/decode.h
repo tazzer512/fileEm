@@ -14,7 +14,7 @@
 namespace fileem::img {
 
 /// The kinds of image files, by who decodes them.
-enum class Format { Common, Psd, Raw, Jpeg2000, Netpbm };
+enum class Format { Common, Psd, Raw, Jpeg2000, Netpbm, Tga };
 
 /// The format of a file with this extension (any case), if it is an image we decode.
 std::optional<Format> format_of(std::string_view extension);

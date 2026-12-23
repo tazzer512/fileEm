@@ -14,6 +14,9 @@ add_library(fileem_ui STATIC
     preview_pane.cpp
     preview_pane_media.cpp
     preview_pane_text.cpp
+    preview_pane_tools.cpp
+    moving_picture.cpp
+    preview_window_folder.cpp
     media_player.cpp
     rendered_view.cpp
     video_view.cpp
