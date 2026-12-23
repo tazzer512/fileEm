@@ -194,7 +194,7 @@ HangLog::HangLog(std::filesystem::path file, milliseconds after) : state_(std::m
     struct sigaction action {};
     action.sa_handler = take_stack;
     action.sa_flags = SA_RESTART;  // whatever it interrupts goes on
-    ::sigemptyset(&action.sa_mask);
+    sigemptyset(&action.sa_mask);  // no "::": a macro in Apple's headers
     ::sigaction(kSignal, &action, nullptr);
 
     beat_.setInterval(std::max(milliseconds(10), after / 3));
