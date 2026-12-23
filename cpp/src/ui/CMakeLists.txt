@@ -28,6 +28,7 @@ add_library(fileem_ui STATIC
     preview_load_models.cpp
     spectrum_view.cpp
     visuals.cpp
+    dancer.cpp
     demo_scene.cpp
     properties_window.cpp
     search_window.cpp

@@ -626,8 +626,10 @@ Showing the window hands the activation back to the main window and keys pressed
   `QAudioBufferOutput` (Qt 6.8), are mixed to mono into a 2048-frame window, Hann-windowed and FFT'd into 32 bands spaced
   on a log scale from 40 Hz to 16 kHz on a 60 dB scale; bars jump up and fall back, peak caps hold 0.6 s. Its timer
   runs only while it is shown and something moves; turned off it is hidden and analyses nothing. The button goes through
-  the **visuals** (asked for 2026-12-23; `ui/visuals`: bars, a wave for every channel, coloured levels with red at the
-  top; `ui/demo_scene`: an Amiga-style scene with a dancer, drawn 180 lines high and enlarged, moved only by the music)
+  the **visuals** (asked for 2026-12-23; `ui/visuals`: bars coloured by height from green to red, a wave for every
+  channel, coloured levels in blocks; `ui/demo_scene`: an Amiga-style scene, drawn 240 lines high and enlarged, moved
+  only by the music: five shots of eight beats that fade into each other, with a dancer in silhouette, `ui/dancer`, our
+  own figure with a pose for each of 16 beats, legs worked out from where the feet stand, and hair that trails)
   and off; a click in the picture goes to the visual's next colour scheme (three each). Session: `preview.visual`,
   `preview.colours.<visual>` (`preview.visualiser` is read from before). The waves are the speakers' (`push`), or the
   channels `ModulePlayer::channels_heard` gives, kept only while the waves show: a SID's three voices worked out from

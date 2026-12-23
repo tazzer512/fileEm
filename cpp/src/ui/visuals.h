@@ -31,6 +31,7 @@ struct Wave {
     std::vector<float> samples;
 };
 
+/// Whole bars in a gradient by height, in the same colours as the levels: green at the foot to red at the top at first.
 void paint_bars(QPainter& p, const QRectF& area, const spectrum::Analyzer& a, const QPalette& palette, int colours);
 /// The bars in small blocks, coloured by height: in the first scheme red at the very top, then orange, yellow and green.
 void paint_levels(QPainter& p, const QRectF& area, const spectrum::Analyzer& a, int colours);

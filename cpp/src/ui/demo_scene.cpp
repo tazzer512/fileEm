@@ -2,93 +2,54 @@
 
 #include <QFont>
 #include <QFontMetrics>
-#include <QLineF>
-#include <QPainterPath>
-#include <QPolygonF>
+#include <QLinearGradient>
+#include <QTransform>
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 
+#include "ui/dancer.h"
 #include "ui/visuals.h"
 
 namespace fileem::ui {
 
 namespace {
 
-constexpr int kHeight = 180;  // the scene's own pixels
+constexpr int kHeight = 240;  // the scene's own pixels
 constexpr double kPi = 3.14159265358979323846;
 
 struct Scheme {
-    QRgb sky_top, sky_bottom;
-    std::array<QRgb, 3> copper;
-    QRgb floor, cube, text_top, text_bottom, body, edge;
+    QRgb pale, bright, deep, hot, cool, ink;
 };
 constexpr std::array<Scheme, visuals::COLOURS> kSchemes{{
-    // a sunset
-    {0xff14062e, 0xff5a1650, {0xffff7a1a, 0xffe0286a, 0xffffc83a}, 0xffff5a8a, 0xffffd070, 0xfffff2a0, 0xffff6a20, 0xff0a0416, 0xffffb060},
-    // the Workbench's blue
-    {0xff020a2c, 0xff0a3a7a, {0xff2a80ff, 0xff20c8e8, 0xffd8f0ff}, 0xff40a0ff, 0xffff9030, 0xffffffff, 0xff40b0ff, 0xff020818, 0xff80e0ff},
-    // acid
-    {0xff04140a, 0xff1a3a10, {0xff30e050, 0xffd030e0, 0xffe8f040}, 0xff50ff70, 0xfff050ff, 0xfff0ff90, 0xff30d050, 0xff040c06, 0xffc0ff60},
-}};
-
-/// The dancer's joints: degrees from hanging down, outwards or to the right; `sway` and `lift` in parts of the height.
-struct Pose {
-    double sway, lift, lean, head;
-    double left_arm, left_hand, right_arm, right_hand;
-    double left_leg, left_foot, right_leg, right_foot;
-};
-constexpr std::array<Pose, 8> kPoses{{
-    {-0.04, 0.00, 6, -8, -150, -175, 60, 130, -8, -2, 20, 4},     // left arm up, hip to the left
-    {0.00, 0.03, 0, 0, -120, -190, 120, 190, -6, -6, 6, 6},       // both up, on the toes
-    {0.04, 0.00, -6, 8, -60, -130, 150, 175, -20, -4, 8, 2},      // the other way round
-    {0.00, 0.03, 0, 0, -80, -20, 80, 20, -10, 2, 10, -2},         // hands to the hips
-    {-0.05, -0.02, 10, -10, -95, -90, 95, 90, -26, 6, 14, -10},   // a step to the left, arms wide
-    {0.00, 0.03, -4, 6, -165, -150, 165, 150, -4, -4, 30, -30},   // a knee up, hands together overhead
-    {0.05, -0.02, -10, 10, -95, -90, 95, 90, -14, 10, 26, -6},    // a step to the right
-    {0.00, 0.03, 4, -6, -40, -140, 40, 140, -30, 30, 4, 4},       // the other knee
+    {0xffd6d9d6, 0xffc6e01c, 0xff1a1048, 0xffff3c8c, 0xff28b4e6, 0xff141218},  // lime and night blue
+    {0xffdfe4f4, 0xff2c9cff, 0xff34082e, 0xffffae1e, 0xffe83a5a, 0xff0c0e1a},  // sky and amber
+    {0xfff6e4d4, 0xffff6428, 0xff06302e, 0xff28dcb4, 0xffffd23c, 0xff180e0a},  // orange and sea green
 }};
 
 double mix(double a, double b, double t) {
     return a + (b - a) * t;
 }
 
-Pose between(const Pose& a, const Pose& b, double t) {
-    return {mix(a.sway, b.sway, t),           mix(a.lift, b.lift, t),           mix(a.lean, b.lean, t),
-            mix(a.head, b.head, t),           mix(a.left_arm, b.left_arm, t),   mix(a.left_hand, b.left_hand, t),
-            mix(a.right_arm, b.right_arm, t), mix(a.right_hand, b.right_hand, t), mix(a.left_leg, b.left_leg, t),
-            mix(a.left_foot, b.left_foot, t), mix(a.right_leg, b.right_leg, t), mix(a.right_foot, b.right_foot, t)};
-}
-
-/// `length` from `from`, `degrees` from straight down (to the right when positive).
-QPointF reach(const QPointF& from, double length, double degrees) {
-    const double r = degrees * kPi / 180;
-    return from + QPointF(std::sin(r) * length, std::cos(r) * length);
+QColor blend(const QColor& a, const QColor& b, double t) {
+    t = std::clamp(t, 0.0, 1.0);
+    return QColor(static_cast<int>(mix(a.red(), b.red(), t)), static_cast<int>(mix(a.green(), b.green(), t)),
+                  static_cast<int>(mix(a.blue(), b.blue(), t)));
 }
 
 }  // namespace
 
-DemoScene::DemoScene() {
-    std::uint32_t seed = 1987;
-    const auto next = [&seed] {
-        seed = seed * 1664525u + 1013904223u;
-        return (seed >> 8) / 16777216.0;
-    };
-    for (Star& s : stars_) {
-        s = {next(), next(), 0.03 + 0.12 * next()};
-    }
-}
-
 void DemoScene::step(double seconds, std::span<const float> levels) {
     seconds = std::clamp(seconds, 0.0, 0.25);
-    levels_.assign(levels.begin(), levels.end());
     time_ += seconds;
     since_beat_ += seconds;
     // a beat: the bass well above what it was lately
-    const std::size_t low = std::max<std::size_t>(1, levels_.size() / 5);
+    const std::size_t low = std::max<std::size_t>(1, levels.size() / 5);
     double bass = 0;
-    for (std::size_t i = 0; i < low && i < levels_.size(); ++i) {
-        bass += static_cast<double>(levels_[i]);
+    for (std::size_t i = 0; i < low && i < levels.size(); ++i) {
+        bass += static_cast<double>(levels[i]);
     }
     bass /= static_cast<double>(low);
     const bool rises = bass > bass_ + 0.04 && bass > usual_bass_ * 1.12;
@@ -101,12 +62,6 @@ void DemoScene::step(double seconds, std::span<const float> levels) {
         beat_ = 1;
     }
     dance_ += seconds / beat_length_;
-    for (Star& s : stars_) {
-        s.x -= s.speed * seconds;
-        if (s.x < 0) {
-            s.x += 1;
-        }
-    }
 }
 
 void DemoScene::paint(QPainter& p, const QRect& area, const QString& title, int colours) {
@@ -127,188 +82,159 @@ void DemoScene::paint(QPainter& p, const QRect& area, const QString& title, int 
 
 void DemoScene::draw(QPainter& p, int width, const QString& title, int colours) {
     const Scheme& c = kSchemes.at(static_cast<std::size_t>(std::clamp(colours, 0, visuals::COLOURS - 1)));
-    const int floor = 132;
-    QLinearGradient sky(0, 0, 0, floor);
-    sky.setColorAt(0, QColor(c.sky_top));
-    sky.setColorAt(1, QColor(c.sky_bottom).lighter(100 + static_cast<int>(60 * beat_)));
-    p.fillRect(0, 0, width, floor, sky);
-    for (const Star& s : stars_) {
-        const int light = static_cast<int>(90 + 1300 * (s.speed - 0.03));
-        p.fillRect(static_cast<int>(s.x * width), static_cast<int>(s.y * floor), s.speed > 0.1 ? 2 : 1, 1,
-                   QColor(std::min(255, light), std::min(255, light), std::min(255, light + 30)));
-    }
-    // copper bars, weaving
-    for (int bar = 0; bar < 6; ++bar) {
-        const double y = 46 + 30 * std::sin(time_ * 1.7 + bar * 0.55) + 8 * std::sin(time_ * 3.1 + bar);
-        const QColor colour(c.copper.at(static_cast<std::size_t>(bar) % c.copper.size()));
-        for (int line = -5; line <= 5; ++line) {
-            QColor shade = colour.lighter(170 - 26 * std::abs(line)).darker(100 + 14 * std::abs(line));
-            shade.setAlpha(230 - 26 * std::abs(line));
-            p.fillRect(0, static_cast<int>(y) + line, width, 1, shade);
-        }
-    }
-    // the floor: lines that run towards the viewer
-    p.fillRect(0, floor, width, kHeight - floor, QColor(c.sky_top).darker(140));
-    QColor grid(c.floor);
-    for (int i = 0; i < 9; ++i) {
-        const double depth = (i + 1 - std::fmod(time_ * 1.5, 1.0)) / 9;
-        grid.setAlpha(40 + static_cast<int>(120 * (1 - depth)));
-        p.fillRect(0, floor + static_cast<int>((kHeight - floor) * std::pow(1 - depth, 2.2)), width, 1, grid);
-    }
-    grid.setAlpha(110);
-    p.setPen(grid);
-    for (int i = -10; i <= 10; ++i) {
-        p.drawLine(QPointF(width / 2.0 + i * width / 26.0, floor), QPointF(width / 2.0 + i * width / 5.0, kHeight));
-    }
-    // ProTracker's level bars: green at the foot, then yellow, red at the top
-    const int columns = std::clamp(width / 14, 6, 32);
-    for (int i = 0; i < columns && !levels_.empty(); ++i) {
-        const double level = std::clamp(static_cast<double>(levels_[static_cast<std::size_t>(i) * levels_.size() /
-                                                                    static_cast<std::size_t>(columns)]), 0.0, 1.0);
-        const int x = i * width / columns + 2;
-        const int bar = std::max(3, width / columns - 4);
-        for (int y = 0; y < static_cast<int>(level * 62); y += 2) {
-            p.fillRect(x, floor - 2 - y, bar, 1, visuals::level_colour(y / 60.0, 0));
-        }
-    }
+    const QColor pale(c.pale), bright(c.bright), deep(c.deep), hot(c.hot), cool(c.cool), ink(c.ink);
+    const double into = std::fmod(dance_, SHOT_BEATS) / SHOT_BEATS;  // the shot, 0 to 1
+    const double middle = width / 2.0;
+    const QRect all(0, 0, width, kHeight);
+    QColor word = ink;
     p.setRenderHint(QPainter::Antialiasing, false);
-    if (width >= 200) {
-        draw_cube(p, width * 0.17, 60, 21 + 7 * beat_, QColor(c.cube));
-        draw_cube(p, width * 0.83, 60, 21 + 7 * beat_, QColor(c.cube));
-    }
-    // a light behind the dancer, brighter at the beat
-    QRadialGradient light(width / 2.0, 84, 78);
-    QColor glow(c.edge);
-    glow.setAlpha(70 + static_cast<int>(110 * beat_));
-    light.setColorAt(0, glow);
-    glow.setAlpha(0);
-    light.setColorAt(1, glow);
-    p.fillRect(QRectF(width / 2.0 - 78, 6, 156, 156), light);
-    draw_dancer(p, width / 2.0, floor + 14, 116, QColor(c.body), QColor(c.edge));
-    draw_text(p, width, title, QColor(c.text_top), QColor(c.text_bottom));
-}
-
-void DemoScene::draw_dancer(QPainter& p, double x, double floor, double height, const QColor& body,
-                            const QColor& edge) const {
-    const auto step = static_cast<std::size_t>(dance_);
-    double t = dance_ - std::floor(dance_);
-    t = t * t * (3 - 2 * t);  // she arrives at a pose at the beat and rests in it for a moment
-    const Pose pose = between(kPoses[step % kPoses.size()], kPoses[(step + 1) % kPoses.size()], t);
-
-    const double leg = height * 0.245;
-    const double arm = height * 0.165;
-    const QPointF hip(x + pose.sway * height, floor - 2 * leg + 2 - pose.lift * height);
-    const QPointF neck = reach(hip, height * 0.29, 180 - pose.lean);
-    const QPointF head = reach(neck, height * 0.105, 180 - pose.lean - pose.head);
-    const QPointF left_shoulder = neck + QPointF(-height * 0.065, height * 0.03);
-    const QPointF right_shoulder = neck + QPointF(height * 0.065, height * 0.03);
-    const QPointF left_elbow = reach(left_shoulder, arm, pose.left_arm);
-    const QPointF right_elbow = reach(right_shoulder, arm, pose.right_arm);
-    const QPointF left_hand = reach(left_elbow, arm, pose.left_hand);
-    const QPointF right_hand = reach(right_elbow, arm, pose.right_hand);
-    const QPointF left_hip = hip + QPointF(-height * 0.035, 0);
-    const QPointF right_hip = hip + QPointF(height * 0.035, 0);
-    const QPointF left_knee = reach(left_hip, leg, pose.left_leg);
-    const QPointF right_knee = reach(right_hip, leg, pose.right_leg);
-    const QPointF left_foot = reach(left_knee, leg, pose.left_foot);
-    const QPointF right_foot = reach(right_knee, leg, pose.right_foot);
-
-    // the dress: a fitted top and a wide skirt to the knees that swings after the hips
-    const double swing = std::sin(dance_ * kPi) * height * 0.05 - pose.sway * height * 0.8;
-    QPainterPath dress(left_shoulder + QPointF(1, -1));
-    dress.lineTo(right_shoulder + QPointF(-1, -1));
-    dress.quadTo(mix(neck.x(), hip.x(), 0.6) + height * 0.02, mix(neck.y(), hip.y(), 0.55), hip.x() + height * 0.06, hip.y() - 3);
-    dress.quadTo(hip.x() + height * 0.12 + swing, hip.y() + height * 0.08, hip.x() + height * 0.19 + swing, hip.y() + height * 0.21);
-    dress.quadTo(hip.x() + swing, hip.y() + height * 0.26, hip.x() - height * 0.19 + swing, hip.y() + height * 0.21);
-    dress.quadTo(hip.x() - height * 0.12 + swing, hip.y() + height * 0.08, hip.x() - height * 0.06, hip.y() - 3);
-    dress.quadTo(mix(neck.x(), hip.x(), 0.6) - height * 0.02, mix(neck.y(), hip.y(), 0.55), left_shoulder.x() + 1, left_shoulder.y() - 1);
-    // her hair, tied up, flies the other way
-    const double fly = std::sin(dance_ * kPi - 0.9) * height * 0.09;
-    QPainterPath hair(head + QPointF(0, -height * 0.045));
-    hair.quadTo(head.x() + fly * 1.4, head.y() - height * 0.05, head.x() + fly * 1.9, head.y() + height * 0.1);
-
-    p.setRenderHint(QPainter::Antialiasing, true);
-    // twice: a little bigger in the edge's colour, then the silhouette
-    for (const bool outline : {true, false}) {
-        const double more = outline ? 2.4 : 0;
-        const QColor& colour = outline ? edge : body;
-        const auto limb = [&](const QPointF& a, const QPointF& b, double thick) {
-            p.setPen(QPen(colour, thick + more, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-            p.drawLine(a, b);
-        };
-        limb(left_hip, left_knee, height * 0.05);
-        limb(left_knee, left_foot, height * 0.036);
-        limb(right_hip, right_knee, height * 0.05);
-        limb(right_knee, right_foot, height * 0.036);
-        limb(left_foot, left_foot + QPointF(-height * 0.045, 1), height * 0.03);
-        limb(right_foot, right_foot + QPointF(height * 0.045, 1), height * 0.03);
-        limb(left_shoulder, left_elbow, height * 0.034);
-        limb(left_elbow, left_hand, height * 0.027);
-        limb(right_shoulder, right_elbow, height * 0.034);
-        limb(right_elbow, right_hand, height * 0.027);
-        limb(neck, head, height * 0.034);
-        p.setPen(QPen(colour, height * 0.04 + more, Qt::SolidLine, Qt::RoundCap));
-        p.setBrush(Qt::NoBrush);
-        p.drawPath(hair);
-        p.setPen(QPen(colour, std::max(0.1, more)));
-        p.setBrush(colour);
-        p.drawEllipse(head, height * 0.05, height * 0.06);
-        p.drawPath(dress);
-    }
-    p.setBrush(Qt::NoBrush);
-    p.setRenderHint(QPainter::Antialiasing, false);
-}
-
-void DemoScene::draw_cube(QPainter& p, double x, double y, double size, const QColor& colour) const {
-    std::array<QPointF, 8> corners;
-    const double a = time_ * 1.1;
-    const double b = time_ * 0.7;
-    for (std::size_t i = 0; i < corners.size(); ++i) {
-        const double cx = (i & 1) != 0 ? 1 : -1;
-        const double cy = (i & 2) != 0 ? 1 : -1;
-        const double cz = (i & 4) != 0 ? 1 : -1;
-        const double x1 = cx * std::cos(a) - cz * std::sin(a);
-        const double z1 = cx * std::sin(a) + cz * std::cos(a);
-        const double y1 = cy * std::cos(b) - z1 * std::sin(b);
-        const double z2 = cy * std::sin(b) + z1 * std::cos(b);
-        const double near = 4 / (4 + z2);
-        corners[i] = QPointF(x + x1 * size * near * 0.7, y + y1 * size * near * 0.7);
-    }
-    p.setPen(QPen(colour, 1));
-    for (std::size_t i = 0; i < corners.size(); ++i) {
-        for (const std::size_t bit : {1u, 2u, 4u}) {
-            if ((i & bit) == 0) {
-                p.drawLine(corners[i], corners[i | bit]);
-            }
-        }
-    }
-}
-
-void DemoScene::draw_text(QPainter& p, int width, const QString& title, const QColor& top, const QColor& bottom) const {
-    const QString text = QStringLiteral("***  ") + (title.isEmpty() ? QStringLiteral("fileEm") : title.left(200).toUpper()) +
-                         QStringLiteral("  ***   FILEEM PRESENTS A LITTLE MUSIC DEMO ... TURN IT UP AND DANCE ...      ");
-    QFont font(QStringLiteral("monospace"));
-    font.setStyleHint(QFont::Monospace);
-    font.setBold(true);
-    font.setPixelSize(16);
-    font.setStyleStrategy(QFont::NoAntialias);
-    p.setFont(font);
-    const int letter = std::max(6, QFontMetrics(font).horizontalAdvance(QLatin1Char('M')) + 1);
-    const double whole = static_cast<double>(text.size()) * letter;
-    const double start = width - std::fmod(time_ * 62, whole + width);
-    const auto first = static_cast<qsizetype>(std::max(0.0, std::floor(-start / letter)));
-    for (qsizetype i = first; i < text.size(); ++i) {
-        const double x = start + static_cast<double>(i) * letter;
-        if (x > width) {
+    p.setPen(Qt::NoPen);
+    switch (shot()) {
+        case 0: {  // close by, before a light that wanders
+            const double turn = time_ * 0.4;
+            const QPointF centre(middle, kHeight / 2.0);
+            const QPointF way(std::cos(turn) * width * 0.55, std::sin(turn) * kHeight * 0.6);
+            QLinearGradient light(centre - way, centre + way);
+            light.setColorAt(0, pale);
+            light.setColorAt(0.35, blend(pale, bright, 0.15));
+            light.setColorAt(1, blend(bright, pale, 0.3 * beat_));
+            p.fillRect(all, light);
+            const double height = mix(300, 345, into);
+            const double floor = 18 + height;
+            draw_figure(p, dance_ - 0.7, middle, floor, height, blend(bright, pale, 0.45));
+            draw_figure(p, dance_ - 0.35, middle, floor, height, bright);
+            draw_figure(p, dance_, middle, floor, height, ink);
             break;
         }
-        const double y = 166 + 6 * std::sin(x * 0.035 + time_ * 3);
-        p.setPen(QColor(0, 0, 0));
-        p.drawText(QPointF(std::round(x) + 1, std::round(y) + 1), text.mid(i, 1));
-        const double t = 0.5 + 0.5 * std::sin(x * 0.02 + time_ * 2);
-        p.setPen(QColor(static_cast<int>(mix(top.red(), bottom.red(), t)), static_cast<int>(mix(top.green(), bottom.green(), t)),
-                        static_cast<int>(mix(top.blue(), bottom.blue(), t))));
-        p.drawText(QPointF(std::round(x), std::round(y)), text.mid(i, 1));
+        case 1: {  // torn into teeth
+            p.fillRect(all, deep.lighter(100 + static_cast<int>(35 * beat_)));
+            word = pale;
+            draw_torn(p, middle, 226, 208, pale, blend(pale, deep, 0.55));
+            break;
+        }
+        case 2: {  // rings that run outwards
+            const double run = dance_ * 0.5 - std::floor(dance_ * 0.5);
+            p.fillRect(all, hot);
+            const double reach = std::hypot(middle, kHeight / 2.0) + 60;
+            const auto rings = static_cast<int>(reach / 30) + 2;
+            for (int i = rings; i >= 0; --i) {
+                const double r = (i + run * 2) * 30;
+                const bool odd = i % 2 != 0;
+                p.setBrush(odd ? hot : blend(hot, bright, 0.75 + 0.25 * beat_));
+                p.drawEllipse(QPointF(middle, 112), r, r);
+            }
+            draw_figure(p, dance_ - 0.4, middle, 230, 214, pale);
+            draw_figure(p, dance_, middle, 230, 214, ink);
+            break;
+        }
+        case 3: {  // a long trail, every after-image another colour
+            p.fillRect(all, ink);
+            word = pale;
+            constexpr int kTrail = 7;
+            const std::array<QColor, 3> ramp{hot, cool, bright};
+            for (int i = kTrail; i >= 1; --i) {
+                const auto n = static_cast<std::size_t>(i) % ramp.size();
+                draw_figure(p, dance_ - i * 0.22, middle, 230, 214, blend(ramp.at(n), ink, 0.1 + i * 0.11));
+            }
+            draw_figure(p, dance_, middle, 230, 214, pale);
+            break;
+        }
+        default: {  // three of them, the outer two in the mirror
+            const double third = width / 3.0;
+            const std::array<QColor, 3> back{bright, deep, hot};
+            const std::array<QColor, 3> front{ink, pale, ink};
+            const std::array<QColor, 3> ghost{blend(bright, pale, 0.6), cool, blend(hot, pale, 0.5)};
+            for (int i = 0; i < 3; ++i) {
+                const auto n = static_cast<std::size_t>(i);
+                const QRectF panel(i * third, 0, third + 1, kHeight);
+                p.setClipRect(panel);
+                p.fillRect(panel, blend(back.at(n), pale, 0.2 * beat_));
+                const double height = std::min(206.0, third * 1.9);
+                const double floor = (kHeight + height) / 2 + 8;
+                const double when = dance_ - (i == 1 ? 0 : 0.5);  // they answer her half a beat later
+                draw_figure(p, when - 0.35, panel.center().x(), floor, height, ghost.at(n), i != 1);
+                draw_figure(p, when, panel.center().x(), floor, height, front.at(n), i != 1);
+            }
+            p.setClipping(false);
+            break;
+        }
+    }
+    // the title, in the first half of a shot
+    const QString text = (title.isEmpty() ? QStringLiteral("fileEm") : title.left(60)).toUpper();
+    if (width >= 160 && into < 0.5) {
+        QFont font(QStringLiteral("sans-serif"));
+        font.setBold(true);
+        font.setPixelSize(20);
+        font.setStyleStrategy(QFont::NoAntialias);
+        const int wide = QFontMetrics(font).horizontalAdvance(text);
+        if (wide > width - 16) {
+            font.setPixelSize(std::max(9, 20 * (width - 16) / wide));
+        }
+        const double in = std::min(1.0, into * SHOT_BEATS);  // it slides in on the first beat
+        p.setFont(font);
+        const QRectF strip(-width * (1 - in) * (1 - in), kHeight - 30, width, 24);
+        p.fillRect(strip, word);
+        p.setPen(word == ink ? pale : ink);
+        p.drawText(strip.adjusted(8, 0, -8, 0), Qt::AlignVCenter | Qt::AlignLeft, text);
+    }
+    // from shot to shot: fades to the dark, and comes out of the light
+    const double beats = into * SHOT_BEATS;
+    QColor veil = pale;
+    double cover = std::max(0.0, 1 - beats / 1.5);
+    if (dance_ < 1.5) {
+        veil = ink;  // the very first comes out of the dark
+    }
+    if (beats > SHOT_BEATS - 1) {
+        veil = ink;
+        cover = beats - (SHOT_BEATS - 1);
+    }
+    if (cover > 0) {
+        veil.setAlphaF(static_cast<float>(cover * 0.85));
+        p.fillRect(all, veil);
+    }
+}
+
+void DemoScene::draw_figure(QPainter& p, double dance, double x, double floor, double height, const QColor& colour,
+                            bool mirrored) const {
+    const QTransform place(mirrored ? -height : height, 0, 0, height, x, floor);
+    p.setPen(Qt::NoPen);
+    p.setBrush(colour);
+    for (const QPolygonF& shape : dancer::figure(dance)) {
+        p.drawPolygon(place.map(shape), Qt::WindingFill);
+    }
+}
+
+void DemoScene::draw_torn(QPainter& p, double x, double floor, double height, const QColor& light, const QColor& dark) {
+    const QSize size = p.device() == nullptr ? QSize() : QSize(p.device()->width(), p.device()->height());
+    if (layer_.size() != size) {
+        layer_ = QImage(size, QImage::Format_ARGB32_Premultiplied);
+    }
+    layer_.fill(Qt::transparent);
+    {
+        QPainter figure(&layer_);
+        draw_figure(figure, dance_, x, floor, height, light);
+        // small blocks all over her, others with every quarter of a beat
+        figure.setCompositionMode(QPainter::CompositionMode_SourceAtop);
+        auto seed = static_cast<std::uint32_t>(dance_ * 4) * 7919u + 17u;
+        const auto next = [&seed](int below) {
+            seed = seed * 1664525u + 1013904223u;
+            return static_cast<int>((seed >> 8) % static_cast<std::uint32_t>(std::max(1, below)));
+        };
+        const int left = static_cast<int>(x - height * 0.55);
+        for (int i = 0; i < 1100; ++i) {
+            const bool flat = next(2) == 0;
+            figure.fillRect(left + next(static_cast<int>(height * 1.1)), next(size.height()), flat ? 3 + next(9) : 2,
+                            flat ? 2 : 3 + next(7), dark);
+        }
+    }
+    // every line aside, in teeth: wide ones after the beat, and nearly whole before the next
+    const double wide = 5 + 26 * beat_ * beat_;
+    constexpr int kTooth = 14;
+    for (int y = 0; y < size.height(); ++y) {
+        const int tooth = y / kTooth;
+        const double along = static_cast<double>(y % kTooth) / kTooth - 0.5;
+        const double aside = along * wide * (tooth % 2 == 0 ? 1 : -1) + std::sin(y * 0.03 + dance_ * kPi) * 5;
+        p.drawImage(QPoint(static_cast<int>(std::lround(aside)), y), layer_, QRect(0, y, size.width(), 1));
     }
 }
 

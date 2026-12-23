@@ -1,6 +1,7 @@
 #include "ui/visuals.h"
 
 #include <QFontMetricsF>
+#include <QLinearGradient>
 #include <QPolygonF>
 #include <algorithm>
 #include <array>
@@ -61,11 +62,17 @@ void paint_bars(QPainter& p, const QRectF& area, const spectrum::Analyzer& a, co
     const double gap = area.width() / n >= 6 ? 2.0 : 0.0;
     const double bar = (area.width() - gap * (n - 1)) / n;
     const double cap = std::max(2.0, area.height() / 60);
-    // the theme's own colour, a green screen, or violet
-    const QColor base = colours == 1 ? QColor(0x2e, 0xc2, 0x6a) : colours == 2 ? QColor(0xb0, 0x5c, 0xf0)
-                                                                               : palette.color(QPalette::Highlight);
-    QColor faint = base;
-    faint.setAlphaF(0.12F);
+    // as on an equaliser the colour belongs to the height, not to the bar: only a loud one reaches the red
+    QLinearGradient lit(area.bottomLeft(), area.topLeft());
+    QLinearGradient faint = lit;
+    constexpr int kStops = 20;
+    for (int i = 0; i <= kStops; ++i) {
+        const double height = static_cast<double>(i) / kStops;
+        QColor colour = level_colour(height, colours);
+        lit.setColorAt(height, colour);
+        colour.setAlphaF(0.12F);
+        faint.setColorAt(height, colour);
+    }
     QColor peak_colour = palette.color(QPalette::WindowText);
     peak_colour.setAlphaF(0.7F);
     for (int i = 0; i < n; ++i) {
@@ -73,7 +80,7 @@ void paint_bars(QPainter& p, const QRectF& area, const spectrum::Analyzer& a, co
         p.fillRect(QRectF(x, area.top(), bar, area.height()), faint);  // the empty bar, so the layout always shows
         const double h = unit(levels[static_cast<std::size_t>(i)]) * area.height();
         if (h > 0.5) {
-            p.fillRect(QRectF(x, area.bottom() - h, bar, h), base);
+            p.fillRect(QRectF(x, area.bottom() - h, bar, h), lit);
         }
         const double ph = unit(peaks[static_cast<std::size_t>(i)]) * area.height();
         if (ph > 0.5) {

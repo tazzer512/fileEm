@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "qt_app.h"
+#include "ui/dancer.h"
 #include "ui/demo_scene.h"
 #include "ui/spectrum_view.h"
 #include "ui/visuals.h"
@@ -101,6 +102,87 @@ TEST_CASE("the coloured levels go from green over yellow and orange to red at th
     CHECK((hue(0.82) > 20 && hue(0.82) < 40));   // orange
     CHECK((hue(0.65) > 45 && hue(0.65) < 65));   // yellow
     CHECK((hue(0.0) > 120 && hue(0.0) < 160));   // green
+}
+
+TEST_CASE("a loud bar runs from green over yellow to red, a soft one stays green", "[ui][qt][preview][audio]") {
+    testing::qt_app();
+    ui::SpectrumView view;
+    view.resize(400, 200);
+    view.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&view));
+    view.set_visual(Visual::Bars);
+    for (int i = 0; i < 20; ++i) {
+        view.push(two_tones(1600), 2, 48000);
+        view.step_for_tests(1 / 30.0);
+    }
+    const QImage image = picture(view);
+    // strong colours only: not the empty bars, the background or the white peaks
+    int greens = 0;
+    int reds_low = 0;
+    int warm_high = 0;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            const QColor c = image.pixelColor(x, y);
+            if (c.hsvSaturation() < 170 || c.value() < 130) {
+                continue;
+            }
+            const bool low = y > image.height() * 3 / 4;
+            const bool green = c.hsvHue() > 85 && c.hsvHue() < 160;
+            greens += low && green ? 1 : 0;
+            reds_low += low && c.hsvHue() < 60 ? 1 : 0;
+            warm_high += y < image.height() / 2 && c.hsvHue() < 75 ? 1 : 0;
+        }
+    }
+    CHECK(greens > 20);
+    CHECK(reds_low == 0);
+    CHECK(warm_high > 20);
+}
+
+TEST_CASE("the dancer's figure keeps its feet on the floor, moves, and comes round", "[ui][qt][preview][audio]") {
+    const auto bounds = [](double dance) {
+        QRectF all;
+        for (const QPolygonF& shape : ui::dancer::figure(dance)) {
+            all |= shape.boundingRect();
+        }
+        return all;
+    };
+    for (int i = 0; i < 160; ++i) {  // all sixteen beats
+        const double at = i / 10.0;
+        const QRectF now = bounds(at);
+        INFO("beat " << at);
+        CHECK(std::abs(now.bottom()) < 0.02);  // one foot stands at least
+        CHECK((now.height() > 0.8 && now.height() < 1.2));
+        CHECK((now.left() > -0.6 && now.right() < 0.6));
+        CHECK(ui::dancer::figure(at) != ui::dancer::figure(at + 0.5));
+        const QRectF next = bounds(at + 0.02);  // never a jump
+        CHECK(std::abs(next.top() - now.top()) < 0.04);
+        CHECK(std::abs(next.left() - now.left()) < 0.06);
+        CHECK(std::abs(next.right() - now.right()) < 0.06);
+    }
+    CHECK(bounds(-1.5) == bounds(14.5));  // an after-image from before the start
+}
+
+TEST_CASE("the demo goes through all its shots, each a picture of its own", "[ui][qt][preview][audio]") {
+    testing::qt_app();
+    ui::DemoScene scene;
+    const std::vector<float> none(32, 0.0F);
+    std::vector<QImage> seen;
+    for (int i = 0; i < 3000 && static_cast<int>(seen.size()) < ui::DemoScene::SHOTS; ++i) {
+        scene.step(1 / 30.0, none);
+        const int middle = static_cast<int>(seen.size()) * ui::DemoScene::SHOT_BEATS + ui::DemoScene::SHOT_BEATS / 2;
+        if (scene.dance() < middle) {
+            continue;
+        }
+        CHECK(scene.shot() == static_cast<int>(seen.size()));
+        QImage image(480, 270, QImage::Format_RGB32);
+        QPainter p(&image);
+        scene.paint(p, image.rect(), QStringLiteral("A title"), 0);
+        for (const QImage& other : seen) {
+            CHECK(image.pixelColor(5, 5) != other.pixelColor(5, 5));  // another backdrop
+        }
+        seen.push_back(image);
+    }
+    CHECK(seen.size() == static_cast<std::size_t>(ui::DemoScene::SHOTS));
 }
 
 TEST_CASE("the demo's dancer steps on the beat, and stands still without music", "[ui][qt][preview][audio]") {

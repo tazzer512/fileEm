@@ -1,22 +1,19 @@
 #pragma once
-// The visualiser's demo scene, after the Amiga's music demos: copper bars, stars, a turning cube, ProTracker's level bars,
-// a scrolling text in a wave and a dancer who moves to the music. Drawn small and enlarged, so it has the coarse pixels of
-// its time and costs the same in a big window. It moves only by step(): no music, no motion.
+// The visualiser's demo scene, after the Amiga's dance demos of 1992: a dancer as a flat silhouette with coloured
+// after-images, in shots that change every eight beats and fade into each other. Drawn small and enlarged, so it has the
+// coarse pixels of its time and costs the same in a big window. It moves only by step(): no music, no motion.
 
+#include <QColor>
 #include <QImage>
 #include <QPainter>
 #include <QRect>
 #include <QString>
-#include <array>
 #include <span>
-#include <vector>
 
 namespace fileem::ui {
 
 class DemoScene {
 public:
-    DemoScene();
-
     /// `seconds` later, with the music's levels (0 to 1, low to high): the beat comes from the low ones.
     void step(double seconds, std::span<const float> levels);
     void paint(QPainter& p, const QRect& area, const QString& title, int colours);
@@ -25,27 +22,28 @@ public:
     double dance() const { return dance_; }
     double beat() const { return beat_; }
 
+    static constexpr int SHOTS = 5;
+    static constexpr int SHOT_BEATS = 8;
+    /// The shot that shows now.
+    int shot() const { return static_cast<int>(dance_ / SHOT_BEATS) % SHOTS; }
+
 private:
     void draw(QPainter& p, int width, const QString& title, int colours);
-    void draw_dancer(QPainter& p, double x, double floor, double height, const QColor& body, const QColor& edge) const;
-    void draw_cube(QPainter& p, double x, double y, double size, const QColor& colour) const;
-    void draw_text(QPainter& p, int width, const QString& text, const QColor& top, const QColor& bottom) const;
+    /// The dancer as she was at `dance`, `height` high, standing at (x, floor).
+    void draw_figure(QPainter& p, double dance, double x, double floor, double height, const QColor& colour,
+                     bool mirrored = false) const;
+    /// The same, filled with a pattern and torn into teeth.
+    void draw_torn(QPainter& p, double x, double floor, double height, const QColor& light, const QColor& dark);
 
-    struct Star {
-        double x = 0;  // 0..1
-        double y = 0;
-        double speed = 0;
-    };
-    std::array<Star, 60> stars_;
-    std::vector<float> levels_;
     double time_ = 0;
     double dance_ = 0;
     double beat_ = 0;
-    double bass_ = 0;         // the low levels now...
-    double usual_bass_ = 0;   // ...and lately
-    double since_beat_ = 0;   // seconds
+    double bass_ = 0;        // the low levels now...
+    double usual_bass_ = 0;  // ...and lately
+    double since_beat_ = 0;  // seconds
     double beat_length_ = 0.5;
     QImage canvas_;
+    QImage layer_;
 };
 
 }  // namespace fileem::ui
