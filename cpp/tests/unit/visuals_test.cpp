@@ -2,6 +2,7 @@
 #include <QImage>
 #include <QPainter>
 #include <QTest>
+#include <QTransform>
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <array>
@@ -186,6 +187,39 @@ TEST_CASE("the demo goes through all its shots, each a picture of its own", "[ui
         seen.push_back(image);
     }
     CHECK(seen.size() == static_cast<std::size_t>(ui::DemoScene::SHOTS));
+}
+
+TEST_CASE("the dancer is a body with curves, not a doll of sticks", "[ui][qt][preview][audio]") {
+    testing::qt_app();
+    for (int beat = 0; beat < 16; ++beat) {
+        INFO("beat " << beat);
+        for (const QPolygonF& shape : ui::dancer::figure(beat)) {
+            for (qsizetype i = 1; i < shape.size(); ++i) {  // round outlines: no long straight edges
+                const QPointF edge = shape[i] - shape[i - 1];
+                CHECK(std::hypot(edge.x(), edge.y()) < 0.05);
+            }
+        }
+    }
+    // hands on the hips, facing us: the body alone is narrower at the waist than above and below it
+    const QPolygonF body = ui::dancer::figure(14).front();
+    const auto width_at = [&](double part) {
+        const QRectF all = body.boundingRect();
+        QImage image(400, 400, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QPainter p(&image);
+        p.setBrush(Qt::black);
+        p.setPen(Qt::NoPen);
+        p.drawPolygon(QTransform::fromTranslate(-all.left(), -all.top()).map(body) * QTransform::fromScale(1000, 1000));
+        p.end();
+        int dark = 0;
+        for (int x = 0; x < image.width(); ++x) {
+            dark += image.pixelColor(x, static_cast<int>(all.height() * 1000 * part)).value() < 128 ? 1 : 0;
+        }
+        return dark;
+    };
+    CHECK(width_at(0.55) > 60);
+    CHECK(width_at(0.55) < width_at(0.2) * 0.85);
+    CHECK(width_at(0.55) < width_at(0.85) * 0.85);
 }
 
 TEST_CASE("the wireframes are whole solids", "[ui][preview][audio]") {

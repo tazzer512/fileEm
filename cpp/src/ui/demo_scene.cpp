@@ -18,7 +18,8 @@ namespace fileem::ui {
 
 namespace {
 
-constexpr int kHeight = 240;  // the scene's own pixels
+constexpr int kHeight = 240;  // the scene's own measure...
+constexpr int kFine = 2;       // ...and its pixels in one of those
 constexpr double kPi = 3.14159265358979323846;
 
 struct Scheme {
@@ -78,11 +79,12 @@ void DemoScene::paint(QPainter& p, const QRect& area, const QString& title, int 
         return;
     }
     const int width = std::clamp(area.width() * kHeight / area.height(), 80, 640);
-    if (canvas_.width() != width) {
-        canvas_ = QImage(width, kHeight, QImage::Format_RGB32);
+    if (canvas_.width() != width * kFine) {
+        canvas_ = QImage(width * kFine, kHeight * kFine, QImage::Format_RGB32);
     }
     {
         QPainter small(&canvas_);
+        small.scale(kFine, kFine);
         draw(small, width, title, colours);
     }
     p.setRenderHint(QPainter::SmoothPixmapTransform, false);
@@ -216,9 +218,11 @@ void DemoScene::draw_figure(QPainter& p, double dance, double x, double floor, d
     const QTransform place(mirrored ? -height : height, 0, 0, height, x, floor);
     p.setPen(Qt::NoPen);
     p.setBrush(colour);
+    p.setRenderHint(QPainter::Antialiasing);  // her curves stay smooth
     for (const QPolygonF& shape : dancer::figure(dance)) {
         p.drawPolygon(place.map(shape), Qt::WindingFill);
     }
+    p.setRenderHint(QPainter::Antialiasing, false);
 }
 
 void DemoScene::draw_torn(QPainter& p, double x, double floor, double height, const QColor& light, const QColor& dark) {
@@ -229,6 +233,7 @@ void DemoScene::draw_torn(QPainter& p, double x, double floor, double height, co
     layer_.fill(Qt::transparent);
     {
         QPainter figure(&layer_);
+        figure.scale(kFine, kFine);
         draw_figure(figure, dance_, x, floor, height, light);
         // small blocks all over her, others with every quarter of a beat
         figure.setCompositionMode(QPainter::CompositionMode_SourceAtop);
@@ -240,19 +245,22 @@ void DemoScene::draw_torn(QPainter& p, double x, double floor, double height, co
         const int left = static_cast<int>(x - height * 0.55);
         for (int i = 0; i < 1100; ++i) {
             const bool flat = next(2) == 0;
-            figure.fillRect(left + next(static_cast<int>(height * 1.1)), next(size.height()), flat ? 3 + next(9) : 2,
+            figure.fillRect(left + next(static_cast<int>(height * 1.1)), next(kHeight), flat ? 3 + next(9) : 2,
                             flat ? 2 : 3 + next(7), dark);
         }
     }
     // every line aside, in teeth: wide ones after the beat, and nearly whole before the next
     const double wide = 5 + 26 * beat_ * beat_;
-    constexpr int kTooth = 14;
+    constexpr int kTooth = 14 * kFine;
+    p.save();
+    p.resetTransform();  // line by line, in pixels
     for (int y = 0; y < size.height(); ++y) {
         const int tooth = y / kTooth;
         const double along = static_cast<double>(y % kTooth) / kTooth - 0.5;
-        const double aside = along * wide * (tooth % 2 == 0 ? 1 : -1) + std::sin(y * 0.03 + dance_ * kPi) * 5;
-        p.drawImage(QPoint(static_cast<int>(std::lround(aside)), y), layer_, QRect(0, y, size.width(), 1));
+        const double aside = along * wide * (tooth % 2 == 0 ? 1 : -1) + std::sin(y * 0.03 / kFine + dance_ * kPi) * 5;
+        p.drawImage(QPoint(static_cast<int>(std::lround(aside * kFine)), y), layer_, QRect(0, y, size.width(), 1));
     }
+    p.restore();
 }
 
 }  // namespace fileem::ui

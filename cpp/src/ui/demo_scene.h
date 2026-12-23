@@ -1,7 +1,7 @@
 #pragma once
 // The visualiser's demo scene, after the Amiga's dance demos of 1992: a dancer as a flat silhouette with coloured
 // after-images, in shots that change every eight beats and fade into each other, with wireframes flying behind her. Drawn
-// small and enlarged, so it has the coarse pixels of its time and costs the same in a big window. It moves only by
+// small and enlarged, so it looks a little coarse as in its time and costs the same in a big window. It moves only by
 // step(): no music, no motion.
 
 #include <QColor>

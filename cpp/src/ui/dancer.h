@@ -1,6 +1,6 @@
 #pragma once
-// The demo scene's dancer: a flat figure of hard-edged shapes, posed by how far the dance has gone (a pose a beat). Figure and
-// moves are our own.
+// The demo scene's dancer: a flat silhouette with the curves of a body, posed by how far the dance has gone (a pose a beat).
+// Figure and moves are our own.
 
 #include <QPolygonF>
 #include <vector>
