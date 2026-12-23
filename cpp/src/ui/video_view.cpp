@@ -11,6 +11,7 @@
 #include <climits>
 
 #include "ui/mdi.h"
+#include "ui/media_player.h"
 #include "ui/qt_text.h"
 
 namespace fileem::ui {
@@ -33,11 +34,8 @@ QToolButton* tool(QWidget* parent, mdi::Name icon, const QString& tip, const QSt
 
 VideoView::VideoView(QWidget* parent) : QWidget(parent) {
     setObjectName(QStringLiteral("preview-video"));
-    player_ = new QMediaPlayer(this);
     audio_ = new QAudioOutput(this);
     sink_ = new QVideoSink(this);
-    player_->setAudioOutput(audio_);
-    player_->setVideoSink(sink_);
 
     auto* row = new QHBoxLayout(this);
     row->setContentsMargins(6, 2, 6, 0);
@@ -84,6 +82,41 @@ VideoView::VideoView(QWidget* parent) : QWidget(parent) {
             seek(position_->sliderPosition());
         }
     });
+    connect(sink_, &QVideoSink::videoFrameChanged, this, [this](const QVideoFrame& f) {
+        if (!is_open() || !f.isValid()) {
+            return;
+        }
+        const QImage image = f.toImage();
+        if (image.isNull()) {
+            return;
+        }
+        const bool first = frame_.isNull();
+        frame_size_ = image.size();
+        frame_ = image;
+        emit frame(image);
+        if (first) {
+            emit facts_changed();  // the size, also when the file's metadata has none
+            update_controls();
+        }
+    });
+    make_player();
+    update_controls();
+}
+
+VideoView::~VideoView() {
+    source_.clear();
+    if (media::opening(*player_)) {
+        media::retire(player_);  // else it would be waited for
+    } else {
+        player_->stop();
+    }
+}
+
+/// A player with nothing open, in place of one that is gone or still opening a file.
+void VideoView::make_player() {
+    player_ = new QMediaPlayer(this);
+    player_->setAudioOutput(audio_);
+    player_->setVideoSink(sink_);
     connect(player_, &QMediaPlayer::positionChanged, this, [this] { update_controls(); });
     connect(player_, &QMediaPlayer::durationChanged, this, [this] {
         update_controls();
@@ -105,29 +138,6 @@ VideoView::VideoView(QWidget* parent) : QWidget(parent) {
             emit failed(text.isEmpty() ? QStringLiteral("the video can't be played") : text);
         }
     });
-    connect(sink_, &QVideoSink::videoFrameChanged, this, [this](const QVideoFrame& f) {
-        if (!is_open() || !f.isValid()) {
-            return;
-        }
-        const QImage image = f.toImage();
-        if (image.isNull()) {
-            return;
-        }
-        const bool first = frame_.isNull();
-        frame_size_ = image.size();
-        frame_ = image;
-        emit frame(image);
-        if (first) {
-            emit facts_changed();  // the size, also when the file's metadata has none
-            update_controls();
-        }
-    });
-    update_controls();
-}
-
-VideoView::~VideoView() {
-    source_.clear();
-    player_->stop();
 }
 
 void VideoView::open(const QUrl& file) {
@@ -143,8 +153,13 @@ void VideoView::close() {
     frame_ = QImage();
     note_timer_->stop();
     note_->hide();
-    player_->stop();
-    player_->setSource(QUrl());
+    if (media::opening(*player_)) {
+        media::retire(player_);  // setSource would wait until it has opened
+        make_player();
+    } else {
+        player_->stop();
+        player_->setSource(QUrl());
+    }
     update_controls();
 }
 

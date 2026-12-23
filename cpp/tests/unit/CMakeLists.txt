@@ -33,6 +33,7 @@ add_executable(fileem_unit_tests
     packaging_test.cpp
     places_test.cpp
     preview_pane_test.cpp
+    ui_hang_test.cpp
     preview_test.cpp
     preview_lines_test.cpp
     syntax_test.cpp

@@ -114,6 +114,7 @@ struct Impl {
     void advance(std::uint64_t bytes, std::uint64_t items);
     void report();
     void check_cancel();
+    bool stop_asked() noexcept;
     void wait_while_paused();
 
     // measuring

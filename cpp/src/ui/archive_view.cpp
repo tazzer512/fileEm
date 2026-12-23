@@ -143,9 +143,22 @@ ArchiveView::ArchiveView(QWidget* parent) : QWidget(parent) {
         connect(b, &QPushButton::clicked, this, [this, view = view] { emit entry_view_as_chosen(view); });
     }
     offer->addStretch(1);
+    const auto lone_button = [&](const char* label, const char* id) {
+        auto* b = new QPushButton(QString::fromLatin1(label), entry_page_);
+        b->setObjectName(QString::fromLatin1(id));
+        b->setAutoDefault(false);
+        b->setFocusPolicy(Qt::TabFocus);
+        return b;
+    };
+    entry_stop_ = lone_button("Cancel", "archive-entry-stop");
+    connect(entry_stop_, &QPushButton::clicked, this, &ArchiveView::entry_stop_requested);
+    entry_again_ = lone_button("Preview it", "archive-entry-again");
+    connect(entry_again_, &QPushButton::clicked, this, [this] { emit entry_view_as_chosen(preview::ViewAs::Auto); });
     page->addStretch(1);
     page->addWidget(entry_message_);
     page->addWidget(entry_offer_);
+    page->addWidget(entry_stop_, 0, Qt::AlignHCenter);
+    page->addWidget(entry_again_, 0, Qt::AlignHCenter);
     page->addStretch(1);
     entry_stack_->addWidget(entry_page_);
     entry_stack_->addWidget(entry_text_);
@@ -433,7 +446,23 @@ void ArchiveView::show_entry_message(const QString& message, bool offer) {
     entry_text_->clear();
     entry_message_->setText(message);
     entry_offer_->setVisible(offer);
+    entry_stop_->hide();
+    entry_again_->hide();
     entry_stack_->setCurrentWidget(entry_page_);
+}
+
+void ArchiveView::show_entry_progress(const QString& message) {
+    if (entry_stop_->isHidden()) {
+        show_entry_message(message);
+        entry_stop_->show();
+    } else {
+        entry_message_->setText(message);  // the button stays as it is: it may be pressed right now
+    }
+}
+
+void ArchiveView::show_entry_stopped(const QString& message) {
+    show_entry_message(message);
+    entry_again_->show();
 }
 
 void ArchiveView::show_entry_text(const QString& text) {

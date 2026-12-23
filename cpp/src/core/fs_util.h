@@ -20,6 +20,13 @@ std::filesystem::path from_utf8(std::string_view s);
 /// separator is ignored.
 std::string display_name(const std::filesystem::path& p);
 
+/// Whether `p` (links followed) is a regular file; false when it can't be told. For readers of any file a user can pick:
+/// opening a pipe waits for its writer, forever.
+bool is_regular_file(const std::filesystem::path& p) noexcept;
+
+/// Throws std::runtime_error with the reason when `p` isn't a regular file, or can't be looked at.
+void require_regular_file(const std::filesystem::path& p);
+
 /// A leading dot.
 bool is_hidden(const std::filesystem::path& p);
 

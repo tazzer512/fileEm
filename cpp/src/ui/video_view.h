@@ -66,6 +66,7 @@ signals:
     void failed(const QString& error);
 
 private:
+    void make_player();
     void update_controls();
 
     QMediaPlayer* player_ = nullptr;

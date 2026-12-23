@@ -6,7 +6,12 @@
 #include <catch2/catch_test_macros.hpp>
 #include <clocale>
 #include <cstdlib>
+#include <future>
 #include <set>
+#include <thread>
+
+#include <fcntl.h>
+#include <sys/stat.h>
 
 #include "ops/archive_formats.h"
 #include "ops/archive_listing.h"
@@ -888,4 +893,78 @@ TEST_CASE("a hard link among chosen RAR entries becomes a copy of its chosen fil
     CHECK(op2.handle().errors().size() >= 1);
     CHECK_FALSE(fs::exists(alone / "hardlink.txt"));
     f.check_no_temp_files();
+}
+
+// ---- never stuck (the app "hung" on 2026-12-22 while files in a big solid 7z were previewed) ----
+
+TEST_CASE("reading an entry of a solid 7z stops while it unpacks what lies before it", "[ops][archives][listing][hang]") {
+    OpFixture f;
+    constexpr std::size_t kBefore = 16u * 1024 * 1024;
+    // "deflate": compressed files share one block, uncompressed ones ("copy") get one each
+    write_file(f.dst / "solid.7z", seven_zip({file("before.bin", random_bytes(kBefore, 5)), file("last.txt", "last")}, "deflate"));
+    std::atomic<std::uint64_t> all{0};
+    const auto whole = al::read_entry(f.dst / "solid.7z", "last.txt", 1000, {}, &all);
+    REQUIRE(whole.has_value());
+    CHECK(std::string(whole->begin(), whole->end()) == "last");
+    REQUIRE(all.load() > kBefore);  // it is one block: everything before the entry has to be read
+
+    // the stop comes from another thread, so on a busy machine one may come too late: one in time is enough (without
+    // the check inside the read none ever is)
+    bool in_time = false;
+    for (int attempt = 0; attempt < 10 && !in_time; ++attempt) {
+        std::stop_source source;
+        std::atomic<std::uint64_t> read{0};
+        std::jthread stopper([&](const std::stop_token& ended) {
+            while (read.load() < 256u * 1024 && !ended.stop_requested()) {
+                std::this_thread::yield();
+            }
+            source.request_stop();
+        });
+        try {
+            al::read_entry(f.dst / "solid.7z", "last.txt", 1000, source.get_token(), &read);
+        } catch (const std::runtime_error&) {
+            in_time = read.load() < kBefore / 2;
+        }
+    }
+    CHECK(in_time);
+}
+
+TEST_CASE("cancelling Extract while a solid 7z unpacks leaves nothing and reports no damage", "[ops][archives][7z-rar][hang]") {
+    OpFixture f;
+    write_file(f.src / "solid.7z", seven_zip({file("before.bin", random_bytes(16u * 1024 * 1024, 6)), file("last.txt", "last")}, "deflate"));
+    FileOperation op(Kind::Extract, {f.src / "solid.7z"}, f.dst, f.fail);
+    op.set_archive_entries({"last.txt"});
+    std::thread worker([&] { op.run(); });
+    std::this_thread::sleep_for(5ms);
+    op.handle().cancel();
+    worker.join();
+    // cancelled in time or just finished: never an error, never half an entry
+    INFO(joined(op.handle().errors()) << op.handle().failure());
+    CHECK(op.handle().errors().empty());
+    CHECK(op.handle().failure().empty());
+    CHECK((tree(f.dst).empty() || read_file(f.dst / "last.txt") == "last"));
+    f.check_no_temp_files();
+}
+
+TEST_CASE("a pipe with the name of an archive is refused, never waited for", "[ops][archives][listing][hang]") {
+    OpFixture f;
+    for (const char* name : {"pipe.zip", "pipe.7z", "pipe.rar", "pipe.tar", "pipe.jar"}) {
+        INFO(name);
+        const fs::path pipe = f.dst / name;
+        REQUIRE(::mkfifo(pipe.c_str(), 0600) == 0);
+        auto listing = std::async(std::launch::async, [&] {
+            try {
+                al::list(pipe, 10, {});
+                return false;
+            } catch (const std::runtime_error&) {
+                return true;
+            }
+        });
+        const bool ended = listing.wait_for(5s) == std::future_status::ready;
+        CHECK(ended);
+        if (!ended) {
+            ::close(::open(pipe.c_str(), O_WRONLY | O_NONBLOCK));  // lets the reader go
+        }
+        CHECK(listing.get());
+    }
 }

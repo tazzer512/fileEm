@@ -4,10 +4,18 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <limits>
+#include <memory>
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include <archive.h>
 #include <archive_entry.h>
@@ -37,6 +45,9 @@ namespace fileem::ops {
 namespace {
 
 constexpr std::size_t kBuffer = 1 << 16;
+/// What libarchive gets of an archive at a time: a stop is noticed between two of these, also while it unpacks
+/// everything stored before an entry of a solid archive in one call.
+constexpr std::size_t kArchiveBlock = 1 << 15;
 
 std::string code_text(int32_t code) {
     return " (minizip error " + std::to_string(code) + ")";
@@ -56,6 +67,9 @@ public:
 
     /// MZ_OK or an error code.
     int32_t open(const fs::path& p) {
+        if (!fs_util::is_regular_file(p)) {
+            return MZ_OPEN_ERROR;  // opening a pipe would wait for its writer forever
+        }
         const std::string utf8 = fs_util::to_utf8(p);
         const int32_t rc = mz_zip_reader_open_file(handle_, utf8.c_str());
         open_ = rc == MZ_OK;
@@ -342,10 +356,17 @@ private:
 };
 
 /// libarchive's reader for 7z and RAR (4 and 5): only those formats, no filters (a smaller attack surface).
+///
+/// The files are read through our own callbacks, not libarchive's: one call into libarchive can unpack gigabytes (the
+/// first data of an entry in a solid 7z unpacks everything before it), and only the callback can end that. `stopped` is
+/// asked before each block; true makes the call fail, and the caller then says that it was stopped.
 class LaReader {
 public:
+    using Stopped = std::function<bool()>;
+
     /// `tar`: tar instead (the preview's listing only; Extract doesn't take tar), compressed by gzip, bzip2 or xz.
-    explicit LaReader(bool tar = false) : handle_(archive_read_new()) {
+    explicit LaReader(Stopped stopped, bool tar = false, std::atomic<std::uint64_t>* bytes_read = nullptr)
+        : handle_(archive_read_new()), stopped_(std::move(stopped)), bytes_read_(bytes_read) {
         if (tar) {
             archive_read_support_format_tar(handle_);
             archive_read_support_filter_gzip(handle_);
@@ -363,12 +384,29 @@ public:
 
     /// ARCHIVE_OK or an error; several volumes are read as one archive, in order.
     int open(const std::vector<fs::path>& volumes) {
-        std::vector<const char*> names;
         for (const fs::path& v : volumes) {
-            names.push_back(v.c_str());
+            volumes_.push_back(std::make_unique<Volume>(*this, v));
+            if (archive_read_append_callback_data(handle_, volumes_.back().get()) != ARCHIVE_OK) {
+                return ARCHIVE_FATAL;
+            }
         }
-        names.push_back(nullptr);
-        return archive_read_open_filenames(handle_, names.data(), kBuffer);
+        archive_read_set_open_callback(handle_, [](archive* a, void* v) { return static_cast<Volume*>(v)->open(a); });
+        archive_read_set_read_callback(
+            handle_, [](archive* a, void* v, const void** block) { return static_cast<Volume*>(v)->read(a, block); });
+        archive_read_set_skip_callback(
+            handle_, [](archive*, void* v, la_int64_t count) { return static_cast<Volume*>(v)->skip(count); });
+        archive_read_set_seek_callback(handle_, [](archive* a, void* v, la_int64_t offset, int whence) {
+            return static_cast<Volume*>(v)->seek(a, offset, whence);
+        });
+        archive_read_set_switch_callback(handle_, [](archive* a, void* from, void* to) {
+            static_cast<Volume*>(from)->close();
+            return static_cast<Volume*>(to)->open(a);
+        });
+        archive_read_set_close_callback(handle_, [](archive*, void* v) {
+            static_cast<Volume*>(v)->close();
+            return ARCHIVE_OK;
+        });
+        return archive_read_open1(handle_);
     }
     archive* get() const { return handle_; }
     std::string error() const {
@@ -377,7 +415,90 @@ public:
     }
 
 private:
+    /// One file of the archive. Nothing here throws: libarchive's C code is the caller.
+    class Volume {
+    public:
+        Volume(LaReader& reader, fs::path path) : reader_(reader), path_(std::move(path)), buffer_(kArchiveBlock) {}
+        ~Volume() { close(); }
+        Volume(const Volume&) = delete;
+        Volume& operator=(const Volume&) = delete;
+
+        int open(archive* a) {
+            close();
+            // O_NONBLOCK: a pipe with the name of an archive would keep open() waiting for its writer forever
+            fd_ = ::open(path_.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+            struct stat st {};
+            if (fd_ < 0 || ::fstat(fd_, &st) != 0) {
+                archive_set_error(a, errno, "%s", std::strerror(errno));
+                close();
+                return ARCHIVE_FATAL;
+            }
+            if (!S_ISREG(st.st_mode)) {
+                archive_set_error(a, EINVAL, "it is not a regular file");
+                close();
+                return ARCHIVE_FATAL;
+            }
+            size_ = static_cast<la_int64_t>(st.st_size);
+            at_ = 0;
+            return ARCHIVE_OK;
+        }
+        void close() {
+            if (fd_ >= 0) {
+                ::close(fd_);
+                fd_ = -1;
+            }
+        }
+        la_ssize_t read(archive* a, const void** block) {
+            *block = buffer_.data();
+            if (reader_.stopped_ && reader_.stopped_()) {
+                archive_set_error(a, ECANCELED, "stopped");
+                return ARCHIVE_FATAL;
+            }
+            for (;;) {
+                const ssize_t n = ::pread(fd_, buffer_.data(), buffer_.size(), static_cast<off_t>(at_));
+                if (n >= 0) {
+                    at_ += n;
+                    if (reader_.bytes_read_ != nullptr) {
+                        *reader_.bytes_read_ += static_cast<std::uint64_t>(n);
+                    }
+                    return static_cast<la_ssize_t>(n);
+                }
+                if (errno != EINTR) {
+                    archive_set_error(a, errno, "%s", std::strerror(errno));
+                    return ARCHIVE_FATAL;
+                }
+            }
+        }
+        /// How far it went: never past the end, so an archive that is cut off still reads as cut off.
+        la_int64_t skip(la_int64_t count) {
+            const la_int64_t went = std::clamp<la_int64_t>(count, 0, std::max<la_int64_t>(0, size_ - at_));
+            at_ += went;
+            return went;
+        }
+        la_int64_t seek(archive* a, la_int64_t offset, int whence) {
+            const la_int64_t base = whence == SEEK_SET ? 0 : whence == SEEK_CUR ? at_ : size_;
+            la_int64_t to = 0;
+            if (__builtin_add_overflow(base, offset, &to) || to < 0) {
+                archive_set_error(a, EINVAL, "a place before the start of the file");
+                return ARCHIVE_FATAL;
+            }
+            at_ = to;
+            return at_;
+        }
+
+    private:
+        LaReader& reader_;
+        fs::path path_;
+        std::vector<char> buffer_;
+        int fd_ = -1;
+        la_int64_t size_ = 0;
+        la_int64_t at_ = 0;
+    };
+
     archive* handle_;
+    Stopped stopped_;
+    std::atomic<std::uint64_t>* bytes_read_;
+    std::vector<std::unique_ptr<Volume>> volumes_;  // freed after handle_, which calls them until it is freed
 };
 
 const char* const kEncrypted = "This archive is encrypted: fileEm can't extract password-protected archives.";
@@ -421,9 +542,10 @@ std::optional<ArchiveSize> Impl::archive_size(const fs::path& archive) {
         return zip_size(archive);
     }
     [[maybe_unused]] const Utf8Names names;  // empty on Windows (wide names)
-    LaReader reader;
+    LaReader reader([this] { return stop_asked(); });
     if (reader.open(archive_formats::volumes(archive, [](const fs::path& p) { return sys::exists_nofollow(p); })) !=
         ARCHIVE_OK) {
+        check_cancel();
         return std::nullopt;
     }
     ArchiveSize size;
@@ -443,7 +565,18 @@ std::optional<ArchiveSize> Impl::archive_size(const fs::path& archive) {
         }
         size.entries++;
     }
+    check_cancel();  // a stop ends the reading like damage does
     return size;
+}
+
+/// Whether to end a long call into libarchive. Waits while the operation is paused; never throws (C code calls it).
+bool Impl::stop_asked() noexcept {
+    try {
+        check_cancel();
+        return false;
+    } catch (...) {
+        return true;
+    }
 }
 
 std::optional<ArchiveSize> Impl::zip_size(const fs::path& zip) {
@@ -720,8 +853,9 @@ void Impl::unpack_zip(const fs::path& zip, const fs::path& root) {
 void Impl::unpack_libarchive(const std::vector<fs::path>& volumes, const fs::path& root,
                              const std::string& archive_name) {
     [[maybe_unused]] const Utf8Names names;  // empty on Windows (wide names)
-    LaReader reader;
+    LaReader reader([this] { return stop_asked(); });
     if (reader.open(volumes) != ARCHIVE_OK) {
+        check_cancel();  // stopped, not damaged
         throw IoError(read_failure(reader));
     }
     for (;;) {
@@ -732,6 +866,7 @@ void Impl::unpack_libarchive(const std::vector<fs::path>& volumes, const fs::pat
             break;
         }
         if (header < ARCHIVE_WARN) {
+            check_cancel();
             throw IoError(read_failure(reader));
         }
         if (archive_entry_is_encrypted(e) != 0) {
@@ -808,6 +943,7 @@ void Impl::unpack_libarchive(const std::vector<fs::path>& volumes, const fs::pat
         const std::int64_t written = write_entry(*dest, name, declared, [&](char* buffer, std::size_t size) {
             const la_ssize_t n = archive_read_data(reader.get(), buffer, size);
             if (n < 0) {
+                check_cancel();
                 if (archive_read_has_encrypted_entries(reader.get()) > 0) {
                     throw IoError(kEncrypted);
                 }
@@ -967,7 +1103,7 @@ archive_tree::Listing list_zip(const fs::path& zip, std::size_t max_entries, con
 archive_tree::Listing list_libarchive(const std::vector<fs::path>& volumes, bool tar, std::size_t max_entries,
                                       const std::stop_token& stop) {
     [[maybe_unused]] const Utf8Names names;
-    LaReader reader(tar);
+    LaReader reader([&stop] { return stop.stop_requested(); }, tar);
     if (reader.open(volumes) != ARCHIVE_OK) {
         throw std::runtime_error(read_failure(reader));
     }
@@ -1095,9 +1231,10 @@ std::optional<std::vector<std::uint8_t>> read_zip_entry(const fs::path& zip, con
 
 std::optional<std::vector<std::uint8_t>> read_libarchive_entry(const std::vector<fs::path>& volumes, bool tar,
                                                                const std::string& entry, std::size_t limit,
-                                                               const std::stop_token& stop) {
+                                                               const std::stop_token& stop,
+                                                               std::atomic<std::uint64_t>* bytes_read) {
     [[maybe_unused]] const Utf8Names names;
-    LaReader reader(tar);
+    LaReader reader([&stop] { return stop.stop_requested(); }, tar, bytes_read);
     if (reader.open(volumes) != ARCHIVE_OK) {
         throw std::runtime_error(read_failure(reader));
     }
@@ -1167,17 +1304,18 @@ archive_tree::Listing list(const fs::path& archive, std::size_t max_entries, con
 }
 
 std::optional<std::vector<std::uint8_t>> read_entry(const fs::path& archive, const std::string& entry,
-                                                    std::size_t limit, const std::stop_token& stop) {
+                                                    std::size_t limit, const std::stop_token& stop,
+                                                    std::atomic<std::uint64_t>* bytes_read) {
     const std::string lower = text::to_lower(fs_util::to_utf8(archive.filename()));
     if (lower.ends_with(".jar") || archive_formats::of(archive) == archive_formats::Format::Zip) {
         return read_zip_entry(archive, entry, limit, stop);
     }
     if (is_tar(lower)) {
-        return read_libarchive_entry({archive}, true, entry, limit, stop);
+        return read_libarchive_entry({archive}, true, entry, limit, stop, bytes_read);
     }
     return read_libarchive_entry(
         archive_formats::volumes(archive, [](const fs::path& p) { return sys::exists_nofollow(p); }), false, entry,
-        limit, stop);
+        limit, stop, bytes_read);
 }
 
 }  // namespace archive_listing

@@ -2,10 +2,12 @@
 #include <QCommandLineParser>
 #include <QString>
 #include <QTemporaryDir>
+#include <chrono>
 #include <cstdlib>
 
 #include "ui/app_setup.h"
 #include "ui/main_window.h"
+#include "ui/media_player.h"
 #include "ui/snapshot.h"
 #include "ui/termination.h"
 
@@ -45,6 +47,11 @@ int main(int argc, char* argv[]) {
         // file, so end the process without waiting for the operation threads.
         // Skipped with the destructors: the clipboard manager does not get fileEm's clipboard (files
         // cut or copied and not pasted yet vanish); see CPP.md.
+        window.prepare_abandon();
+        std::quick_exit(code);
+    }
+    if (!fileem::ui::media::settled(std::chrono::seconds(2))) {
+        // a player is stuck opening a file on a drive that doesn't answer, and QApplication's destructor would wait for it
         window.prepare_abandon();
         std::quick_exit(code);
     }

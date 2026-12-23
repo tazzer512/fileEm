@@ -1,6 +1,7 @@
 #include "core/fs_util.h"
 
 #include <algorithm>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -154,6 +155,23 @@ std::vector<char32_t> folded(std::string_view s) {
 }
 
 }  // namespace
+
+bool is_regular_file(const std::filesystem::path& p) noexcept {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(p, ec);
+}
+
+void require_regular_file(const std::filesystem::path& p) {
+    std::error_code ec;
+    const auto status = std::filesystem::status(p, ec);
+    if (std::filesystem::is_regular_file(status)) {
+        return;
+    }
+    if (ec) {
+        throw std::runtime_error(ec.message());
+    }
+    throw std::runtime_error("it is a pipe, a device or another special file, which has no content to show.");
+}
 
 NameMatcher name_matcher(std::string_view filter) {
     if (text::is_blank(filter)) {

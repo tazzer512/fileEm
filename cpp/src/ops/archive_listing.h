@@ -5,6 +5,7 @@
 
 #include "core/archive_tree.h"
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -29,8 +30,11 @@ archive_tree::Listing list(const std::filesystem::path& archive, std::size_t max
 /// The bytes of the entry stored as `entry` (the name a listing gives, archive_tree::Node::entry), for previewing a
 /// file inside the archive (asked for 2026-12-11). Bounded: nullopt when the entry holds more than `limit` bytes,
 /// whatever its header says. Throws std::runtime_error with the reason when the archive or the entry can't be read
-/// (missing, damaged, encrypted, a link or a folder); stops reading (throws) when `stop` is requested.
+/// (missing, damaged, encrypted, a link or a folder); stops reading (throws) when `stop` is requested, also while it
+/// unpacks what a solid archive holds before the entry (which can be all of it). `bytes_read` (may be null) counts what
+/// was read of a 7z, RAR or tar archive so far.
 std::optional<std::vector<std::uint8_t>> read_entry(const std::filesystem::path& archive, const std::string& entry,
-                                                    std::size_t limit, const std::stop_token& stop);
+                                                    std::size_t limit, const std::stop_token& stop,
+                                                    std::atomic<std::uint64_t>* bytes_read = nullptr);
 
 }  // namespace fileem::ops::archive_listing

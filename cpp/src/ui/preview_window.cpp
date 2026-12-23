@@ -111,6 +111,11 @@ struct EntryLoaded {
 constexpr std::size_t kMaxEntryBytes = 32u * 1024 * 1024;
 /// A picture in an archive is shown at most this many pixels wide or high.
 constexpr int kEntryPictureSide = 2048;
+/// How long an entry's job waits for the stopped one before it. That one ends in no time, unless it is stuck in the
+/// kernel (a dead mount): the next entry, maybe of another archive, doesn't wait for that.
+constexpr std::chrono::milliseconds kEntryTurnWait{2000};
+/// After this an entry still being read says how far it is, with a button to stop it.
+constexpr std::chrono::milliseconds kEntryProgressAfter{700};
 
 /// What a document is called in messages: "A Word document", "A PowerPoint presentation", "A Pages document", ...
 std::string office_name(const std::string& extension) {
@@ -422,6 +427,9 @@ PreviewWindow::PreviewWindow(Services& services, QWidget* owner, DockHost host)
     connect(pane_->archive_view(), &ArchiveView::entry_selected, this,
             [this](std::optional<std::size_t> node) { load_entry(node); });
     connect(pane_->archive_view(), &ArchiveView::entry_view_as_chosen, this, &PreviewWindow::show_entry_as);
+    connect(pane_->archive_view(), &ArchiveView::entry_stop_requested, this, &PreviewWindow::stop_entry);
+    entry_progress_.setInterval(kEntryProgressAfter);
+    connect(&entry_progress_, &QTimer::timeout, this, &PreviewWindow::show_entry_progress);
     connect(pane_, &PreviewPane::view_as_chosen, this, &PreviewWindow::show_as);
     connect(pane_->archive_view(), &ArchiveView::extract_requested, this, &PreviewWindow::extract_entries);
     connect(pane_, &PreviewPane::edit_ended, this, [this] {
@@ -645,6 +653,7 @@ void PreviewWindow::stop_loading() {
     entry_load_ = JobHandle();
     entry_generation_.next();
     entry_loading_ = false;
+    entry_progress_.stop();
     more_.cancel();
     more_ = JobHandle();
 }
@@ -785,18 +794,8 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
         pane_->show_message(qstr(e.name() + "\nFolder"));
         return;
     }
-    if (kind == preview::Kind::Video) {
-        // the player opens and decodes the file on its own threads; the facts fill in as they arrive
-        pane_->show_video(QUrl::fromLocalFile(qstr(fs_util::to_utf8(e.path()))));
-        show_video_info();
-        return;
-    }
-    if (kind == preview::Kind::Audio) {
-        // like a video: the player reads the file on its own threads
-        pane_->show_audio(QUrl::fromLocalFile(qstr(fs_util::to_utf8(e.path()))), qstr(e.name()));
-        show_audio_info();
-        return;
-    }
+    const bool video = kind == preview::Kind::Video;
+    const bool audio = kind == preview::Kind::Audio;
     pane_->show_message(QStringLiteral("Loading…"));
     loading_ = true;
     Loader hook;
@@ -819,12 +818,16 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
     const bool gpu = !ModelView::gpu_failed();  // read here: the job never reads UI state
     const int side = pv::decode_side(kind);
     load_ = services_.jobs.io(
-        [path, picture, pdf, mail, model3d, word, archive, certificate, java_class, view, module, c64_tune, gpu, side, e,
-         hook = std::move(hook)](std::stop_token stop) -> Loaded {
+        [path, media = video || audio, picture, pdf, mail, model3d, word, archive, certificate, java_class, view, module,
+         c64_tune, gpu, side, e, hook = std::move(hook)](std::stop_token stop) -> Loaded {
             if (hook) {
                 hook(path, stop);
             }
+            fs_util::require_regular_file(path);  // no reader below may open a pipe: it would wait forever
             Loaded out;
+            if (media) {
+                return out;  // the player opens and decodes the file on its own threads
+            }
             if (module) {
                 // read and parsed here, never on the UI thread; the pane's player renders it on a thread
                 const auto file = read_whole(path, tracker::MAX_MODULE_BYTES, stop);
@@ -958,12 +961,19 @@ void PreviewWindow::load(const std::optional<FileEntry>& entry) {
             }
             return out;
         },
-        [this, gen, e, kind, view, picture, pdf, mail, model3d, archive, module, c64_tune, word](Loaded loaded) {
+        [this, gen, e, kind, view, video, audio, picture, pdf, mail, model3d, archive, module, c64_tune,
+         word](Loaded loaded) {
             if (!generation_.is_current(gen)) {
                 return;
             }
             loading_ = false;
-            if (module) {
+            if (video) {
+                pane_->show_video(QUrl::fromLocalFile(qstr(fs_util::to_utf8(e.path()))));
+                show_video_info();  // the facts fill in as they arrive
+            } else if (audio) {
+                pane_->show_audio(QUrl::fromLocalFile(qstr(fs_util::to_utf8(e.path()))), qstr(e.name()));
+                show_audio_info();
+            } else if (module) {
                 if (loaded.module) {
                     pane_->show_module(std::move(loaded.module), qstr(e.name()));
                     show_audio_info();
@@ -1088,6 +1098,7 @@ void PreviewWindow::load_entry(std::optional<std::size_t> node, preview::ViewAs 
     entry_load_.cancel();
     entry_load_ = JobHandle();
     entry_loading_ = false;
+    entry_progress_.stop();
     const auto gen = entry_generation_.next();
     ArchiveView* view = pane_->archive_view();
     const auto tree = view->tree();
@@ -1117,6 +1128,13 @@ void PreviewWindow::load_entry(std::optional<std::size_t> node, preview::ViewAs 
     }
     view->show_entry_message(QStringLiteral("Loading…"));
     entry_loading_ = true;
+    entry_read_ = std::make_shared<std::atomic<std::uint64_t>>(0);
+    entry_progress_.start();
+    Loader hook;
+    {
+        const std::lock_guard lock(g_hook_mutex);
+        hook = g_hook;
+    }
     // the job copies what it needs: never this window
     const fs::path archive = shown_->path();
     const std::string entry = n.entry;
@@ -1124,9 +1142,20 @@ void PreviewWindow::load_entry(std::optional<std::size_t> node, preview::ViewAs 
     const auto dot = name.rfind('.');
     const std::string extension = dot == std::string::npos || dot == 0 ? std::string() : text::to_lower(name.substr(dot + 1));
     entry_load_ = services_.jobs.io(
-        [archive, entry, name, extension, view_as](std::stop_token stop) -> EntryLoaded {
+        [archive, entry, name, extension, view_as, count = entry_read_, turn = entry_turn_,
+         hook = std::move(hook)](std::stop_token stop) -> EntryLoaded {
             EntryLoaded out;
-            const auto bytes = ops::archive_listing::read_entry(archive, entry, kMaxEntryBytes, stop);
+            // one at a time: walking through a solid archive's files must not unpack it many times at once
+            std::unique_lock mine(*turn, std::defer_lock);
+            for (const auto until = std::chrono::steady_clock::now() + kEntryTurnWait;
+                 !mine.try_lock_for(std::chrono::milliseconds(20)) && std::chrono::steady_clock::now() < until;) {
+                check_cancelled(stop);
+            }
+            check_cancelled(stop);
+            if (hook) {
+                hook(archive / fs_util::from_utf8(entry), stop);
+            }
+            const auto bytes = ops::archive_listing::read_entry(archive, entry, kMaxEntryBytes, stop, count.get());
             if (!bytes) {
                 out.message = name + "\nToo big to preview inside the archive.";
                 return out;
@@ -1197,6 +1226,7 @@ void PreviewWindow::load_entry(std::optional<std::size_t> node, preview::ViewAs 
                 return;
             }
             entry_loading_ = false;
+            entry_progress_.stop();
             ArchiveView* v = pane_->archive_view();
             if (!loaded.image.isNull()) {
                 v->show_entry_image(loaded.image);
@@ -1209,9 +1239,42 @@ void PreviewWindow::load_entry(std::optional<std::size_t> node, preview::ViewAs 
         [this, gen, name](const std::string& error) {
             if (entry_generation_.is_current(gen)) {
                 entry_loading_ = false;
+                entry_progress_.stop();
                 pane_->archive_view()->show_entry_message(qstr(name + "\nCannot read it: " + error));
             }
         });
+}
+
+/// The name of the entry shown, or nothing.
+std::string PreviewWindow::entry_name() const {
+    const auto tree = pane_->archive_view()->tree();
+    return tree && entry_node_ && *entry_node_ < tree->nodes.size() ? tree->nodes[*entry_node_].name : std::string();
+}
+
+void PreviewWindow::show_entry_progress() {
+    if (!entry_loading_ || !entry_read_) {
+        entry_progress_.stop();
+        return;
+    }
+    const std::uint64_t read = entry_read_->load();
+    std::string text = entry_name() + "\nLoading\xE2\x80\xA6";
+    if (read > 0) {
+        // everything packed together with it before it has to be unpacked first
+        text += " (" + formats::size(static_cast<std::int64_t>(read)) + " of the archive read)";
+    }
+    pane_->archive_view()->show_entry_progress(qstr(text));
+}
+
+void PreviewWindow::stop_entry() {
+    if (!entry_loading_) {
+        return;
+    }
+    entry_load_.cancel();
+    entry_load_ = JobHandle();
+    entry_generation_.next();
+    entry_loading_ = false;
+    entry_progress_.stop();
+    pane_->archive_view()->show_entry_stopped(qstr(entry_name() + "\nCancelled."));
 }
 
 void PreviewWindow::extract_entries(const std::vector<std::string>& paths, bool choose) {

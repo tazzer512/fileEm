@@ -67,6 +67,7 @@
 #include "ui/spectrum_view.h"
 #include "ui/video_view.h"
 
+#include <sys/stat.h>
 #include <unistd.h>
 
 using namespace fileem;
@@ -1103,7 +1104,12 @@ TEST_CASE("a Markdown file shows rendered, with a button to its text that is kep
     QTextBrowser* view = f.pane().markdown_view();
     CHECK_FALSE(view->openLinks());
     CHECK_FALSE(view->openExternalLinks());
-    CHECK(view->loadResource(QTextDocument::ImageResource, QUrl::fromLocalFile(QString::fromStdString(fs_util::to_utf8(f.dir / "pic.png")))).isNull());
+    // nothing is loaded: an empty picture, not the file's 8 x 8 one. Never a null answer (this test wanted one until
+    // 2026-12-22): QTextDocument then opens the file itself
+    const QVariant picture = view->loadResource(
+        QTextDocument::ImageResource, QUrl::fromLocalFile(QString::fromStdString(fs_util::to_utf8(f.dir / "pic.png"))));
+    REQUIRE_FALSE(picture.isNull());
+    CHECK(picture.value<QImage>().size() == QSize(1, 1));
 
     // the zoom works on the rendered text and is the text's zoom
     f.pane().button(QStringLiteral("preview-zoom-in"))->click();
@@ -3582,4 +3588,86 @@ TEST_CASE("a file in an archive without a preview shows as text or raw when aske
     REQUIRE(wait_for([&] { return raw->isVisible(); }));
     button(*view, "archive-entry-as-text")->click();
     REQUIRE(wait_for([&] { return view->entry_text().startsWith(QStringLiteral("ok")); }));
+}
+
+TEST_CASE("files in an archive are read one at a time, and a slow one can be cancelled", "[ui][qt][preview][listing][hang]") {
+    Fixture f;
+    write_bytes(f.dir / "pack.zip", fixtures::zip_store({{"a.txt", fixtures::text("A")},
+                                                        {"b.txt", fixtures::text("B")},
+                                                        {"c.txt", fixtures::text("C")}}));
+    f.start();
+    f.on();
+    f.select("pack.zip");
+    REQUIRE(wait_for([&] { return f.pane().content() == PreviewPane::Content::Archive; }));
+    ui::ArchiveView* view = f.pane().archive_view();
+
+    struct State {
+        std::atomic<int> reading{0};
+        std::atomic<int> most{0};
+        std::atomic<int> started{0};
+        std::atomic<bool> hold{true};
+    };
+    const auto state = std::make_shared<State>();
+    ui::PreviewWindow::set_load_hook([state](const fs::path&, const std::stop_token& stop) {
+        const int now = ++state->reading;
+        ++state->started;
+        for (int most = state->most.load(); now > most && !state->most.compare_exchange_weak(most, now);) {
+        }
+        while (state->hold && !stop.stop_requested()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        if (stop.stop_requested()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(150));  // it takes a moment to stop
+        }
+        --state->reading;
+    });
+
+    // walking through the files: each stopped one ends before the next is read
+    REQUIRE(view->select_path("a.txt"));
+    REQUIRE(wait_for([&] { return state->started == 1; }));
+    REQUIRE(view->select_path("b.txt"));
+    REQUIRE(wait_for([&] { return state->started == 2; }));
+    REQUIRE(view->select_path("c.txt"));
+    REQUIRE(wait_for([&] { return state->started == 3; }));
+    CHECK(state->most == 1);
+
+    // it takes long: it says so and offers to stop
+    QPushButton* stop = button(*view, "archive-entry-stop");
+    QPushButton* again = button(*view, "archive-entry-again");
+    REQUIRE(wait_for([&] { return stop->isVisible(); }));
+    CHECK(view->entry_message().startsWith(QStringLiteral("c.txt\nLoading")));
+    CHECK_FALSE(again->isVisible());
+    stop->click();
+    CHECK(view->entry_message() == QStringLiteral("c.txt\nCancelled."));
+    CHECK_FALSE(f.preview().loading_entry());
+    CHECK_FALSE(stop->isVisible());
+    REQUIRE(wait_for([&] { return state->reading == 0; }));  // the job really ends
+
+    // and it can be read after all
+    state->hold = false;
+    REQUIRE(again->isVisible());
+    again->click();
+    REQUIRE(wait_for([&] { return view->entry_text() == QStringLiteral("C"); }));
+    CHECK(state->most == 1);
+}
+
+TEST_CASE("a pipe is never opened for the preview, whatever its name", "[ui][qt][preview][hang]") {
+    Fixture f;
+    const std::vector<std::string> names = {"p.mp3", "p.mp4", "p.png", "p.pdf",  "p.zip", "p.7z",  "p.docx", "p.pages", "p.msg",
+                                            "p.mod", "p.sid", "p.stl", "p.3mf", "p.cer", "p.class", "p.md", "p.txt"};
+    for (const auto& name : names) {
+        REQUIRE(::mkfifo((f.dir / name).c_str(), 0600) == 0);
+    }
+    write(f.dir / "real.txt", "real");
+    f.start();
+    f.on();
+    for (const auto& name : names) {
+        INFO(name);
+        f.select(name);
+        CHECK(wait_for([&] { return f.pane().message().startsWith(QString::fromStdString(name)) &&
+                                    f.pane().message().contains(QStringLiteral("pipe, a device")); }, 3000));
+        CHECK_FALSE(f.preview().loading());
+    }
+    f.select("real.txt");  // the positive control
+    CHECK(wait_for([&] { return f.pane().text() == QStringLiteral("real"); }));
 }

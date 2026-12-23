@@ -14,6 +14,7 @@
 #include <climits>
 
 #include "ui/mdi.h"
+#include "ui/media_player.h"
 #include "ui/module_player.h"
 #include "ui/qt_text.h"
 #include "ui/spectrum_view.h"
@@ -67,13 +68,9 @@ void AudioView::set_silent_for_tests(bool silent) {
 
 AudioView::AudioView(QWidget* parent) : QWidget(parent) {
     setObjectName(QStringLiteral("preview-audio"));
-    player_ = new QMediaPlayer(this);
     if (!g_silent) {
         audio_ = new QAudioOutput(this);
-        player_->setAudioOutput(audio_);
     }
-    samples_ = new QAudioBufferOutput(this);  // the stream's own format: its rate and channels are facts too
-    player_->setAudioBufferOutput(samples_);
     module_ = new ModulePlayer(g_silent, this);
 
     auto* column = new QVBoxLayout(this);
@@ -175,6 +172,51 @@ AudioView::AudioView(QWidget* parent) : QWidget(parent) {
             seek(position_->sliderPosition());
         }
     });
+    connect(module_, &ModulePlayer::position_changed, this, [this] { update_controls(); });
+    connect(module_, &ModulePlayer::state_changed, this, [this] {
+        if (!playing()) {
+            spectrum_->silence();
+        }
+        update_controls();
+    });
+    connect(module_, &ModulePlayer::ticked, this, [this] {
+        if (visualiser_ && rendered_ != Rendered::None) {
+            const std::span<const float> heard = module_->take_heard();
+            if (!heard.empty()) {
+                spectrum_->push(heard, 2, ModulePlayer::RATE);
+            }
+        }
+    });
+    make_player();
+    update_controls();
+}
+
+AudioView::~AudioView() {
+    source_.clear();
+    rendered_ = Rendered::None;
+    if (media::opening(*player_)) {
+        media::retire(player_);  // else it would be waited for
+    } else {
+        player_->stop();
+    }
+    module_->close();
+}
+
+/// A player with nothing open, in place of one that is gone or still opening a file.
+void AudioView::make_player() {
+    player_ = new QMediaPlayer(this);
+    if (audio_ != nullptr) {
+        player_->setAudioOutput(audio_);
+    }
+    // the stream's own format: its rate and channels are facts too. The player's child: the two are never separated (see
+    // media::retire)
+    auto* samples = new QAudioBufferOutput(player_);
+    player_->setAudioBufferOutput(samples);
+    connect(samples, &QAudioBufferOutput::audioBufferReceived, this, [this, player = player_](const QAudioBuffer& buffer) {
+        if (player == player_) {
+            take_buffer(buffer);
+        }
+    });
     connect(player_, &QMediaPlayer::positionChanged, this, [this] { update_controls(); });
     connect(player_, &QMediaPlayer::durationChanged, this, [this] {
         update_controls();
@@ -219,30 +261,6 @@ AudioView::AudioView(QWidget* parent) : QWidget(parent) {
             emit failed(text.isEmpty() ? QStringLiteral("the file can't be played") : text);
         }
     });
-    connect(samples_, &QAudioBufferOutput::audioBufferReceived, this, &AudioView::take_buffer);
-    connect(module_, &ModulePlayer::position_changed, this, [this] { update_controls(); });
-    connect(module_, &ModulePlayer::state_changed, this, [this] {
-        if (!playing()) {
-            spectrum_->silence();
-        }
-        update_controls();
-    });
-    connect(module_, &ModulePlayer::ticked, this, [this] {
-        if (visualiser_ && rendered_ != Rendered::None) {
-            const std::span<const float> heard = module_->take_heard();
-            if (!heard.empty()) {
-                spectrum_->push(heard, 2, ModulePlayer::RATE);
-            }
-        }
-    });
-    update_controls();
-}
-
-AudioView::~AudioView() {
-    source_.clear();
-    rendered_ = Rendered::None;
-    player_->stop();
-    module_->close();
 }
 
 void AudioView::open(const QUrl& file, const QString& name) {
@@ -350,8 +368,13 @@ void AudioView::close() {
     cover_label_->hide();
     sample_rate_ = 0;
     channels_ = 0;
-    player_->stop();
-    player_->setSource(QUrl());
+    if (media::opening(*player_)) {
+        media::retire(player_);  // setSource would wait until it has opened
+        make_player();
+    } else {
+        player_->stop();
+        player_->setSource(QUrl());
+    }
     spectrum_->clear();
     update_heading();
     update_controls();

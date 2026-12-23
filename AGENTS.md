@@ -100,6 +100,12 @@ Details in `CPP.md`.
 - No `std::filesystem` call on the UI thread, not even in an input handler (drag start, drag-over,
   menus): the throwing overloads terminate the app from an event handler (a symlink loop) and any
   stat hangs on a dead mount. Take facts like "is a folder" from the `FileEntry` already listed.
+- Never stuck: a reader of a file the user picked first checks that it is a regular file, in the job
+  (`fs_util::require_regular_file`; a pipe blocks `open()` forever); a stop must also reach into long library calls (libarchive
+  asks in its read callback). Never call `setSource` on, or delete, a `QMediaPlayer` that is still opening
+  (`ui/media_player`: `media::retire`), and never take a `QAudioBufferOutput` off its player (Qt crashes later).
+  `QTextDocument` opens files named in a document when `loadResource` answers null, and its picture handler does so by
+  itself: show documents only in `ui/rendered_view`. Tests use a pipe as the dead mount ("[hang]").
 - Drops from other applications are accepted only as Copy and refused when the source offers no
   Copy; widgets never keep raw `TreeNode*`/row pointers across events (copy the path).
 - Helpers that report "refused" need a positive control in the same test, or they pass by never

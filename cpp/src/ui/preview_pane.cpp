@@ -43,6 +43,7 @@
 #include "ui/mdi.h"
 #include "ui/model_view.h"
 #include "ui/audio_view.h"
+#include "ui/rendered_view.h"
 #include "ui/video_view.h"
 
 namespace fileem::ui {
@@ -179,22 +180,6 @@ private:
     std::vector<syntax::Span> spans_;
 };
 
-/// Rendered Markdown: read-only, links are not followed (a click would navigate away from the file) and nothing is
-/// loaded from the file's references (an image could be anything, of any size).
-class MarkdownView : public QTextBrowser {
-public:
-    explicit MarkdownView(QWidget* parent = nullptr) : QTextBrowser(parent) {
-        setObjectName(QStringLiteral("preview-markdown-view"));
-        setOpenLinks(false);
-        setOpenExternalLinks(false);
-        setFrameShape(QFrame::NoFrame);
-        setFocusPolicy(Qt::ClickFocus);
-        document()->setDocumentMargin(12);
-    }
-
-    QVariant loadResource(int, const QUrl&) override { return {}; }
-};
-
 QToolButton* PreviewPane::make_button(mdi::Name icon, const QString& tip, const QString& id) {
     auto* b = new QToolButton(this);
     b->setText(tip);
@@ -271,7 +256,8 @@ PreviewPane::PreviewPane(QWidget* parent) : QWidget(parent) {
     QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     mono.setPointSizeF(pv::TEXT_POINTS);
     text_->setFont(mono);
-    markdown_view_ = new MarkdownView(stack_);
+    markdown_view_ = new RenderedView(stack_);
+    markdown_view_->setObjectName(QStringLiteral("preview-markdown-view"));
     auto* message_column = new QVBoxLayout(message_page_);
     message_column->setContentsMargins(0, 0, 0, 0);
     message_offer_ = new QWidget(message_page_);

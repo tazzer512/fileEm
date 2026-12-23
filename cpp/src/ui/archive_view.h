@@ -44,6 +44,10 @@ public:
     // ---- what shows below the tree for the selected entry ----
     /// `offer`: buttons under it show the entry as text or raw all the same (entry_view_as_chosen).
     void show_entry_message(const QString& message, bool offer = false);
+    /// While an entry takes long to read: `message`, and a button to stop (entry_stop_requested).
+    void show_entry_progress(const QString& message);
+    /// Reading was stopped: `message`, and a button to read it after all (entry_view_as_chosen, Auto).
+    void show_entry_stopped(const QString& message);
     void show_entry_text(const QString& text);
     void show_entry_image(const QImage& image);
     /// What the entry preview shows: its message, or its text; empty for a picture.
@@ -80,6 +84,8 @@ signals:
     void entry_selected(std::optional<std::size_t> node);
     /// Extract `paths` (entry paths) next to the archive, or (`choose`) into a folder the user names.
     void extract_requested(const std::vector<std::string>& paths, bool choose);
+    /// Stop reading the selected entry.
+    void entry_stop_requested();
     /// Show the selected entry, which has no preview of its own, as text or raw.
     void entry_view_as_chosen(preview::ViewAs view);
 
@@ -107,6 +113,8 @@ private:
     QStackedWidget* entry_stack_ = nullptr;
     QWidget* entry_page_ = nullptr;  // the message and the buttons under it
     QWidget* entry_offer_ = nullptr;
+    QPushButton* entry_stop_ = nullptr;
+    QPushButton* entry_again_ = nullptr;
     QLabel* entry_message_ = nullptr;
     QPlainTextEdit* entry_text_ = nullptr;
     QLabel* entry_image_ = nullptr;

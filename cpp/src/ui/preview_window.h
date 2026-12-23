@@ -10,8 +10,12 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <atomic>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <vector>
 
@@ -124,6 +128,10 @@ private:
     void save_frame();
     /// Previews the archive entry `node` of the shown archive's tree below it (nullopt: nothing selected).
     void load_entry(std::optional<std::size_t> node, preview::ViewAs view = preview::ViewAs::Auto);
+    std::string entry_name() const;
+    void show_entry_progress();
+    /// The Cancel button of a slow entry.
+    void stop_entry();
     /// Extracts the shown archive's `paths` next to it, or (`choose`) into a folder asked for.
     void extract_entries(const std::vector<std::string>& paths, bool choose);
     static bool same(const std::optional<FileEntry>& a, const std::optional<FileEntry>& b);
@@ -159,6 +167,10 @@ private:
     JobHandle entry_load_;      // the archive entry previewed below the archive's tree
     Generation entry_generation_;
     bool entry_loading_ = false;
+    QTimer entry_progress_;                       // says how far a slow entry is
+    std::shared_ptr<std::atomic<std::uint64_t>> entry_read_;  // what was read of the archive for it, counted by its job
+    // held by the job that reads an entry: a stopped one ends before the next begins
+    std::shared_ptr<std::timed_mutex> entry_turn_ = std::make_shared<std::timed_mutex>();
     JobHandle target_job_;      // "Extract to…": the folder checked (and made) off the UI thread
     std::uint64_t more_from_ = 0;  // where the file goes on after loaded_text_
     bool more_latin1_ = false;

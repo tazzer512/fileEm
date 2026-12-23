@@ -21,7 +21,8 @@ class Reader {
 public:
     explicit Reader(const std::filesystem::path& zip) : handle_(mz_zip_reader_create()) {
         const std::string utf8 = fs_util::to_utf8(zip);
-        open_ = handle_ != nullptr && mz_zip_reader_open_file(handle_, utf8.c_str()) == MZ_OK;
+        open_ = handle_ != nullptr && fs_util::is_regular_file(zip) &&
+                mz_zip_reader_open_file(handle_, utf8.c_str()) == MZ_OK;
     }
     ~Reader() {
         if (open_) {

@@ -136,6 +136,9 @@ std::optional<Image> decode(const std::filesystem::path& path, int max_side, con
     try {
         const std::string name = fs_util::to_utf8(path.filename());
         const std::string ext = file_types::extension(name, false);
+        if (!fs_util::is_regular_file(path)) {
+            return std::nullopt;  // a pipe named like a picture would keep this thread waiting forever
+        }
         FileSource source(path);
         return decode(source, ext, max_side, stop, stats);
     } catch (...) {

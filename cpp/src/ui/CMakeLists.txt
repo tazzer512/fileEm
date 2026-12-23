@@ -11,6 +11,8 @@ add_library(fileem_ui STATIC
     module_player.cpp
     archive_view.cpp
     preview_pane.cpp
+    media_player.cpp
+    rendered_view.cpp
     video_view.cpp
     model_view.cpp
     preview_window.cpp

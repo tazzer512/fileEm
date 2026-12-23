@@ -22,7 +22,6 @@
 #include "img/tracker.h"
 
 class QAudioBuffer;
-class QAudioBufferOutput;
 class QAudioOutput;
 class QMediaPlayer;
 
@@ -99,6 +98,7 @@ signals:
 
 private:
     enum class Rendered { None, Module, Sid };
+    void make_player();
     void update_controls();
     void open_rendered(std::unique_ptr<music::Source> source, Rendered kind, qint64 duration_ms, const QString& name);
     void update_heading();
@@ -112,7 +112,6 @@ private:
     QLabel* song_label_ = nullptr;
     QToolButton* next_song_ = nullptr;
     QAudioOutput* audio_ = nullptr;  // null when silent (tests)
-    QAudioBufferOutput* samples_ = nullptr;
     QLabel* cover_label_ = nullptr;
     QLabel* heading_ = nullptr;
     QLabel* subheading_ = nullptr;

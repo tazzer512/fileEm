@@ -584,8 +584,8 @@ Showing the window hands the activation back to the main window and keys pressed
   exposure program, metering, flash, white balance, software; APEX shutter and aperture values stand in when a camera
   wrote only those; every offset bounds-checked, numbers never in the locale's format).
 - **Video**: the extensions of the Video category (`mp4 mkv avi mov wmv webm m4v mpg mpeg flv 3gp ts`) are
-  `preview::Kind::Video`, played by `ui/video_view`: Qt Multimedia's `QMediaPlayer` (FFmpeg backend, its own threads, no
-  load job) decodes into a `QVideoSink`, and each frame goes as a `QImage` to the pane's picture canvas, so fit, zoom and
+  `preview::Kind::Video`, played by `ui/video_view`: Qt Multimedia's `QMediaPlayer` (FFmpeg backend, its own threads; a
+  job first checks that it is a regular file) decodes into a `QVideoSink`, and each frame goes as a `QImage` to the pane's picture canvas, so fit, zoom and
   drag work as for a picture (no `QVideoWidget`: it needs a native window the offscreen platform lacks). A file opens
   paused on its first frame; the bar under it has Play / Pause, a position slider (drag or click to seek), the time
   ("0:12 / 1:05") and Mute; a click on the picture plays or pauses. Another file, switching the preview off or hiding it
@@ -600,7 +600,7 @@ Showing the window hands the activation back to the main window and keys pressed
   no encoder are needed.
 - **Music (asked for 2026-12-10)**: the Audio category but MIDI (`mp3 flac ogg oga opus wav m4a aac wma
   aiff`) is `preview::Kind::Audio`, played by `ui/audio_view` (a page of the pane's stack, `PreviewPane::Content::Audio`):
-  `QMediaPlayer` as for videos, no load job, opened paused. It shows the cover picture (if the file has one), the title
+  `QMediaPlayer` as for videos, opened paused. It shows the cover picture (if the file has one), the title
   (else the file's name) and "artist · album · year", the visualiser, and a bar with Play / Pause, the position slider,
   the time, Mute and the visualiser button (`preview-audio-visualiser`). The **visualiser** is an equaliser-style
   spectrum (`ui/spectrum_view` over the toolkit-free `core/spectrum`): the samples the player plays come through a
@@ -670,7 +670,7 @@ Showing the window hands the activation back to the main window and keys pressed
   `syntax-comment`, `-string`, `-number`, `-keyword`, `-literal`, `-key`, `-tag`, `-attribute`, `-section`, `-meta` in
   `ui/mdi`'s defaults). One highlighter (`TextHighlighter`) does both; one button (`preview-colours`, the palette, its
   tooltip naming the language) switches them, on by default and kept. Markdown files show rendered by default
-  (`preview-markdown` switches to the text and back, kept; GitHub dialect, links not followed, nothing loaded).
+  (`preview-markdown` switches to the text and back, kept; GitHub dialect, links not followed, nothing loaded: `ui/rendered_view`).
   The text's zoom is kept for the next text file.
 - **Quick edit**: `preview-edit` makes a text file editable (not a truncated one, not one whose lines end
   in more than one way, not an Outlook message); Save or Ctrl+S saves, Cancel and Escape ask before dropping changes.
@@ -784,6 +784,16 @@ Showing the window hands the activation back to the main window and keys pressed
   how much is ticked, and its buttons extract the ticked rows, else the selected ones (`chosen_paths`; 2026-12-22). Size and
   Modified are aligned columns as wide as their texts. Tests: `archives_7z_rar_test` ("[chosen]": placement, free space, nothing chosen in the
   archive, a damaged entry, zip-slip inside a chosen folder, hard links), `preview_pane_test`.
+- **Never stuck (2026-12-22)**: the app "hung" while files inside a big solid 7z were previewed. An entry of a solid
+  block needs everything before it unpacked, in one call into libarchive that no loop of ours can end, so libarchive
+  reads through our own callbacks (`LaReader::Volume` in `ops/archives.cpp`, 32 KB at a time) which ask for a stop before
+  each block (the preview's stop token; Extract's cancel and pause). `load_entry` reads one entry at a time (`entry_turn_`,
+  at most 2 s of waiting for the stopped one) and after 0.7 s says how much was read, with Cancel and then "Preview it".
+  Every preview load starts with `fs_util::require_regular_file`: opening a pipe waits for its writer forever (thumbnails
+  and the ZIP readers check too). `QMediaPlayer::setSource` and its destructor wait on the UI thread while the backend
+  opens a file: a player still opening is let go with `ui/media_player`'s `media::retire` and replaced, and `main()`
+  leaves with `quick_exit` when such an open never ends. `ui/rendered_view` never opens what a document names. Tests:
+  "[hang]" (`ui_hang_test`, `archives_7z_rar_test`, `preview_pane_test`), pipes standing in for dead mounts.
 - **PowerPoint and Excel (asked for 2026-12-08)**: also `preview::Kind::Office` (`pptx pptm ppsx ppsm potx
   potm`, `xlsx xlsm xltx xltm`; not the old binary formats). `core/office_docs` shares the XML pull reader with
   `core/docx` (`core/office_xml`) and gives the same HTML + plain text: a presentation slide by slide in the order of
